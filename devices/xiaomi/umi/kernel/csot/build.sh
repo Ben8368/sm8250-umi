@@ -82,7 +82,9 @@ if [[ $out == kernel-out ]]; then
         }
         digest=$(sha256sum "$trim/$patch"); digest=${digest%% *}
         rebase= reason=
-        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ]]; then
+        # 6.18.67 retains the fs.h and zoned.c context reviewed for 6.18.66.
+        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||
+              $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
             case "$patch:$digest" in
                 0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
                     rebase=trimacl; reason='super_block writeback context' ;;
@@ -91,7 +93,7 @@ if [[ $out == kernel-out ]]; then
             esac
         fi
         if [[ $rebase ]]; then
-            rebased="$work/$patch.6.18.66"
+            rebased="$work/$patch.$linux_rev"
             python3 "$here/rebase-trim-patch-6.18.66.py" "$rebase" "$trim/$patch" "$rebased"
             if ! git -C linux apply --whitespace=nowarn "$rebased"; then
                 printf '%s\t%s\tconflict\n' "$patch" "$digest" >> "$manifest"

@@ -2,7 +2,7 @@
 
 | Input | Pin and source | Licensing / use |
 | --- | --- | --- |
-| Linux Stable | [Resolver](../../platforms/qualcomm/sm8250/kernel/source.sh) uses final upstream 6.18.y tags and peeled commits; historical pin `f45ed76d6791cf72ff1265ee93511175bbbc2f18` (6.18.60) | GPL-2.0-only Linux, with Linux per-file exceptions; exact selected commit logged |
+| Linux Stable | [Resolver](../../platforms/qualcomm/sm8250/kernel/source.sh) uses final 6.18.y tags and peeled commits from kernel.org by default, or Stable maintainer Greg Kroah-Hartman’s `gregkh/linux` mirror (`UMI_LINUX_SOURCE=stable-mirror`, used by Actions); historical pin `f45ed76d6791cf72ff1265ee93511175bbbc2f18` (6.18.60) | GPL-2.0-only Linux, with Linux per-file exceptions; exact selected commit logged |
 | Historical Android donor | Same lock pins `misaka-link/umi-linux` `v2026-09-27` asset by archived SHA-256, not a moving branch | GPL Linux/DTS baseline; do not assume bundled third-party material is redistributable |
 | Armbian and TRIM snapshots | [Vendored source directory](../../platforms/qualcomm/sm8250/sources), imported Armbian `34f492406aed63269c88a5e0063cbac6a029e6a3` and `CharlesGool/fnOS-cust-kernel` at `6e24d88179117e46c78ce3023b793f3f2b93b444`, including patch series | GPL and file-level notices; audit and retain corresponding source |
 | MiSeed display and lab | [Revision pins](../../platforms/qualcomm/sm8250/sources/display-source-revisions.txt); checked-in 60 Hz, 90 Hz and lab snapshots | Mixed AGPL/GPL/BSD; original files and identifiers remain authoritative |

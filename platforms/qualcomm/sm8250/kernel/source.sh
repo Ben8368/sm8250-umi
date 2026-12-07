@@ -1,5 +1,11 @@
 # Shared Linux Stable source selection and historical Umi boot donor identity.
-umi_linux_repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+# GitHub-hosted runners can reach the Stable maintainer's mirror even when
+# git.kernel.org is unavailable there. Never accept an arbitrary URL override.
+case ${UMI_LINUX_SOURCE:-kernel.org} in
+    kernel.org) umi_linux_repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ;;
+    stable-mirror) umi_linux_repo=https://github.com/gregkh/linux.git ;;
+    *) echo 'UMI_LINUX_SOURCE must be kernel.org or stable-mirror.' >&2; return 2 ;;
+esac
 umi_linux_locked_version=6.18.60
 umi_linux_locked_commit=f45ed76d6791cf72ff1265ee93511175bbbc2f18
 umi_boot_donor_url=https://github.com/misaka-link/umi-linux/releases/download/v2026-09-27/boot-umi-csot-ovf-wifi6-gpu-oc-final.img

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Rebase reviewed trim patch contexts onto the exact Linux 6.18.66 tree."""
+"""Rebase reviewed trim patch contexts first reviewed on Linux 6.18.66 and also used on 6.18.67."""
 from pathlib import Path
 import sys
 
