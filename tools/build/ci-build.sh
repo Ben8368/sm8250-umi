@@ -53,6 +53,10 @@ UMI_PATCH_MANIFEST="$work/evidence/armbian-patches.tsv" bash tools/build/kernel.
 kernel_out=$work/kernel/kernel-out
 if [[ $profile == lab-* ]]; then
     kernel_out=$work/kernel/csot-out
+    install -m644 "$kernel_out/wireless-rx-profile" "$work/evidence/wireless-rx-profile"
+    if [[ -f $kernel_out/wireless-rx-source.sha256 ]]; then
+        install -m644 "$kernel_out/wireless-rx-source.sha256" "$work/evidence/wireless-rx-source.sha256"
+    fi
 fi
 install -m644 "$kernel_out/touch-profile" "$work/evidence/touch-profile"
 install -m644 "$kernel_out/audio-profile" "$work/evidence/audio-profile"

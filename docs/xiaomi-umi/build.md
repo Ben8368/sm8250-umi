@@ -51,6 +51,24 @@ UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
 
 从 `$NEW_KERNEL_WORK/evidence/` 读取 `project.sha`、`kernel-source.tsv`、包文件和摘要，不要手工猜测来源字段。
 
+## 充电实验镜像
+
+在 Linux 本地文件系统内用 `ci-build.sh lab-90` 构建。`CSOT_RX_PROFILE=off` 测有线 PD/PPS，`buck` 测 RX1619 通过 SMB5 给电池充电。其余模式与硬件边界见[充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md)。
+
+```bash
+# LINUX_STABLE_CACHE 是已核对最高正式 6.18.y 标签及其提交的本地 Git 镜像（绝对路径）。
+# BASE_INPUTS 含来源锁指定的 boot donor。
+unshare -n env GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0="url.file://$LINUX_STABLE_CACHE.insteadOf" \
+  GIT_CONFIG_VALUE_0=https://github.com/gregkh/linux.git \
+  UMI_LINUX_SOURCE=stable-mirror UMI_KERNEL_VERSION=auto KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
+  UMI_BASE_INPUT_DIR="$BASE_INPUTS" CSOT_RX_PROFILE=off \
+  bash tools/build/ci-build.sh lab-90 "$NEW_LAB_WORK"
+unshare -n bash tools/build/pack-charging-lab.sh "$NEW_LAB_WORK" "$STOCK_DTBO" "$DTBO_INDEX" "$NEW_RAM_OUTPUT"
+```
+
+构建另一档时须换用新的工作目录和输出目录，并将 `CSOT_RX_PROFILE` 改为 `buck`。打包需 `unpack_bootimg`，常规 gzip 超出 ABL 加载窗口时还需 `libdeflate-gzip`。本入口编译 RAM 诊断 initramfs，对最终 DTB 做指定原厂 DTBO 预检，并解包复核内核、initramfs 与 DTB。仅用于授权后的临时 RAM 验收。原生 fnOS 镜像使用下列独立流程。
+
 ## 官方底包和原生镜像
 
 原生镜像使用已核验的官方 fnOS ARM64 底包、校验过的 Umi ABL donor 和用户有权取得的固件。`sources/fnos-upstream.lock` 固定已真实下载和核验的 `rockchip_1253`；仅有待核验 URL 的锁文件不能作为构建输入。

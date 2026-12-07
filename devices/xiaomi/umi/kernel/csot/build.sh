@@ -181,7 +181,8 @@ if [[ $out == csot-out ]]; then printf '%s\n' "$lab_source_rev" > "$out/lab-sour
 if [[ $out == csot-out ]]; then
     printf '%s\n' "$rx_profile" > "$out/wireless-rx-profile"
     if [[ $rx_profile != off ]]; then
-        find board-lab-inputs/kernel/power -type f -print | sort | xargs sha256sum \
-            > "$out/wireless-rx-source.sha256"
+        sha256sum linux/drivers/power/supply/umi-wired/rx1619{.c,-mailbox.h} > "$out/wireless-rx-source.sha256"
+        find board-lab-inputs/kernel/power -type f -print | LC_ALL=C sort | xargs sha256sum \
+            >> "$out/wireless-rx-source.sha256"
     fi
 fi

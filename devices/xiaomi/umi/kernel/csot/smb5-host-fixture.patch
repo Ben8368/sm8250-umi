@@ -1,0 +1,79 @@
+Subject: [PATCH] tests: Exercise SMB5 stop readback and physical detach
+
+Update the imported host fixture for the board-lab SMB5 input-owner API.
+The test still executes the staged driver's worker and detach routines.
+
+diff --git a/tests/test_charge_policy.py b/tests/test_charge_policy.py
+index 6987d90..2e5227a 100644
+--- a/tests/test_charge_policy.py
++++ b/tests/test_charge_policy.py
+@@ -64,6 +64,7 @@ int main(void) {
+                      "int smb5_get_iio_chan(",
+                      "int smb5_power_limit(",
+                      "int smb5_get_charge_control_threshold(",
++                     "void smb5_reset_detached_session(",
+                      "void smb5_status_change_work(",
+                      "irqreturn_t smb5_handle_usb_plugin("):
+             start = source.index(name)
+@@ -95,6 +96,8 @@ struct iio_channel { int unused; };
+ #define POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO 0
+ #define POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE 1
+ #define IRQ_HANDLED 1
++#define SMB5_INPUT_NONE 0
++#define SMB5_INPUT_WIRED 1
+ #define IS_ERR(chan) ((chan) == NULL)
+ #define PTR_ERR(chan) (-EINVAL)
+ enum { POWER_SUPPLY_PROP_PRESENT, POWER_SUPPLY_PROP_TEMP,
+@@ -107,7 +110,7 @@ struct smb5_chip {
+  unsigned int base;
+  struct delayed_work status_change_work;
+  int lock, max_fv_uv;
+- bool enabled, inhibit, stopping, pps_owned, policy_icl_valid;
++ bool enabled, inhibit, stopping, stop_pending, pps_owned, policy_icl_valid;
+  bool full_bypass, pps_fault, pd_transition, thermal_sampled, thermal_recover;
+  int pd_limit_uv, pd_voltage_uv, pd_current_ua;
+  unsigned int thermal_drop_ua;
+@@ -122,6 +125,7 @@ static unsigned long jiffies;
+ static int online = 1, usb_error, battery_error, limit_error, stop_error;
+ static int values[] = { 1, 300, 4100000, 78, 0 };
+ static int health = POWER_SUPPLY_HEALTH_GOOD, enabled, feeds, suspends, resumes;
++static unsigned int input_cmd;
+ static int charge_status, status_error;
+ static unsigned int input_limit = 3000000;
+ static struct iio_channel input_voltage_channel;
+@@ -141,6 +145,12 @@ static void log_message(const char *fmt, ...) { (void)fmt; }
+ #define dev_err(d,...) log_message(__VA_ARGS__)
+ static int smb5_get_prop_usb_online(struct smb5_chip *c, int *v)
+ { (void)c; *v = online; return usb_error; }
++static int smb5_usbin_owner(struct smb5_chip *c)
++{ (void)c; return usb_error ? usb_error : online ? SMB5_INPUT_WIRED : SMB5_INPUT_NONE; }
++static bool smb5_wired_detached(struct smb5_chip *c)
++{ return smb5_usbin_owner(c) == SMB5_INPUT_NONE; }
++static int smb5_wired_source(struct smb5_chip *c, int *v)
++{ return smb5_get_prop_usb_online(c, v); }
+ static int smb5_fixed_update(struct smb5_chip *c) { (void)c; return 0; }
+ static void smb5_thermal_limit(struct smb5_chip *c,int t) { (void)c; (void)t; }
+ static void smb5_log_registers(struct smb5_chip *c) { (void)c; }
+@@ -159,11 +169,21 @@ static int smb5_set_current_limit(struct smb5_chip *c, unsigned int v)
+ static int smb5_get_input_voltage(struct smb5_chip *c, int *v)
+ { (void)c; *v=5000000; return adc_error; }
+ static int regmap_update_bits(void *map, unsigned int reg, unsigned int mask, unsigned int v)
+-{ (void)map; assert(reg == USBIN_CMD_IL && mask == 1); if (v) ++suspends; else ++resumes; return 0; }
++{
++ (void)map;
++ assert(reg == USBIN_CMD_IL && mask == USBIN_SUSPEND_BIT);
++ input_cmd = v & mask;
++ if (input_cmd) ++suspends; else ++resumes;
++ return 0;
++}
++static int regmap_read(void *map, unsigned int reg, unsigned int *v)
++{ (void)map; assert(reg == USBIN_CMD_IL); *v = input_cmd; return 0; }
+ static int regmap_write(void *map, unsigned int reg, unsigned int v)
+ { (void)map; assert(reg == BARK_BITE_WDOG_PET && v == 1); ++feeds; return 0; }
+ static int smb5_set_prop_charging_enabled(struct smb5_chip *c, unsigned int v)
+ { (void)c; if (v == 1 && stop_error) return stop_error; enabled = !v; return 0; }
++static int smb5_get_prop_charging_enabled(struct smb5_chip *c, int *state)
++{ (void)c; *state = !enabled; return 0; }
+ static int iio_read_channel_processed(struct iio_channel *chan, int *value)
+ { if (adc_error) return adc_error; if (chan == &input_voltage_channel) { ++voltage_reads; *value = 5000000; } else { ++adc_reads; *value = 1234; } return 0; }
+ '''

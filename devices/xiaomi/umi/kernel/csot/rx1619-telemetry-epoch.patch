@@ -1,0 +1,54 @@
+Subject: [PATCH] power: supply: rx1619: Qualify telemetry and scope buck preselection
+
+LOS and Xiaomi's downstream RX1619 drivers use the same voltage and
+current registers for receive and transmit readings. Qualify the result
+with the observed power-good generation, as the mailbox reader does.
+Compile the buck-only TX-ID check only for buck, including in the shared
+mailbox service used by link and epp.
+
+diff --git a/drivers/power/supply/umi-wired/rx1619.c b/drivers/power/supply/umi-wired/rx1619.c
+--- a/drivers/power/supply/umi-wired/rx1619.c
++++ b/drivers/power/supply/umi-wired/rx1619.c
+@@ -125,7 +125,7 @@
+ {
+ 	struct rx1619 *rx = power_supply_get_drvdata(supply);
+ 	unsigned int reg, full_scale, raw;
+-	int ret, temp_mc;
++	int ret, temp_mc, epoch;
+ 
+ 	/* External board thermistor remains powered independently of the RX link. */
+ 	if (property == POWER_SUPPLY_PROP_TEMP_AMBIENT) {
+@@ -140,6 +140,7 @@
+ 		value->intval = temp_mc / 100; /* m鎺矯 to tenths of 鎺矯 */
+ 		return 0;
+ 	}
++	epoch = atomic_read(&rx->pg_irqs);
+ 	ret = gpiod_get_value_cansleep(rx->power_good);
+ 	if (property == POWER_SUPPLY_PROP_ONLINE && IS_ENABLED(CONFIG_UMI_RX_DIAGNOSTIC))
+ 		rx1619_log_pg_sample(rx, ret);
+@@ -171,6 +172,8 @@
+ 	ret = gpiod_get_value_cansleep(rx->power_good);
+ 	if (ret <= 0)
+ 		return ret ? ret : -ENODATA;
++	if (epoch != atomic_read(&rx->pg_irqs))
++		return -EAGAIN;
+ 	value->intval = (u64)raw * full_scale / 256U;
+ 	return 0;
+ }
+diff --git a/drivers/power/supply/umi-wired/rx1619-mailbox.h b/drivers/power/supply/umi-wired/rx1619-mailbox.h
+--- a/drivers/power/supply/umi-wired/rx1619-mailbox.h
++++ b/drivers/power/supply/umi-wired/rx1619-mailbox.h
+@@ -419,8 +419,12 @@
+ 		ret = regmap_read(rx->regmap, RX1619_MAILBOX_CMD, &cmd);
+ 		if (ret)
+ 			goto stop;
+-		if (!cmd || (rx->preselect_tx_id && cmd == RX1619_MAILBOX_CMD_10))
++		if (!cmd)
+ 			return 0;
++#ifdef CONFIG_UMI_RX_BUCK
++		if (rx->preselect_tx_id && cmd == RX1619_MAILBOX_CMD_10)
++			return 0;
++#endif
+ 	}
+ 	/* Arm before reading: an empty mailbox racing its first event wakes us.
+ 	 * Do not dispatch an unstable sample if a new edge arrives during reads.

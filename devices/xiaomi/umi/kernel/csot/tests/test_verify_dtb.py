@@ -16,7 +16,10 @@ DTS = """/dts-v1/;
         capabilities { caps-1 { sink-pdos = <0x2d000 0xc0000000>; }; }; }; };
     umi_charger: charger { compatible = "qcom,pm8150b-charger"; };
     umi_fg: fg { compatible = "qcom,pm8150b-fg"; };
-    umi_pps: pump { compatible = "xiaomi,umi-bq25970"; reg = <0x66>; };
+    i2c15: i2c { umi_pps: charger@66 { compatible = "xiaomi,umi-bq25970"; reg = <0x66>;
+        interrupt-parent = <&tlmm>; interrupts = <PUMP_IRQ 2>;
+        power-supplies = <&pm8150b_typec>; xiaomi,switch-charger = <&umi_charger>;
+        xiaomi,fuel-gauge = <&umi_fg>; }; };
     umi_nfc: nfc { compatible = "nxp,sn100t"; reg = <0x28>; };
     chosen { framebuffer: framebuffer@9c000000 { compatible = "simple-framebuffer"; status = "FB_STATUS";
         reg = <0 0x9c000000 0 0x2300000>; width = <1080>; height = <2340>;
@@ -52,12 +55,14 @@ class RateGpioTests(unittest.TestCase):
                               ('90', '&tlmm 50 0', 'disabled', '4320', '', False),
                               ('90', '&tlmm 50 0', 'okay', '4352', '', False),
                               ('90', '&tlmm 50 0', 'okay', '4320', 'refgen-supply = <&vreg_l9a_1p2>;', False)])
-            for rate, cells, status, stride, supply, valid in scenarios:
+            for rate, cells, status, stride, supply, valid, pump_irq in (
+                    [(*case, '68') for case in scenarios]
+                    + [('90', '&tlmm 50 0', 'okay', '4320', '', False, '69')]):
                 with self.subTest(rate=rate, cells=cells, status=status):
                     prop = f"disprate-gpios = <{cells}>;" if cells else ""
                     dts = (DTS.replace("RATE_GPIO", prop).replace("FB_STATUS", status)
                            .replace("FB_STRIDE", stride).replace("LEGACY_SUPPLY", supply)
-                           .replace("GPIO50_RESERVATION", ", <50 1>" if rate == "60" else ""))
+                           .replace("PUMP_IRQ", pump_irq).replace("GPIO50_RESERVATION", ", <50 1>" if rate == "60" else ""))
                     subprocess.run(["dtc", "-q", "-@", "-o", dtb],
                                    input=dts, text=True, check=True)
                     result = subprocess.run([sys.executable, VERIFY, dtb, rate], capture_output=True)

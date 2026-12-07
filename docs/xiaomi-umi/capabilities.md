@@ -28,8 +28,8 @@
 | webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md) | TLS 证书修复实现与主机单测存在；真机端到端未验证（R-002） |
 | samba | Samba `smbd` | 已验证（限定环境） | [已知问题](../known-issues.md) | 仅 2026-11-27 一次记录：服务运行；未覆盖共享访问与 ACL |
 | charge-limit | 电量上限服务 | 已实现待验证 | [验收步骤](../flash-acceptance.md) | 脚本默认 75/70，主机测试通过；原生镜像是否安装 UNKNOWN（R-005） |
-| charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab 内核，发行镜像拒绝 lab；目标机保护与恢复未验证 |
-| charging-wireless | 无线充电 RX、TX | 实验性 | [无线 RX](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | 仅 RX 源码迁移，从未在本仓库构建或启动；TX 无实现记录 |
+| charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `lab-90` 的 `off` RAM 镜像已通过离线校验；真机 NOT RUN |
+| charging-wireless | 无线充电 RX、TX | 实验性 | [充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | RX1619/LN8282 `lab-90` 的 `buck` RAM 镜像已通过离线校验；真机 NOT RUN；P9415 和 TX 未实现 |
 | nfc | NFC（SN100T） | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab；读卡记录来自参考设备，目标机待验 |
 | touch-fts | ST FTS 触摸 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-touch` 本地候选，未验证事件与显示兼容 |
 | audio-internal | 双扬声器与内置双麦 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-audio` 本地候选，需自备 ADSP 固件，播放与录音未验证 |

@@ -11,7 +11,7 @@ while IFS= read -r -d '' file; do
 done < <(git ls-files -z -- boot devices distributions platforms tools)
 locked_kernel=$(bash tools/build/kernel.sh query locked)
 [[ $locked_kernel =~ ^6\.18\.[0-9]+[[:space:]][0-9a-f]{40}$ ]]
-for entry in tools/source/fetch.sh tools/build/{kernel,ci-build,boot,uefi,image}.sh tools/verify/image.sh tools/device/info.sh; do
+for entry in tools/source/fetch.sh tools/build/{kernel,ci-build,boot,uefi,image,pack-charging-lab}.sh tools/verify/image.sh tools/device/info.sh; do
     bash "$entry" --help >/dev/null
 done
 for command in 'kernel query' boot build native native-debug native-local-debug native-acceptance; do

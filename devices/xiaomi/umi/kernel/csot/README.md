@@ -26,7 +26,7 @@ There was a brief black interval before the native console became visible. Physi
 
 ## Optional board lab (not a release image)
 
-`CSOT_LAB=1` adds wired power and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX support is available only through the opt-in `CSOT_RX_PROFILE` lab profiles; it defaults to `off`. See [wireless RX status and profiles](WIRELESS-RX.md).
+`CSOT_LAB=1` adds wired power and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and source comparison](WIRELESS-RX.md).
 
 **Fixed PD:** TCPM selects standard sink PDOs; the PM8150B switch charger owns input limits and FG telemetry. This board profile intentionally removes the source PDO and OTG. Target-level qualification and thermal recovery remain open. Before any RAM boot, qualify the ABL overlay against this specific DTB, the root identity and the target rootfs services. Rollback is the unmodified release kernel/DTB/rootfs set.
 
