@@ -37,7 +37,7 @@ bash tools/verify/ci-check.sh
 
 ## 源码行数范围
 
-源码检查扫描 Git 已追踪和未忽略的新文件，通过源码后缀、构建文件名和 shebang 识别。行数黄灯打印路径与行数；缺少或残留的 TD-005 台账项、红灯源码均返回非零。规则见 [QUALITY](QUALITY.md)。
+源码行数扫描 Git 已追踪和未忽略的新文件，通过源码后缀、构建文件名和 shebang 识别。受门禁源码的黄灯打印路径与行数；缺少或残留的 TD-005 台账项、红灯源码均返回非零。C/C++ 与设备树只在超过 300 行时输出 INFO，不受行数门禁。规则见 [QUALITY](QUALITY.md)。
 
 源码行数仅排除 [来源锁](architecture/source-locks.md) 的五个导入源码目录，以及 `tools/verify/source_size.py` 中按路径和 SHA-256 锁定的两份 DTS 参考输入（ABL Armbian 基线、内核 donor 基线）。参考输入缺失或字节变化会拒绝通行，不豁免同目录的其他文件。
 

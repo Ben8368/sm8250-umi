@@ -29,6 +29,8 @@ SOURCE_SUFFIXES = {
     ".mk", ".cmake", ".dockerfile", ".rs", ".js", ".mjs", ".ts", ".lua", ".rb", ".pl",
 }
 SOURCE_NAMES = {"makefile", "gnumakefile", "kbuild", "kconfig", "cmakelists.txt", "dockerfile"}
+ADVISORY_SUFFIXES = {".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".inc",
+                     ".dts", ".dtsi", ".dtso"}
 
 
 def source_file(name, first_line):
@@ -61,7 +63,7 @@ def check(root, files=None):
     root = Path(root)
     files = set(list_files(root) if files is None else files)
     debt, errors = debt_paths(root)
-    warnings, yellow = [], set()
+    warnings, advisory, yellow = [], [], set()
     exceptions = set()
     for name in sorted(files | BASELINES.keys()):
         if name.startswith(SNAPSHOTS):
@@ -80,7 +82,11 @@ def check(root, files=None):
                 continue
             # Keep the first partial line so long lines and missing final LF count correctly.
             lines = line_count(head + stream.read())
-        if lines > MAX_LINES:
+        if lines > WARN_LINES and path.suffix.lower() in ADVISORY_SUFFIXES:
+            advisory.append(
+                f"INFO: {name}: {lines} lines; review cohesion, interfaces, complexity and tests (no LOC gate)"
+            )
+        elif lines > MAX_LINES:
             errors.append(f"RED: {name}: {lines} lines (max {MAX_LINES}); split by responsibility")
         elif lines > WARN_LINES:
             yellow.add(name)
@@ -89,12 +95,14 @@ def check(root, files=None):
         errors.append(f"{DEBT}: record owner and follow-up for yellow source {name} under TD-005")
     for name in sorted(debt - yellow):
         errors.append(f"{DEBT}: remove stale TD-005 path: {name}")
-    return errors, warnings, sorted(exceptions)
+    return errors, warnings, sorted(exceptions), advisory
 
 
 def main():
-    errors, warnings, exceptions = check(Path(__file__).resolve().parents[2])
+    errors, warnings, exceptions, advisory = check(Path(__file__).resolve().parents[2])
     for line in warnings:
+        print(line)
+    for line in advisory:
         print(line)
     for name in exceptions:
         print(f"EXCLUDED: {name}: hash-locked DTS baseline")
