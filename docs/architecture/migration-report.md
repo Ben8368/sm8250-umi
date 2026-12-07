@@ -1,5 +1,7 @@
 # SM8250-UMI 独立化迁移报告
 
+> 历史记录：本文是迁移时点（2026-12-07）的结果，不随后续状态更新。例如文中“Linux 6.18.67 停在 TDM 补丁冲突”的结论已被 PR #1 取代，现行状态见 [CONTEXT](../CONTEXT.md) 与[能力表](../xiaomi-umi/capabilities.md)。
+
 验证日期：2026-12-07（Asia/Shanghai）。测试为本地 Ubuntu 24.04 WSL / Windows 主机侧验证，**不是 GitHub Actions 运行结果，也不是新增真机验收**。
 
 ## 1. 基线、目录与迁移清单

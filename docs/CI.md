@@ -1,0 +1,53 @@
+# 自动检查与 CI
+
+本文是检查工具用法与 CI 接线的唯一权威。证据等级见 [QUALITY](QUALITY.md)，职责见 [GOVERNANCE](GOVERNANCE.md)。
+
+## 命令
+
+```bash
+python -B tools/verify/docs_governance.py
+python -B tools/verify/check-repository.py
+python -B -m unittest discover -v -s tools/verify/tests
+bash tools/verify/ci-check.sh
+```
+
+`check-repository.py` 已调用 `docs_governance.py`。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
+
+## 检查内容
+
+- 必需文档存在，文件为 UTF-8、LF，无 BOM。
+- 行数与字符预算（表在 GOVERNANCE）。
+- 相对链接、锚点与反引号路径存在；计划中的路径写成纯文本。
+- 已退役路径不出现在现行文档。
+- 能力表：ID 唯一，状态取固定词汇，README 事实标记与能力表一致。
+- 证据记录：字段、等级、哈希格式、CI 运行号；模拟器不得记为 L3。
+- ADR 编号、状态与索引一致；风险与技术债 ID 唯一。
+- 归档记录有日期与范围，历史文档已登记。
+- 本机绝对路径、签名 URL 与二进制产物不入库。
+
+## 范围类别
+
+在 GOVERNANCE 的“范围”表登记，只放宽对应检查，不放宽预算与证据格式。
+
+| 类别 | 含义 |
+| --- | --- |
+| history | 带日期的历史记录，不检查链接、退役路径与本机路径 |
+| local-path | 混合文档中允许引用外部证据归档的本机路径 |
+| legacy-ok | 来源与历史说明，允许旧名称与旧路径 |
+| third-party | 导入的第三方快照，不检查 |
+
+## 覆盖边界
+
+检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过。通过检查不等于功能可用，不等于允许合并或发布。
+
+## 实时托管状态
+
+标签、Release、PR 与运行记录以托管平台为准。可在本机用 `gh` 只读查询，例如 `gh run view <run> --json headSha,attempt`。CI 内不查询托管平台，也不使用凭据。
+
+## 工作流约束
+
+- 动作按完整提交 SHA 固定，注明版本。
+- 顶层 `permissions: contents: read`，不加写权限。
+- `actions/checkout` 设 `persist-credentials: false`。
+- 不使用 `pull_request_target`，不引用 `secrets`。
+- 文档与检查器改动的 CI 不下载固件、镜像或厂商文件。

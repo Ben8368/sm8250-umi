@@ -6,7 +6,7 @@
 
 本地构建和 CI 都是可选产物来源；正式验收与发布必须绑定同一组来源记录。
 
-- 工作流以独立项目的 `main` 为默认分支。迁移期间旧仓库的 Git 引用不变。
+- 工作流以独立项目的 `main` 为默认分支。迁移前仓库 `Ben8368/fnnas` 的历史提交不在本仓库历史中，见[端口历史](../architecture/qualcomm-port-history.md)。
 - 每次构建先从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
 - 补丁必须零 fuzz，或由反向应用证明已经存在。跳过项必须匹配补丁名称和摘要并记录理由；未知冲突立即停止。
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
@@ -132,7 +132,7 @@ python tools/device/capture-usb-console.py umi-console.log
 `native-debug` 和 `native-local-debug` 支持 journal 回放；Windows 可使用：
 
 ```powershell
-.\scripts\open-usb-console.ps1
+.\tools\device\open-usb-console.ps1
 ```
 
 完整说明见[日常运维](operations.md)。外发日志前脱敏。

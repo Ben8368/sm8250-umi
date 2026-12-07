@@ -1,5 +1,7 @@
 # Pre-migration audit
 
+> Historical record of the state before migration; it is not updated. Current status is in [CONTEXT](../CONTEXT.md) and the [capability table](../xiaomi-umi/capabilities.md).
+
 - Baseline: `7d9aa60aabb050ba55fc054d5582b9a45e1998a3`, clean `codex/qualcomm-sm8250` checkout.
 - Local `main`, `origin/main`, and `upstream/main` refs were all `9b1410b61e9f3a5441a1befa42831f4f732ae278` before migration. No fetch, sync, remote configuration change, or push is needed.
 - The root composite action, `renas`, `rekernel`, board registry and generic workflows coupled the port to the inherited build tree. Native installation scripts used the Umi overlay in that tree, but did not need other boards’ assets. The former SM8250 platform overlay had only a placeholder README.

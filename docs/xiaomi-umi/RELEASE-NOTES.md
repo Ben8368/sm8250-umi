@@ -11,7 +11,7 @@
 | 内核 | 填写 Linux 版本及源码提交 |
 | 用户态 | 填写已经实机验证的 fnOS ARM64 底包版本 |
 | RootFS | 填写文件系统、UUID 和镜像格式。仅发布内核时填「无」 |
-| 构建来源 | 填写 FnNAS 提交、构建 Run ID、Attempt 和配置 |
+| 构建来源 | 填写本仓库源码完整 SHA、Linux SHA、构建 Run ID、Attempt 和配置 |
 
 ## 附件
 

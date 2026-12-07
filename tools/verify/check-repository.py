@@ -6,10 +6,14 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 from urllib.parse import unquote, urlsplit
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import docs_governance  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")[:-1]
@@ -74,9 +78,11 @@ for line in file("LICENSES/retained.sha256").read_text(encoding="utf-8").splitli
     expected, path = line.split("  ", 1)
     expect(file(path).is_file() and digest(path) == expected, f"license text changed or missing: {path}")
 for path in ("tools/build/boot.sh", "tools/build/image.sh", "tools/build/uefi.sh",
-             "tools/source/fetch.sh", "tools/verify/image.sh", "tools/verify/check-repository.py"):
+             "tools/source/fetch.sh", "tools/verify/image.sh", "tools/verify/check-repository.py",
+             "tools/verify/docs_governance.py"):
     expect("SPDX-License-Identifier: GPL-2.0-only" in file(path).read_text(encoding="utf-8"),
            f"missing new-entry SPDX: {path}")
+errors.extend(docs_governance.run(ROOT))
 if errors:
     raise SystemExit("\n".join(errors))
 print("OK: repository metadata, source pins, notices and relative links")

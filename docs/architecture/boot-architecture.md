@@ -8,6 +8,6 @@ The [board handoff metadata](../../boot/chains/qualcomm/sm8250/umi.yaml) describ
 
 ## Future handoffs (planned)
 
-A native U-Boot port would belong in `boot/loaders/u-boot/`, with Umi files under `devices/xiaomi/umi/boot/u-boot/`. Before claiming support, document the XBL/ABL entry and actual load contract, entry address, DRAM state and reservations, UFS, USB, GPIO, clocks, power management, DTB/DTBO handoff and kernel boot evidence. Do not assume ABL runs an arbitrary U-Boot binary; running U-Boot as an EFI application would not prove native boot.
+A native U-Boot port would belong in boot/loaders/u-boot/ (planned, not present), with Umi files under devices/xiaomi/umi/boot/u-boot/ (planned, not present). Before claiming support, document the XBL/ABL entry and actual load contract, entry address, DRAM state and reservations, UFS, USB, GPIO, clocks, power management, DTB/DTBO handoff and kernel boot evidence. Do not assume ABL runs an arbitrary U-Boot binary; running U-Boot as an EFI application would not prove native boot.
 
 FIT is a payload container and extlinux is a boot configuration format; they are not firmware. EDK2 provides UEFI firmware, GRUB is a distinct EFI boot manager, and Linux EFI Stub is the kernel's EFI entry. An eventual EFI or FIT formatter can live in `boot/formats/` only when it has an implementation and a test. Distributions select a tested chain explicitly; they do not own firmware policy.

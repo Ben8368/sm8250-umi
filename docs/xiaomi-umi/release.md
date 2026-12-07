@@ -4,9 +4,16 @@
 
 ## 当前状态
 
-默认构建为 CSOT 90 Hz。公开 Release 已有通过 RAM 探针验收的 `6.18.65` CSOT 90 Hz 内核。原生 fnOS 的完整包刷写、WebUI 和存储已有真机记录；OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装并继续启动 Umi 内核，尚不能外推到其他升级组合。
+默认构建为 CSOT 90 Hz。本仓库（`Ben8368/sm8250-umi`）至今没有标签或 Release（2026-12-07 核对），README 事实标记 `release-current-repo=none` 与此一致。能力与验证状态见[能力表](capabilities.md)。
 
-[迁移前历史 Release（不是默认下载源）](https://github.com/Ben8368/fnnas/releases)
+现有可下载的历史产物来自其他仓库，不属于本仓库的发布：
+
+| 来源 | 内容 | 说明 |
+|---|---|---|
+| [`Ben8368/fnnas` Release](https://github.com/Ben8368/fnnas/releases) | 通过 RAM 探针验收的 `6.18.65` CSOT 90 Hz 内核；小米原厂 DTBO | 迁移前仓库，不是默认下载源；对应提交不在本仓库历史中 |
+| [`misaka-link/umi-linux`](https://github.com/misaka-link/umi-linux/releases/tag/v2026-09-27) | 历史 Debian 包 | 外部项目，已退役，见 [legacy-debian.md](legacy-debian.md) |
+
+原生 fnOS 的完整包刷写、WebUI 和存储已有历史构建的真机记录；OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装并继续启动 Umi 内核，尚不能外推到其他升级组合。
 
 | 产物 | 位置或名称 | 使用方式 |
 |---|---|---|

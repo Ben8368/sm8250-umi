@@ -1,0 +1,48 @@
+# 小米 10（Umi）能力表
+
+本表是设备能力与状态的唯一权威位置；证据口径见 [QUALITY](../QUALITY.md)，内核与镜像的当前阶段见 [CONTEXT](../CONTEXT.md)。
+
+核对日期：2026-12-07。状态用语：已规划、实验性、已实现待验证、已验证（限定环境）、不支持、已退役。
+
+- “已验证（限定环境）”只覆盖所列构建、面板与镜像，不外推到其他内核版本、profile、面板或固件。
+- 无法从最终 DTB、配置或已验证产物确认的默认值写 UNKNOWN，不用上游历史参数补。
+- 外部项目的记录只在本表末尾列出来源，不计为本项目验证。
+
+## 能力表
+
+| ID | 能力 | 状态 | 证据 | 边界 |
+| --- | --- | --- | --- | --- |
+| abl-linux-boot | ABL → Android Boot v2 → Linux、initramfs、Umi DTB | 已验证（限定环境） | [Btrfs P0](evidence/btrfs-p0/README.md)、[RAM 探针](ram-probe.md)、[历史 Release](release.md) | 仅 CSOT 面板与历史构建（6.18.60、6.18.65、6.18.66）；6.18.67 无真机；每个新构建需原厂 DTBO 预检与独立验收 |
+| kernel-stable-6-18 | 自动选最高正式 6.18.y 的完整构建（6.18.67 `csot-90`） | 已实现待验证 | [Actions 运行 47749536037](https://github.com/Ben8368/sm8250-umi/actions/runs/47749536037) | L2：Actions 构建、NAS 模块包与 Recovery 测试通过；无同版真机、fnOS、OTA 验收 |
+| fnos-native-image | 原生 fnOS ARM64 镜像（官方包离线组装，Btrfs） | 已验证（限定环境） | [真机验收](../flash-acceptance.md)、[存储布局](../umi-storage-layout.md) | 2026-11-27 历史镜像（Linux 6.18.65、`csot-90`）的刷写、WebUI、存储与重启恢复；新构建未验证 |
+| fnos-ota | 原生 fnOS OTA | 实验性 | [方案](native-ota.md)、[实测摘要](evidence/ota-20261202/README.md) | 仅一台设备、`csot-90`、1.1.31 → 1.2.1202 混合包，启动仍用 Umi 内核；Docker 与硬件转码在该次失败；不外推 |
+| display-csot-60 | CSOT 1080×2340 @ 60 Hz 原生显示 | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[RAM 探针](ram-probe.md) | RAM 启动可见横屏控制台；DRM 回调采样超时；物理扫描频率未测 |
+| display-csot-90 | CSOT 1080×2340 @ 90 Hz 原生显示（默认 profile） | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[Btrfs P0](evidence/btrfs-p0/README.md) | RAM 启动可见控制台，91 次回调均值 89.801 Hz；物理扫描频率未测；2026-11-25 旧 fnOS 镜像曾黑屏 |
+| display-sms | SMS 面板 | 不支持 | [入门](getting-started.md) | 有 SMS DTS，无构建、无真机、无原生镜像验证 |
+| usb-ncm-acm | USB 设备模式 NCM（172.16.42.1）与 ACM 日志 | 已验证（限定环境） | [真机验收](../flash-acceptance.md)、[运维](operations.md) | 同 fnos-native-image 的历史镜像；ACM 只读日志，不提供 shell |
+| usb-host | USB Host 与设备模式往返 | 已实现待验证 | [验收步骤](../flash-acceptance.md#usb-host-与设备模式往返) | 外接盘读取与切回 NCM/ACM 待真机往返 |
+| wifi-bluetooth | QCA6390 WiFi 与蓝牙 | 已实现待验证 | [蓝牙验收步骤](../flash-acceptance.md) | 原生 fnOS 的真机结果本仓库未记录（UNKNOWN）；外部 Debian 记录见文末 |
+| gpu-adreno650 | Adreno 650 渲染（Turnip） | 已实现待验证 | [RAM 探针](ram-probe.md) | RAM 探针可查 GPU 芯片 ID；默认 OPP 上限与热管理 UNKNOWN（R-004） |
+| venus-codec | Venus 视频编解码 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[overlay](../rootfs-overlays.md) | 发行版集成可选；OTA 后硬件转码失败；完整回归未通过 |
+| docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md) | 内核选项与服务适配存在；2026-12-02 重启后 Docker 服务连续失败；无通过记录 |
+| webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md) | TLS 证书修复实现与主机单测存在；真机端到端未验证（R-002） |
+| samba | Samba `smbd` | 已验证（限定环境） | [已知问题](../known-issues.md) | 仅 2026-11-27 一次记录：服务运行；未覆盖共享访问与 ACL |
+| charge-limit | 电量上限服务 | 已实现待验证 | [验收步骤](../flash-acceptance.md) | 脚本默认 75/70，主机测试通过；原生镜像是否安装 UNKNOWN（R-005） |
+| charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab 内核，发行镜像拒绝 lab；目标机保护与恢复未验证 |
+| charging-wireless | 无线充电 RX、TX | 实验性 | [无线 RX](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | 仅 RX 源码迁移，从未在本仓库构建或启动；TX 无实现记录 |
+| nfc | NFC（SN100T） | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab；读卡记录来自参考设备，目标机待验 |
+| touch-fts | ST FTS 触摸 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-touch` 本地候选，未验证事件与显示兼容 |
+| audio-internal | 双扬声器与内置双麦 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-audio` 本地候选，需自备 ADSP 固件，播放与录音未验证 |
+| cellular-sdx55m | LTE/NR 数据（SDX55M） | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 整合候选，数据与 NR 待真机；通话、短信无记录；基带分区严禁擦除 |
+| camera-fingerprint-ir | 摄像头、指纹、红外 | 不支持 | [入口](README.md) | 当前未启用 |
+| suspend | 休眠与深度待机 | 不支持 | [入口](README.md) | 为 NAS 常开主动屏蔽 |
+| edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[2026-12-04 记录](evidence/uefi-entry-probes-20261204/README.md) | 历史真机临时启动，覆盖 GOP 横屏、内存图、FDT 发布、USB 温重启回放；固件与 QEMU 回归见 CI |
+| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 已规划 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates) | 均未测试；EFI 诊断成功不等于 Linux 启动（R-003） |
+| uboot-native | U-Boot、FIT、extlinux、GRUB | 已规划 | [启动架构](../architecture/boot-architecture.md) | 未集成，无实现与测试 |
+| debian-ubuntu | Debian、Ubuntu 发行版适配 | 已规划 | [产品范围](../PRODUCT.md) | 无镜像工作流 |
+| debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |
+
+## 外部历史记录（不计入本项目验证）
+
+- `misaka-link/umi-linux` `v2026-09-27`（Debian 13、Linux 6.18.60）：CPU 8 核、UFS、WiFi 6、USB NCM、Adreno 650 Vulkan/OpenGL、Venus、PM8150B 充电控制等能力的外部来源；该发布的 GPU 超频（800/900 MHz）是否进入本项目最终 DTB 为 UNKNOWN，仓库内历史基线 DTS 的 GPU OPP 为 305–670 MHz。
+- `colorgarden/umi-mainline`、`LineageOS/android_kernel_xiaomi_sm8250`：显示与硬件参考，见 [NOTICE](../../NOTICE.md)。
