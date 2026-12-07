@@ -1,7 +1,5 @@
 # 自动检查与 CI
 
-本文是检查工具用法与 CI 接线的唯一权威。证据等级见 [QUALITY](QUALITY.md)，职责见 [GOVERNANCE](GOVERNANCE.md)。
-
 ## 命令
 
 ```bash
@@ -28,7 +26,7 @@ bash tools/verify/ci-check.sh
 
 ## 范围类别
 
-在 GOVERNANCE 的“范围”表登记，只放宽对应检查，不放宽预算与证据格式。
+在 [GOVERNANCE](GOVERNANCE.md) 的“范围”表登记，只放宽对应检查，不放宽预算与证据格式。
 
 | 类别 | 含义 |
 | --- | --- |
@@ -45,7 +43,7 @@ bash tools/verify/ci-check.sh
 
 ## 覆盖边界
 
-检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过。通过检查不等于功能可用，不等于允许合并或发布。
+检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过（等级见 [QUALITY](QUALITY.md)）。通过检查不等于功能可用，不等于允许合并或发布。
 
 ## 实时托管状态
 
@@ -53,6 +51,7 @@ bash tools/verify/ci-check.sh
 
 ## 工作流约束
 
+- 仓库矩阵的 macOS lane 使用 GitHub 托管的 `xcode-27`（当前为 macOS 27、arm64），并检查 `uname -m`，不运行 Intel macOS。该 runner 是 CI 主机，不代表 Umi 设备验收。
 - 动作按完整提交 SHA 固定，注明版本。
 - 顶层 `permissions: contents: read`，不加写权限。
 - `actions/checkout` 设 `persist-credentials: false`。
