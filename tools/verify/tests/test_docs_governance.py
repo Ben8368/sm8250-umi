@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve()
 REPO = HERE.parents[3]
 sys.path.insert(0, str(HERE.parents[1]))
 import docs_governance as dg  # noqa: E402
+import governance_evidence as evidence  # noqa: E402
 
 GOOD_RECORD = {
     "level": "L2", "claim": "c", "result": "PASS", "date": "2026-12-07", "environment": "e",
@@ -28,7 +29,7 @@ GOOD_RECORD = {
 def record_errors(**changes):
     record = {k: v for k, v in {**GOOD_RECORD, **changes}.items() if v is not None}
     errors = []
-    dg.check_record("test", record, errors)
+    evidence.check_record("test", record, errors)
     return errors
 
 
@@ -113,7 +114,7 @@ class RealRepository(unittest.TestCase):
         text = (REPO / "docs/templates/evidence-record.md").read_text(encoding="utf-8")
         block = text.split("```umi-evidence-template\n", 1)[1].split("```", 1)[0]
         fields = {line.split(":", 1)[0] for line in block.splitlines() if ":" in line}
-        self.assertEqual(set(dg.EVIDENCE_FIELDS), fields)
+        self.assertEqual(set(evidence.EVIDENCE_FIELDS), fields)
 
 
 class EvidenceRecords(unittest.TestCase):

@@ -14,6 +14,9 @@ from unittest.mock import patch
 
 scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
+import native_rootfs_firmware as firmware_policy
+import native_rootfs_services as services
+
 spec = importlib.util.spec_from_file_location("native_rootfs", scripts / "native-rootfs.py")
 native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
@@ -70,14 +73,14 @@ class NativeRootfsTests(unittest.TestCase):
                 executable = root / tool
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.touch(mode=0o755)
-            donor_getty_want = root / native.DONOR_GETTY_WANT
+            donor_getty_want = root / services.DONOR_GETTY_WANT
             donor_getty_want.parent.mkdir(parents=True, exist_ok=True)
             donor_getty_want.symlink_to("/lib/systemd/system/serial-getty@.service")
-            for path, (command, _) in native.NATIVE_SERVICE_POLICY.items():
+            for path, (command, _) in services.NATIVE_SERVICE_POLICY.items():
                 unit = root / path
                 unit.write_text(f"[Service]\nExecStart={command}\nEnvironmentFile=-/etc/nut/nut.conf\n")
                 unit.chmod(0o755)
-            for name, modules in native.DONOR_MODULE_REQUESTS.items():
+            for name, modules in services.DONOR_MODULE_REQUESTS.items():
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("# donor\n" + "\n".join(modules) + "\n")
@@ -86,9 +89,9 @@ class NativeRootfsTests(unittest.TestCase):
             (root / "etc/modules-load.d/modules.conf").symlink_to("../modules")
             (root / "etc/passwd").write_text("Debian-exim:x:106:117::/var/spool/exim4:/usr/sbin/nologin\n")
             (root / "etc/group").write_text("adm:x:4:\n")
-            wsdd2 = root / native.WSD_DAEMON
+            wsdd2 = root / services.WSD_DAEMON
             wsdd2.touch(mode=0o755)
-            (root / native.WSD_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/wsdd2 -4\n")
+            (root / services.WSD_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/wsdd2 -4\n")
             pstore_link = root / native.PSTORE_LINK
             pstore_link.parent.mkdir()
             pstore_link.symlink_to("/lib/systemd/system/systemd-pstore.service")
@@ -107,7 +110,7 @@ class NativeRootfsTests(unittest.TestCase):
             (work / "packages.txt").write_text("linux-image-old\t1\tarm64\ntrim\t1\tall\n")
             firmware = work / "firmware.tar"
             with tarfile.open(firmware, "w") as archive:
-                for path in sorted(native.REQUIRED_FIRMWARE | native.QCA6390_FIRMWARE):
+                for path in sorted(firmware_policy.REQUIRED_FIRMWARE | firmware_policy.QCA6390_FIRMWARE):
                     member = tarfile.TarInfo(path)
                     member.size = 3
                     archive.addfile(member, io.BytesIO(b"abc"))
@@ -146,24 +149,24 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual((root / native.USB_GETTY_MASK).readlink(), Path("/dev/null"))
             self.assertFalse(legacy_rule.exists())
             self.assertFalse(donor_getty_want.is_symlink())
-            self.assertEqual((root / "etc/systemd/system" / native.DONOR_GETTY).readlink(), Path("/dev/null"))
-            self.assertEqual((root / native.WSD_DROPIN).read_text(), native.WSD_CONFIG)
-            for path, (command, dropin) in native.NATIVE_SERVICE_POLICY.items():
+            self.assertEqual((root / "etc/systemd/system" / services.DONOR_GETTY).readlink(), Path("/dev/null"))
+            self.assertEqual((root / services.WSD_DROPIN).read_text(), services.WSD_CONFIG)
+            for path, (command, dropin) in services.NATIVE_SERVICE_POLICY.items():
                 unit = root / path
                 self.assertIn(f"ExecStart={command}\n", unit.read_text())
                 self.assertEqual(unit.stat().st_mode & 0o111, 0)
-                self.assertEqual((root / native.service_dropin(path)).read_text(), dropin)
-            ftp = root / native.service_dropin("etc/systemd/system/smbftpd.service")
+                self.assertEqual((root / services.service_dropin(path)).read_text(), dropin)
+            ftp = root / services.service_dropin("etc/systemd/system/smbftpd.service")
             self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
-            nfs_tracker = root / native.service_dropin("usr/lib/systemd/system/nfsdcld.service")
+            nfs_tracker = root / services.service_dropin("usr/lib/systemd/system/nfsdcld.service")
             self.assertIn("[Unit]\nPartOf=nfs-server.service\n", nfs_tracker.read_text())
             self.assertIn("LogRateLimitBurst=200\n", nfs_tracker.read_text())
-            self.assertEqual((root / native.EXIM_TMPFILES).read_text(), native.EXIM_LOG_POLICY)
+            self.assertEqual((root / services.EXIM_TMPFILES).read_text(), services.EXIM_LOG_POLICY)
             self.assertEqual(zram.read_text(), "zram\n")
             self.assertEqual((root / "etc/modules-load.d/modules.conf").readlink(), Path("../modules"))
-            for name, modules in native.DONOR_MODULE_REQUESTS.items():
+            for name, modules in services.DONOR_MODULE_REQUESTS.items():
                 self.assertEqual((root / name).read_text(), "# donor\n" + "".join(f"# Umi: {m}\n" for m in modules))
-            self.assertIn("ExecStart=/usr/trim/bin/wsdd2 -4", (root / native.WSD_UNIT).read_text())
+            self.assertIn("ExecStart=/usr/trim/bin/wsdd2 -4", (root / services.WSD_UNIT).read_text())
             self.assertFalse((root / "etc/systemd/system/serial-getty@.service").is_symlink())
             for name, mode in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES).items():
                 self.assertEqual((root / name).stat().st_mode & 0o777, mode)
@@ -184,23 +187,23 @@ class NativeRootfsTests(unittest.TestCase):
             modules.write_bytes(b"# vendor\nmsr\n")
             rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\nnew_driver\n")
             with self.assertRaisesRegex(ValueError, "requests changed"):
-                reconcile["plan"](root, native.DONOR_MODULE_REQUESTS)
+                reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
             self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
             rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\n")
-            changes = reconcile["plan"](root, native.DONOR_MODULE_REQUESTS)
+            changes = reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
             self.assertEqual(set(changes), {modules, rockchip})
             self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
             for path, change in changes.items():
                 reconcile["replace"](path, *change)
             self.assertEqual(modules.read_bytes(), b"# vendor\n# Umi: msr\n")
             self.assertEqual(rockchip.read_bytes(), b"# Umi: rga3\n# Umi: rknpu\n# Umi: rk_vcodec\n")
-            self.assertEqual(reconcile["plan"](root, native.DONOR_MODULE_REQUESTS), {})
+            self.assertEqual(reconcile["plan"](root, services.DONOR_MODULE_REQUESTS), {})
 
     def test_qca6390_firmware_must_be_complete_and_cannot_include_other_chips(self):
         for paths, error in (
-            (native.REQUIRED_FIRMWARE - {"qca/htnv20.bin"}, "Firmware bundle missing"),
-            (native.REQUIRED_FIRMWARE - {native.VENUS_FIRMWARE}, "Firmware bundle missing"),
-            (native.REQUIRED_FIRMWARE | {"qca/hpbtfw21.tlv"}, "Unexpected firmware path"),
+            (firmware_policy.REQUIRED_FIRMWARE - {"qca/htnv20.bin"}, "Firmware bundle missing"),
+            (firmware_policy.REQUIRED_FIRMWARE - {firmware_policy.VENUS_FIRMWARE}, "Firmware bundle missing"),
+            (firmware_policy.REQUIRED_FIRMWARE | {"qca/hpbtfw21.tlv"}, "Unexpected firmware path"),
         ):
             with self.subTest(paths=paths), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -211,7 +214,7 @@ class NativeRootfsTests(unittest.TestCase):
                         member.size = 3
                         archive.addfile(member, io.BytesIO(b"abc"))
                 with self.assertRaisesRegex(ValueError, error):
-                    native.install_firmware(root, firmware, native.digest(firmware, "sha256"))
+                    firmware_policy.install_firmware(root, firmware, native.digest(firmware, "sha256"))
 
     def test_audio_firmware_requires_stock_mdt_and_complete_split_segments(self):
         header = bytearray(52 + 2 * 32)
@@ -219,7 +222,7 @@ class NativeRootfsTests(unittest.TestCase):
         struct.pack_into("<I", header, 28, 52)
         struct.pack_into("<HH", header, 42, 32, 2)
         struct.pack_into("<8I", header, 52 + 32, 1, 4096, 0, 0, 8, 16, 0, 0)
-        blob = {path: b"base" for path in native.REQUIRED_FIRMWARE}
+        blob = {path: b"base" for path in firmware_policy.REQUIRED_FIRMWARE}
         for mdt, segment, error in (
             (None, None, "requires stock Umi firmware"),
             (b"bad!" * 20, None, "Invalid Umi ADSP ELF32"),
@@ -233,9 +236,9 @@ class NativeRootfsTests(unittest.TestCase):
                 archive_path = root / "firmware.tar"
                 assets = dict(blob)
                 if mdt:
-                    assets[native.UMI_ADSP] = mdt
+                    assets[firmware_policy.UMI_ADSP] = mdt
                 if segment:
-                    assets[native.UMI_ADSP_PREFIX + ".b01"] = segment
+                    assets[firmware_policy.UMI_ADSP_PREFIX + ".b01"] = segment
                 with tarfile.open(archive_path, "w") as archive:
                     for path, data in assets.items():
                         member = tarfile.TarInfo(path)
@@ -244,11 +247,11 @@ class NativeRootfsTests(unittest.TestCase):
                 sha256 = native.digest(archive_path, "sha256")
                 if error:
                     with self.assertRaisesRegex(ValueError, error):
-                        native.install_firmware(root, archive_path, sha256, audio=True)
+                        firmware_policy.install_firmware(root, archive_path, sha256, audio=True)
                     self.assertFalse((root / "usr/lib/firmware").exists())
                 else:
-                    native.install_firmware(root, archive_path, sha256, audio=True)
-                    self.assertEqual((root / "usr/lib/firmware" / native.UMI_ADSP).read_bytes(), header)
+                    firmware_policy.install_firmware(root, archive_path, sha256, audio=True)
+                    self.assertEqual((root / "usr/lib/firmware" / firmware_policy.UMI_ADSP).read_bytes(), header)
 
     def test_untrusted_firmware_member_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -259,4 +262,4 @@ class NativeRootfsTests(unittest.TestCase):
                 member.size = 3
                 archive.addfile(member, io.BytesIO(b"bad"))
             with self.assertRaisesRegex(ValueError, "Unexpected firmware path"):
-                native.install_firmware(root, firmware, native.digest(firmware, "sha256"))
+                firmware_policy.install_firmware(root, firmware, native.digest(firmware, "sha256"))

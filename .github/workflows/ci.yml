@@ -38,11 +38,12 @@ jobs:
       - name: Install Device Tree Compiler
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y device-tree-compiler
-      - name: Documentation governance checks and tests
+      - name: Governance, source size, and repository tests
         shell: bash
         run: |
           set -e
           python -B tools/verify/docs_governance.py
+          python -B tools/verify/source_size.py
           python -B -m unittest discover -v -s tools/verify/tests
       - name: Boot tooling tests
         run: python -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
