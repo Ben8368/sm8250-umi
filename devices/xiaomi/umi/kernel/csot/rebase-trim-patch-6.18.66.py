@@ -76,7 +76,16 @@ def rebase_btrfs_67(patch):
         b" error_trans:", b" \tsynchronize_rcu();\n error_trans:"))
 
 
+def rebase_btrfs_api_67(patch):
+    # 0045's old callback ABI conversion is no longer needed: 6.18.67
+    # has the same io_tw_req API as 7.0, plus the guarded accounting.
+    for header in (b"-4533,9 +4619,8", b"-4580,7 +4665,7"):
+        patch = edit_hunk(patch, "ioctl", header, lambda h: b"")
+    return patch
+
+
 if __name__ == "__main__":
     kind, source, target = sys.argv[1:]
-    rebase = {"trimacl": rebase_trimacl, "btrfs": rebase_btrfs, "btrfs-67": rebase_btrfs_67}[kind]
+    rebase = {"trimacl": rebase_trimacl, "btrfs": rebase_btrfs, "btrfs-67": rebase_btrfs_67,
+              "btrfs-api-67": rebase_btrfs_api_67}[kind]
     Path(target).write_bytes(rebase(Path(source).read_bytes()))

@@ -94,6 +94,11 @@ if [[ $out == kernel-out ]]; then
                         rebase=btrfs-67
                         reason+='; preserve Stable task-work accounting, reflink locking, and RCU rollback'
                     fi ;;
+                0045-btrfs-6.18-API-7.0-btrfs-6.19-7.0.patch:81da8f483d0320b59a3f49a77fa39dcadb07da4d35df1b0aece682b4e1eaaaf9)
+                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                        rebase=btrfs-api-67
+                        reason='retain Stable io_tw_req ABI and positive-only accounting'
+                    fi ;;
             esac
         fi
         if [[ $rebase ]]; then
