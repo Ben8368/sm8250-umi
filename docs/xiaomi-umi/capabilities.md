@@ -39,7 +39,7 @@
 | edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[2026-12-04 记录](evidence/uefi-entry-probes-20261204/README.md) | 历史真机临时启动，覆盖 GOP 横屏、内存图、FDT 发布、USB 温重启回放；固件与 QEMU 回归见 CI |
 | uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 已规划 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates) | 均未测试；EFI 诊断成功不等于 Linux 启动（R-003） |
 | uboot-native | U-Boot、FIT、extlinux、GRUB | 已规划 | [启动架构](../architecture/boot-architecture.md) | 未集成，无实现与测试 |
-| debian-ubuntu | Debian、Ubuntu 发行版适配 | 已规划 | [产品范围](../PRODUCT.md) | 无镜像工作流 |
+| debian-ubuntu | 独立 Debian、Ubuntu 发行版适配 | 不支持 | [产品范围](../PRODUCT.md)、[官方 ISO 审计](uefi/official-arm-iso-audit.md) | 不单独适配；Debian 系路径由 fnOS ARM64 覆盖（官方 ISO 元数据标识 Debian 13），无独立镜像工作流 |
 | debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |
 
 ## 外部历史记录（不计入本项目验证）
