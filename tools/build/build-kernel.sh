@@ -20,7 +20,7 @@ linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-auto}")
 read -r linux_version linux_commit <<< "$linux_source"
 mkdir -- "$work"
 cd -- "$work"
-printf 'Building Linux v%s (%s)\n' "$linux_version" "$linux_commit"
+printf 'Building Linux v%s (%s), resolved from %s\n' "$linux_version" "$linux_commit" "$umi_linux_repo"
 
 # With UMI_KERNEL_VERSION=locked, KERNEL_BUNDLE permits an offline checkout.
 if [[ -n ${KERNEL_BUNDLE:-} ]]; then

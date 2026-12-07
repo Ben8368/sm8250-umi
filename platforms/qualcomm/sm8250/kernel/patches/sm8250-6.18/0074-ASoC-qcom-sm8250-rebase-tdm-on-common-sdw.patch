@@ -6,7 +6,10 @@ Subject: [PATCH] ASoC: qcom: sm8250: Add tdm support
 Signed-off-by: Jiali Chen <chenjiali@radxa.com>
 
 Rebase f9e7b23ad98367598d950c179e5d29aac07643f5 onto Linux Stable
-v6.18.66. Keep the upstream common SoundWire startup and shutdown;
+v6.18.66. Also used on v6.18.67 (18432203ad73e7a43af5a25973d8c8f0746a8121),
+which retains the same sound/soc/qcom/sm8250.c after Stable commit
+690e64735c404f6d95cfc282ad044507c3bbd44c (ASoC: qcom: sdw: remove
+redundant code). Keep the upstream common SoundWire startup and shutdown;
 only TDM CPU DAIs require the restored hw_params callback.
 ---
 diff --git a/sound/soc/qcom/sm8250.c b/sound/soc/qcom/sm8250.c

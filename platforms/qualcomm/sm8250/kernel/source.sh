@@ -1,5 +1,11 @@
 # Shared Linux Stable source selection and historical Umi boot donor identity.
-umi_linux_repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+# GitHub-hosted runners can reach the Stable maintainer's mirror even when
+# git.kernel.org is unavailable there. Never accept an arbitrary URL override.
+case ${UMI_LINUX_SOURCE:-kernel.org} in
+    kernel.org) umi_linux_repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ;;
+    stable-mirror) umi_linux_repo=https://github.com/gregkh/linux.git ;;
+    *) echo 'UMI_LINUX_SOURCE must be kernel.org or stable-mirror.' >&2; return 2 ;;
+esac
 umi_linux_locked_version=6.18.60
 umi_linux_locked_commit=f45ed76d6791cf72ff1265ee93511175bbbc2f18
 umi_boot_donor_url=https://github.com/misaka-link/umi-linux/releases/download/v2026-09-27/boot-umi-csot-ovf-wifi6-gpu-oc-final.img
@@ -62,17 +68,19 @@ apply_umi_armbian_patches() {
         sha=${sha%% *}
         printf '\n=== %s ===\n' "$name"
         reason=
-        if [[ $selected == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 &&
+        # These exact Stable commits share the common SoundWire lifecycle.
+        if [[ ( $selected == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||
+                $selected == 18432203ad73e7a43af5a25973d8c8f0746a8121 ) &&
             $name:$sha == 0005-ASoC-qcom-sm8250-Add-tdm-support.patch:0862b20784dfe2f1fb605623302cbe9aaa00894eaef6306c3050f6f29b9250f5 ]]; then
             replacement=$(dirname -- "${BASH_SOURCE[0]}")/patches/sm8250-6.18/0074-ASoC-qcom-sm8250-rebase-tdm-on-common-sdw.patch
             replacement_sha=$(sha256sum < "$replacement") || return
             replacement_sha=${replacement_sha%% *}
             if ! git -C "$linux" apply --check "$replacement" || ! git -C "$linux" apply "$replacement"; then
-                printf '%s\t%s\tconflict\tTDM rebase failed on Linux 6.18.66\n' "$name" "$sha" >> "$manifest"
+                printf '%s\t%s\tconflict\tTDM rebase failed on Linux $selected\n' "$name" "$sha" >> "$manifest"
                 return 1
             fi
             printf '%s\t%s\treplaced\tArmbian TDM retained with common SoundWire lifecycle\n' "$name" "$sha" >> "$manifest"
-            printf '%s\t%s\tapplied\tLinux 6.18.66 TDM-only hw_params callback\n' "${replacement##*/}" "$replacement_sha" >> "$manifest"
+            printf '%s\t%s\tapplied\tTDM-only hw_params callback on Linux $selected\n' "${replacement##*/}" "$replacement_sha" >> "$manifest"
             continue
         fi
         if [[ $selected != "$umi_linux_locked_commit" ]]; then

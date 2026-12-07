@@ -82,16 +82,27 @@ if [[ $out == kernel-out ]]; then
         }
         digest=$(sha256sum "$trim/$patch"); digest=${digest%% *}
         rebase= reason=
-        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ]]; then
+        # 6.18.67 retains the fs.h and zoned.c context reviewed for 6.18.66.
+        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||
+              $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
             case "$patch:$digest" in
                 0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
                     rebase=trimacl; reason='super_block writeback context' ;;
                 0043-btrfs-7.0.9-btrfs.patch:55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799)
-                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling' ;;
+                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling'
+                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                        rebase=btrfs-67
+                        reason+='; preserve Stable task-work accounting, reflink locking, and RCU rollback'
+                    fi ;;
+                0045-btrfs-6.18-API-7.0-btrfs-6.19-7.0.patch:81da8f483d0320b59a3f49a77fa39dcadb07da4d35df1b0aece682b4e1eaaaf9)
+                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                        rebase=btrfs-api-67
+                        reason='retain Stable io_tw_req ABI and positive-only accounting'
+                    fi ;;
             esac
         fi
         if [[ $rebase ]]; then
-            rebased="$work/$patch.6.18.66"
+            rebased="$work/$patch.$linux_rev"
             python3 "$here/rebase-trim-patch-6.18.66.py" "$rebase" "$trim/$patch" "$rebased"
             if ! git -C linux apply --whitespace=nowarn "$rebased"; then
                 printf '%s\t%s\tconflict\n' "$patch" "$digest" >> "$manifest"

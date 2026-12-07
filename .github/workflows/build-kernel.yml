@@ -19,12 +19,13 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
       PROFILE: ${{ vars.UMI_KERNEL_PROFILE || 'csot-90' }}
       UMI_KERNEL_VERSION: 'auto'
+      UMI_LINUX_SOURCE: stable-mirror
       PACKAGE_UMI_KERNEL: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
