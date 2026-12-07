@@ -39,8 +39,8 @@ BUDGET_REQUIRED = (
 )
 # A budget edit in GOVERNANCE.md may lower these entry budgets but never raise them.
 ENTRY_CEILINGS = {
-    "AGENTS.md": (45, 2200), "README.md": (45, 2200), "README.zh-CN.md": (45, 2200),
-    "docs/CONTEXT.md": (25, 1200), "docs/LESSONS.md": (12, 600),
+    "AGENTS.md": (30, 1500), "README.md": (45, 2200), "README.zh-CN.md": (45, 2200),
+    "docs/CONTEXT.md": (22, 750), "docs/LESSONS.md": (10, 400),
 }
 SCOPE_CATEGORIES = ("history", "legacy-ok", "local-path", "third-party")
 TEXT_SUFFIXES = {".md", ".yml", ".yaml", ".json", ".toml", ".lock", ".py", ".sh"}

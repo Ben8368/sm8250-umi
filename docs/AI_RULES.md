@@ -24,7 +24,7 @@
 
 - 平台、设备、引导、发行版职责分开；不引入隐含目标。不单独适配 Debian/Ubuntu（fnOS ARM64 即 Debian 系路径）；U-Boot 未实现并验证前保持“已规划”。
 - 内核选源、补丁、原生 fnOS 与来源记录遵守 [PROVENANCE](PROVENANCE.md)。
-- 构建与审计离线；内核、fnOS 用户态、OTA 结果分开报告。区分 EFI 固件诊断与 Linux EFI 交接。
+- 构建与审计离线；内核、fnOS 用户态、OTA 结果分开报告。保留 UEFI 证据，区分固件诊断与 Linux EFI 交接。
 - 发布只经受控本地工具，绑定准确标签、源码与真机证据。
 
 ## Git 与提交

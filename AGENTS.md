@@ -17,11 +17,7 @@
 
 ## 硬边界
 
-- 平台、设备、引导、发行版分层，不引入隐式目标，无证据不声称支持。不单独适配 Debian、Ubuntu（fnOS ARM64 即 Debian 系路径）；U-Boot 保持“已规划”，除非另有实现与验证。
-- 在可审查的主题分支工作。任务不隐含同步上游、切换默认分支、改远端或发布。合并 PR 只用 Squash and merge（需明确授权）。保留 Git 历史与实物证据。
-- 构建时解析最高正式 Linux Stable 6.18.y，并在同一提交上构建与回归。未知补丁冲突即停止；任何跳过都要有补丁摘要和理由。记录源码 SHA、Linux SHA、profile、包 SHA-256 和日志；CI 另记仓库、运行 ID 与尝试次数。
-- 原生 fnOS 只用经核验的官方 ARM64 归档：固定归档字节，只读检查，核对 Btrfs 布局、根 UUID、fstab、模块字节与 vermagic。不提交厂商固件、donor 镜像、签名 URL、凭据或私有设备日志。
-- 构建与审计离线。写设备必须有明确授权和匹配的原厂 DTBO 预检。内核、fnOS 用户态与 OTA 结果分开报告。保留既有 UEFI 证据，区分固件诊断与 Linux EFI 交接。仅经受控本地工具发布，且有准确标签、源码与真机证据。
-- 保留逐文件 SPDX 与版权，保留导入源码快照与许可，发布二进制前核对源码与分发义务。见 [NOTICE](NOTICE.md)。
-
-状态与证据用语：PASS、FAIL、BLOCKED、NOT RUN、NOT APPLICABLE、UNKNOWN。不得把 QEMU、主机测试或编译当作真机验收。
+- 在主题分支工作并保留历史与实物证据。Git、授权和 Squash 合并见 [AI_RULES](docs/AI_RULES.md)。
+- 保持平台、设备、引导、发行版分层及 [PRODUCT](docs/PRODUCT.md) 的支持范围。
+- 离线构建和审计。稳定版选源、补丁冲突、fnOS 底包、来源与许可按 [PROVENANCE](docs/PROVENANCE.md)。
+- 写设备需明确授权及匹配的原厂 DTBO 预检。内核、fnOS 用户态、OTA 与 UEFI 各自按实测范围记录，证据口径见 [QUALITY](docs/QUALITY.md)。
