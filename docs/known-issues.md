@@ -2,6 +2,10 @@
 
 本文件记录在真机上确认、尚未修复的原生镜像问题。记录只用于存档和排期，不代表已修复或已验收；原始 journal 留在本地，不随本文件提交。
 
+## 2026-12-07 当前状态
+
+下方 WebDAV / FTP 记录保留 2026-11-27 的原始观察，“后续方向（未实施）”一节已过期。当前代码已提供受控方案：`umi-share-tls.service` 与 `umi-share-tls` 供应本地 TLS 身份，`native-rootfs.py` 让 `webdav.service`、`smbftpd.service` 依赖它，主机测试见 `distributions/fnos/scripts/tests/test_share_tls.py`。该修复尚无任何镜像上的真机端到端结果，状态为“已实现待验证”，见[能力表](xiaomi-umi/capabilities.md)与 [R-002](RISK_REGISTER.md)。
+
 ## WebDAV / FTP 不可用：TLS 证书门禁
 
 - 发现日期：2026-11-27

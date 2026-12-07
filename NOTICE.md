@@ -1,6 +1,8 @@
-# FnNAS 许可与出处声明
+# SM8250-UMI 许可与出处声明
 
 仓库根目录的 [GPL-2.0 许可证](LICENSE) 沿用 `ophub/fnnas`。小米 10 适配自有代码沿用原有的 GPL-2.0-only 授权，并引用同一份 GPL v2 正文。带有独立 SPDX 标识或随附许可的文件适用各自的许可条款。
+
+迁移说明（2026-12-07）：本仓库由迁移前的 FnNAS 派生仓库 `Ben8368/fnnas` 独立而来，历史版权与 GPL 义务继续适用。下文提到的 `renas`、`rekernel`、`action.yml`、`make-fnnas/`、`README.cn.md` 在本仓库中已不存在，对应入口见 [目录布局](docs/architecture/repository-layout.md)，旧提交在 `Ben8368/fnnas`；`umi-gpu-maxfreq` 在当前仓库中也找不到。这些条目作为来源记录保留，不表示文件仍在本仓库。
 
 ---
 

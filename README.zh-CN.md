@@ -2,22 +2,28 @@
 
 面向 **小米 10（Umi）/ 高通骁龙 865（SM8250）** 的独立移动 Linux 适配项目。与小米、高通及 fnOS 官方无隶属或背书关系。[English](README.md)
 
-- **ABL / Android Boot v2**：保留现有启动和原生 fnOS 安装路径。新构建必须单独验收。
-- **fnOS ARM64**：用校验过的官方归档离线组装 Btrfs 镜像，不用社区 Debian 充当底包。
-- **EDK2 / UEFI**：实验性。保留 EFI 诊断、横屏、内存图、FDT 和 USB 温重启回放证据；未验证完整 Linux EFI Stub、`ExitBootServices()` 或 fnOS UEFI 启动。
-- **U-Boot、FIT、extlinux、GRUB**：规划项，无当前支持。Debian / Ubuntu 发行版接口预留，旧版 Debian 只保留外部历史资料。
+| 范围 | 摘要 |
+| --- | --- |
+| Linux Stable 6.18.y 与小米 ABL（Android Boot v2） | 仅在限定硬件和历史构建上验证；每个新构建需单独验收 <!-- fact: abl-linux-boot=verified-scoped --> |
+| fnOS ARM64（基于 Debian） | 用经核验的官方归档离线组装 Btrfs 原生镜像；据官方 ISO 元数据为 [Debian 13 基础](docs/xiaomi-umi/uefi/official-arm-iso-audit.md)；真机结果限于某个历史构建 <!-- fact: fnos-native-image=verified-scoped --> |
+| EDK2 / UEFI | 仅实验性诊断 <!-- fact: edk2-diagnostics=experimental -->；经 UEFI 启动 Linux 已规划、未测试 <!-- fact: uefi-linux-boot=planned --> |
+| U-Boot | 已规划，未集成 <!-- fact: uboot-native=planned --> |
+| Debian / Ubuntu | 不单独出镜像：fnOS ARM64 即 Debian 系路径 <!-- fact: debian-ubuntu=unsupported --> |
 
-**发布状态：** 新的 Linux 6.18.67 构建停在原有 TDM 补丁冲突。引导、镜像与真机覆盖范围见[迁移报告](docs/architecture/migration-report.md)。
+当前状态、证据等级与边界各有唯一位置：[能力表](docs/xiaomi-umi/capabilities.md)、[项目上下文](docs/CONTEXT.md)、[质量规则](docs/QUALITY.md)。本页不跟踪构建或发布状态。
+
+本仓库尚未发布任何 Release <!-- fact: release-current-repo=none -->。早期仓库的历史 Release 见[发布说明](docs/xiaomi-umi/release.md)。
+
+## 在 Linux 主机上构建
 
 ```bash
 ./tools/device/info.sh
 ./tools/build/kernel.sh query auto
-./tools/build/ci-build.sh --help
 ./tools/build/boot.sh --help
 ./tools/build/uefi.sh --help
-./tools/build/image.sh --help
+./tools/build/image.sh native --help
 ```
 
-[内核与镜像构建](docs/xiaomi-umi/build.md) · [UEFI](boot/loaders/edk2/README.md) · [设备资料与证据](docs/xiaomi-umi/README.md) · [架构](docs/architecture/repository-layout.md) · [迁移报告](docs/architecture/migration-report.md) · [许可与出处](NOTICE.md)
+按[构建指南](docs/xiaomi-umi/build.md)与 [EDK2 指南](boot/loaders/edk2/README.md)准备依赖。构建离线进行，不接触设备。任何硬件操作前阅读[验收策略](docs/device-acceptance.md)；刷写需要明确授权。
 
-构建不接触设备。未获得明确授权、未完成原厂 DTBO 预检时不得刷写。
+[文档索引](docs/README.md) · [架构](docs/ARCHITECTURE.md) · [贡献](CONTRIBUTING.md) · [许可与出处](NOTICE.md)

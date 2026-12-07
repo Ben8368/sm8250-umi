@@ -1,29 +1,29 @@
 # SM8250-UMI
 
-Independent mobile Linux board support for the **Xiaomi Mi 10 (Umi)** and its **Qualcomm Snapdragon 865 (SM8250)**. This is a community project, not affiliated with or endorsed by Xiaomi, Qualcomm, or fnOS. [简体中文](README.zh-CN.md)
+Independent mobile Linux board support for the **Xiaomi Mi 10 (Umi)** and its **Qualcomm Snapdragon 865 (SM8250)**. A community project, not affiliated with or endorsed by Xiaomi, Qualcomm, or fnOS. [简体中文](README.zh-CN.md)
 
-| Component | Status |
+| Area | Summary |
 | --- | --- |
-| Linux Stable 6.18.y + Xiaomi ABL Android Boot v2 | Existing Umi boot/install path; each new build requires its own validation |
-| fnOS ARM64 | Native Btrfs assembly from a verified official archive; [documented device results](docs/xiaomi-umi/README.md) |
-| EDK2 / Project Silicium | Experimental: on-device EFI diagnostics, GOP, memory map, and FDT/replay evidence; **no verified full Linux EFI Stub, ExitBootServices or fnOS boot** |
-| U-Boot, FIT, extlinux, GRUB | Planned, not integrated or supported |
-| Debian / Ubuntu | Possible future adapters; no supported image workflow (the historical community Debian port is external) |
+| Linux Stable 6.18.y with Xiaomi ABL (Android Boot v2) | Verified only for scoped hardware and historical builds; every new build needs its own acceptance <!-- fact: abl-linux-boot=verified-scoped --> |
+| fnOS ARM64 (Debian-based) | Native Btrfs image built offline from a verified official archive, [Debian 13 base](docs/xiaomi-umi/uefi/official-arm-iso-audit.md) per ISO metadata; device results scoped to a historical build <!-- fact: fnos-native-image=verified-scoped --> |
+| EDK2 / UEFI | Experimental diagnostics only <!-- fact: edk2-diagnostics=experimental -->; a Linux boot through UEFI is planned and untested <!-- fact: uefi-linux-boot=planned --> |
+| U-Boot | Planned, not integrated <!-- fact: uboot-native=planned --> |
+| Debian / Ubuntu | No separate images; fnOS ARM64 is the Debian path <!-- fact: debian-ubuntu=unsupported --> |
+
+Current status, evidence levels and boundaries live in one place each: the [capability table](docs/xiaomi-umi/capabilities.md), the [project context](docs/CONTEXT.md) and [quality rules](docs/QUALITY.md). This README does not track build or release state.
+
+No release has been published from this repository <!-- fact: release-current-repo=none -->. Earlier repositories' historical releases are in the [release guide](docs/xiaomi-umi/release.md).
 
 ## Build on a Linux host
-
-**Release status:** Standalone ABL packaging, EDK2 builds and native fnOS image assembly have passed host-side checks. The new Linux 6.18.67 build stops at a pre-existing TDM patch conflict; see the [migration report](docs/architecture/migration-report.md).
 
 ```bash
 ./tools/device/info.sh
 ./tools/build/kernel.sh query auto
-PACKAGE_UMI_KERNEL=true ./tools/build/ci-build.sh csot-90 /path/to/new-kernel-work
 ./tools/build/boot.sh --help
-./tools/source/fetch.sh edk2 /path/to/new-edk2-clone
 ./tools/build/uefi.sh --help
 ./tools/build/image.sh native --help
 ```
 
-Use a native Linux filesystem for build trees and follow the [kernel and fnOS build guide](docs/xiaomi-umi/build.md) and [EDK2 build guide](boot/loaders/edk2/README.md) for prerequisites. The ABL packer also works without a distribution rootfs. Builds are host-only. Read the [device acceptance policy](docs/device-acceptance.md) before any hardware operation.
+Follow the [build guide](docs/xiaomi-umi/build.md) and the [EDK2 guide](boot/loaders/edk2/README.md). Builds are offline and never touch a device. Read the [device acceptance policy](docs/device-acceptance.md) before any hardware operation; flashing needs explicit authorization.
 
-[Repository layout](docs/architecture/repository-layout.md) · [Boot architecture](docs/architecture/boot-architecture.md) · [Source locks](docs/architecture/source-locks.md) · [Migration report](docs/architecture/migration-report.md) · [License and attribution](NOTICE.md)
+[Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [License and attribution](NOTICE.md)

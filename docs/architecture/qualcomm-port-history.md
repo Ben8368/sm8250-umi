@@ -1,3 +1,3 @@
 # Qualcomm port history
 
-The original FnNAS fork layout and commands are retained in Git at `7d9aa60aabb050ba55fc054d5582b9a45e1998a3`, not deployed as compatibility shims. See [NOTICE](../../NOTICE.md) for attribution, the [migration audit](migration-audit.md) for the pre-migration topology and the [repository layout](repository-layout.md) for current entry points.
+The original FnNAS fork layout and commands are retained in Git at `7d9aa60aabb050ba55fc054d5582b9a45e1998a3`, not deployed as compatibility shims. That commit is not in this repository's history, which starts at `823044c`; it exists in the pre-migration repository `Ben8368/fnnas` (checked 2026-12-07), so tracing depends on that repository staying available ([R-006](../RISK_REGISTER.md)). See [NOTICE](../../NOTICE.md) for attribution, the [migration audit](migration-audit.md) for the pre-migration topology and the [repository layout](repository-layout.md) for current entry points.

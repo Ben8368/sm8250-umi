@@ -1,0 +1,36 @@
+# 归档索引
+
+归档只保存带日期的历史记录，不代表当前状态。现状见[上下文](../CONTEXT.md)与[能力表](../xiaomi-umi/capabilities.md)。
+
+既有证据保留在原路径以免外部链接失效，由本索引登记。记录不改写，更正另写新记录。新归档文件顶部写 `日期：YYYY-MM-DD` 与 `范围：`，并在此登记。
+
+## 审计与研究
+
+| 日期 | 记录 | 范围 |
+| --- | --- | --- |
+| 2026-12-07 | [文档治理审计](reviews/2026-12-07-docs-governance-audit.md) | 全仓文档与代码、CI、托管状态的一致性 |
+| 2026-12-07 | [小米 10 基线能力矩阵](research/2026-12-07-umi-baseline-capability-matrix.md) | 治理前设备 README 的能力表原文，含外部 Debian 基线 |
+
+## 迁移
+
+| 日期 | 记录 | 范围 |
+| --- | --- | --- |
+| 2026-12-07 | [迁移报告](../architecture/migration-report.md) | 迁移时点的主机侧验证结果 |
+| 2026-12 | [迁移审计](../architecture/migration-audit.md) | 迁移前后的结构与来源审计，文件未记录具体日期 |
+
+## 真机与构建证据
+
+| 日期 | 记录 | 范围 |
+| --- | --- | --- |
+| 2026-11-26 | [Btrfs P0 RAM 验收](../xiaomi-umi/evidence/btrfs-p0/README.md) | Linux 6.18.60 的 Btrfs 内核支持与 RAM 启动 |
+| 2026-12-02 | [OTA 观察](../xiaomi-umi/evidence/ota-20261202/README.md) | 原生 fnOS 混合包 OTA 的单次观察 |
+| 2026-12-04 | [UEFI 入口探针](../xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md) | 实验性 EDK2 的入口探测 |
+| 2026-12-04 | [UEFI 包装器](../xiaomi-umi/evidence/uefi-wrapper-20261204/README.md) | 实验性 EDK2 的包装器测试 |
+| 2026-12-07 | [官方 ARM ISO 静态审计](../xiaomi-umi/uefi/official-arm-iso-audit.md) | 官方安装 ISO 的静态检查，文件未记录日期，此为收录日期 |
+
+## 外部历史
+
+| 日期 | 来源 | 范围 |
+| --- | --- | --- |
+| 2026-11-26 | `Ben8368/fnnas` 的 Release | 迁移前内核与原厂 DTBO 的发布记录，不是本仓库 Release |
+| 2026-09-27 | `misaka-link/umi-linux` 的 `v2026-09-27` | 外部 Debian 硬件与引导基线 |
