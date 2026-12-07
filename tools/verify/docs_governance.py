@@ -13,15 +13,15 @@ import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
+from governance_content import check_sensitive_content
 from governance_evidence import check_evidence
+from governance_facts import CAPABILITIES, READMES, capabilities, check_facts
 from governance_markdown import anchors, data_rows, section, strip_fences, table_rows, ticks
 
 
 VENDOR = "platforms/qualcomm/sm8250/sources/"
 GOVERNANCE = "docs/GOVERNANCE.md"
 ARCHIVE_INDEX = "docs/archive/README.md"
-CAPABILITIES = "docs/xiaomi-umi/capabilities.md"
-READMES = ("README.md", "README.zh-CN.md")
 
 REQUIRED_DOCS = (
     "AGENTS.md", "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "SECURITY.md", "NOTICE.md",
@@ -44,18 +44,10 @@ ENTRY_CEILINGS = {
 }
 SCOPE_CATEGORIES = ("history", "legacy-ok", "local-path", "third-party")
 TEXT_SUFFIXES = {".md", ".yml", ".yaml", ".json", ".toml", ".lock", ".py", ".sh"}
-FORBIDDEN_ARTIFACTS = {".img", ".mbn", ".apk", ".zip", ".xz", ".7z", ".elf", ".ko", ".fd", ".fv", ".bin"}
-SIGNED_URL = re.compile(r"X-Amz-Signature|X-Goog-Signature|[?&](?:Signature|access_token|sig)=", re.I)
 LOCAL_PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\[A-Za-z0-9_.\-]|/(?:home|Users)/[A-Za-z0-9_.\-]+/")
 REPO_PATH = re.compile(r"^(?:\.github|docs|tools|devices|boot|platforms|distributions|LICENSES)/[^\s*<>${}|]+$")
 
-STATUS_TOKENS = {
-    "已规划": "planned", "实验性": "experimental", "已实现待验证": "implemented",
-    "已验证（限定环境）": "verified-scoped", "不支持": "unsupported", "已退役": "retired",
-}
-FACT_VALUES = set(STATUS_TOKENS.values()) | {"none", "not-verified"}
 ADR_STATUS = re.compile(r"^(Proposed|Accepted|Deprecated|Superseded by ADR-\d{4})$")
-
 
 
 def list_files(root):
@@ -139,7 +131,7 @@ def check_required(root, files, errors):
 
 def check_encoding(root, files, policy, errors):
     for name in files:
-        if is_vendor(name) or Path(name).suffix not in TEXT_SUFFIXES or policy.scope(name, "third-party"):
+        if is_vendor(name) or Path(name).suffix.lower() not in TEXT_SUFFIXES or policy.scope(name, "third-party"):
             continue
         data = (Path(root) / name).read_bytes()
         if data.startswith(b"\xef\xbb\xbf"):
@@ -181,7 +173,7 @@ def check_links(root, files, policy, errors):
         return cache[path]
 
     for name in files:
-        if (not name.endswith(".md") or is_vendor(name) or policy.scope(name, "third-party")):
+        if (not name.endswith(".md") or is_vendor(name) or policy.scope(name, "history", "third-party")):
             continue
         text = read(root, name)
         inline, defs, used = link_targets(text)
@@ -189,17 +181,22 @@ def check_links(root, files, policy, errors):
             if key and key.lower() not in defs:
                 errors.append(f"{name}: undefined link reference [{key}]")
         for link in inline + list(defs.values()):
-            url = urlsplit(link)
+            try:
+                url = urlsplit(link)
+            except ValueError:
+                errors.append(f"{name}: malformed link target")
+                continue
             if url.scheme or url.netloc:
                 continue
             target = root / name if not url.path else (root / name).parent / unquote(url.path)
             if url.path.startswith("/"):
                 continue
             if not target.exists():
-                errors.append(f"{name}: missing link {link}")
+                errors.append(f"{name}: missing link {url.path}")
             elif url.fragment and target.suffix == ".md" and unquote(url.fragment).lower() not in headings(target):
-                errors.append(f"{name}: missing anchor {link}")
-        if policy.scope(name, "history", "legacy-ok"):
+                label = "(query omitted)" if url.query else link
+                errors.append(f"{name}: missing anchor {label}")
+        if policy.scope(name, "legacy-ok"):
             continue
         plain = strip_fences(text)
         for token in re.findall(r"`([^`\n]+)`", plain):
@@ -225,20 +222,10 @@ def check_retired(root, files, policy, errors):
 
 def check_local_paths(root, files, policy, errors):
     for name in files:
-        if is_vendor(name) or policy.scope(name, "third-party"):
+        if (not name.endswith(".md") or is_vendor(name)
+                or policy.scope(name, "third-party", "history", "local-path")):
             continue
-        suffix = Path(name).suffix
-        if suffix in FORBIDDEN_ARTIFACTS:
-            errors.append(f"{name}: binary/firmware artifacts must not be tracked")
-        if suffix not in TEXT_SUFFIXES and suffix not in {".lock", ".txt"}:
-            continue
-        try:
-            text = read(root, name)
-        except UnicodeDecodeError:
-            continue
-        if suffix not in {".py", ".sh"} and SIGNED_URL.search(text):
-            errors.append(f"{name}: signed or credential-bearing URL query")
-        if suffix == ".md" and not policy.scope(name, "history", "local-path") and LOCAL_PATH.search(text):
+        if LOCAL_PATH.search(read(root, name)):
             errors.append(f"{name}: absolute local path in an active document")
 
 
@@ -324,65 +311,6 @@ def check_adr(root, files, errors):
                 errors.append(f"{index}: ADR {number} status '{status}' differs from the ADR file")
 
 
-def capabilities(root, files, errors):
-    """Return {id: status token} from the authoritative device capability table."""
-    found = {}
-    if CAPABILITIES not in files:
-        return found
-    body = section(read(root, CAPABILITIES), "能力表")
-    if body is None:
-        errors.append(f"{CAPABILITIES}: missing '## 能力表' section")
-        return found
-    rows = table_rows(body)
-    header = None
-    for cells in rows:
-        if cells and cells[0] == "ID" and "状态" in cells:
-            header = cells
-            continue
-        if header is None or all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
-            continue
-        record = dict(zip(header, cells))
-        ident, status = record.get("ID", ""), record.get("状态", "")
-        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", ident):
-            errors.append(f"{CAPABILITIES}: invalid capability ID '{ident}'")
-            continue
-        if ident in found:
-            errors.append(f"{CAPABILITIES}: duplicate capability ID {ident}")
-        if status not in STATUS_TOKENS:
-            errors.append(f"{CAPABILITIES}: invalid status '{status}' for {ident}")
-            continue
-        found[ident] = STATUS_TOKENS[status]
-        evidence, bounds = record.get("证据", ""), record.get("边界", "")
-        if status == "已验证（限定环境）" and (not re.search(r"\]\([^)]+\)", evidence) or not bounds):
-            errors.append(f"{CAPABILITIES}: verified capability {ident} needs an evidence link and a boundary")
-    if header is None:
-        errors.append(f"{CAPABILITIES}: missing capability table with 'ID' and '状态' columns")
-    return found
-
-
-def check_facts(root, files, known, errors):
-    facts = {}
-    for name in READMES:
-        if name not in files:
-            continue
-        pairs = re.findall(r"<!--\s*fact:\s*([a-z0-9-]+)\s*=\s*([a-z0-9-]+)\s*-->", read(root, name))
-        facts[name] = dict(pairs)
-        if len(pairs) != len(facts[name]):
-            errors.append(f"{name}: duplicate fact marker")
-        if not pairs:
-            errors.append(f"{name}: no fact markers")
-        for key, value in pairs:
-            if value not in FACT_VALUES:
-                errors.append(f"{name}: invalid fact value {key}={value}")
-            elif key in known and known[key] != value:
-                errors.append(f"{name}: fact {key}={value} contradicts {CAPABILITIES} ({known[key]})")
-    if len(facts) == 2 and facts[READMES[0]] != facts[READMES[1]]:
-        for key in sorted(set(facts[READMES[0]]) | set(facts[READMES[1]])):
-            left, right = (facts[n].get(key) for n in READMES)
-            if left != right:
-                errors.append(f"README facts differ for '{key}': {left} vs {right}")
-
-
 def check_archive(root, files, policy, errors):
     if ARCHIVE_INDEX not in files:
         return
@@ -435,6 +363,10 @@ def run(root, files=None):
     root = Path(root)
     files = list_files(root) if files is None else sorted(f for f in files if (root / f).is_file())
     errors = []
+    # Do not give other parsers a chance to echo sensitive input in their diagnostics.
+    check_sensitive_content(root, files, errors)
+    if errors:
+        return errors
     present = set(files)
     check_required(root, present, errors)
     policy = Policy(root, errors)

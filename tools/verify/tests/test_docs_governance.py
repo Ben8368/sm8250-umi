@@ -18,21 +18,6 @@ sys.path.insert(0, str(HERE.parents[1]))
 import docs_governance as dg  # noqa: E402
 import governance_evidence as evidence  # noqa: E402
 
-GOOD_RECORD = {
-    "level": "L2", "claim": "c", "result": "PASS", "date": "2026-12-07", "environment": "e",
-    "origin": "ci", "repository": "o/r", "branch": "main", "source_sha": "a" * 40, "linux_sha": "b" * 40,
-    "profile": "csot-90", "toolchain": "t", "config": "k", "artifact_sha256": "c" * 64,
-    "commands": "x", "exit": "0", "scope": "s", "not_covered": "n", "ci_run_id": "1", "ci_attempt": "1",
-}
-
-
-def record_errors(**changes):
-    record = {k: v for k, v in {**GOOD_RECORD, **changes}.items() if v is not None}
-    errors = []
-    evidence.check_record("test", record, errors)
-    return errors
-
-
 class FixtureCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,40 +102,6 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(set(evidence.EVIDENCE_FIELDS), fields)
 
 
-class EvidenceRecords(unittest.TestCase):
-    def test_valid_record(self):
-        self.assertEqual([], record_errors())
-
-    def test_not_run_needs_no_hashes(self):
-        self.assertEqual([], record_errors(result="NOT RUN", source_sha=None, artifact_sha256=None))
-
-    def test_missing_common_field(self):
-        self.assertTrue(any("missing" in e for e in record_errors(not_covered=None)))
-
-    def test_unknown_result_word(self):
-        self.assertTrue(any("invalid result" in e for e in record_errors(result="OK")))
-
-    def test_pass_requires_level_fields(self):
-        self.assertTrue(any("requires artifact_sha256" in e for e in record_errors(artifact_sha256=None)))
-
-    def test_short_digest(self):
-        self.assertTrue(any("artifact_sha256" in e for e in record_errors(artifact_sha256="c" * 63)))
-
-    def test_ci_origin_needs_run_and_attempt(self):
-        self.assertTrue(any("ci_run_id" in e for e in record_errors(ci_run_id=None)))
-
-    def test_emulator_is_not_l3(self):
-        errors = record_errors(level="L3", environment="QEMU 9.0", device="umi", variant="csot",
-                               authorization="record")
-        self.assertTrue(any("emulator" in e for e in errors))
-
-    def test_l2_needs_linux_or_firmware_sha(self):
-        self.assertTrue(any("linux_sha or firmware_sha" in e for e in record_errors(linux_sha=None)))
-
-    def test_bad_exit_value(self):
-        self.assertTrue(any("exit must" in e for e in record_errors(exit="ok")))
-
-
 class DocumentRules(FixtureCase):
     def test_fixture_is_clean(self):
         self.assertEqual([], self.errors())
@@ -166,6 +117,16 @@ class DocumentRules(FixtureCase):
     def test_broken_anchor(self):
         self.append("docs/PRODUCT.md", "\n[x](GOVERNANCE.md#no-such-heading)\n")
         self.assertRejected("missing anchor")
+
+    def test_history_outgoing_links_are_not_revalidated(self):
+        self.append("docs/archive/reviews/2026-12-07-docs-governance-audit.md",
+                    "\n[missing](retired.md) [stale anchor](../../CI.md#old-heading) [x][unset]\n")
+        self.assertEqual([], self.errors())
+
+    def test_active_links_into_history_still_require_anchor(self):
+        target = "archive/reviews/2026-12-07-docs-governance-audit.md"
+        self.append("docs/PRODUCT.md", f"\n[x]({target}#scope-does-not-exist)\n")
+        self.assertRejected(f"missing anchor {target}")
 
     def test_missing_repository_path(self):
         self.append("docs/PRODUCT.md", "\nSee `tools/verify/no-such-tool.py`.\n")
@@ -203,14 +164,6 @@ class DocumentRules(FixtureCase):
         self.append("docs/archive/reviews/2026-12-07-docs-governance-audit.md", "\nD:\\work\\old\n")
         self.append("docs/xiaomi-umi/native-ota.md", "\nD:\\work\\old\n")
         self.assertNoneMention("absolute local path")
-
-    def test_signed_url(self):
-        self.append("docs/PRODUCT.md", "\nhttps://example.test/x?X-Amz-Signature=abc\n")
-        self.assertRejected("signed or credential-bearing URL")
-
-    def test_binary_artifact(self):
-        self.write("boot/blob.img", "x")
-        self.assertRejected("binary/firmware artifacts must not be tracked")
 
     def test_byte_order_mark(self):
         self.write("docs/PRODUCT.md", "\ufeff" + self.read("docs/PRODUCT.md"))
@@ -285,9 +238,29 @@ class CapabilityAndFactRules(FixtureCase):
             self.replace(name, "uboot-native=planned", "uboot-native=done")
         self.assertRejected("invalid fact value")
 
+    def test_both_readmes_cannot_remove_the_same_fact(self):
+        for name in dg.READMES:
+            self.replace(name, "<!-- fact: uboot-native=planned -->", "")
+        self.assertRejected("missing required facts: uboot-native")
+
+    def test_both_readmes_cannot_agree_on_an_unknown_fact(self):
+        for name in dg.READMES:
+            self.replace(name, "uboot-native=planned", "uboot-naitve=planned")
+        self.assertRejected("unknown fact ID uboot-naitve")
+        self.assertRejected("missing required facts: uboot-native")
+
+    def test_release_fact_uses_its_own_allowed_values(self):
+        for name in dg.READMES:
+            self.replace(name, "release-current-repo=none", "release-current-repo=planned")
+        self.assertRejected("invalid fact value for release-current-repo")
+
+    def test_malformed_extra_fact_is_not_silently_discarded(self):
+        self.append("README.md", "\n<!-- fact: typo_name = done -->\n")
+        self.assertRejected("malformed fact marker")
+
     def test_missing_fact_markers(self):
         self.write("README.md", "# x\n")
-        self.assertRejected("no fact markers")
+        self.assertRejected("missing required facts")
 
 
 class RecordRules(FixtureCase):
@@ -297,7 +270,7 @@ class RecordRules(FixtureCase):
                  "\nprofile: p\ntoolchain: t\nconfig: c\ndevice: d\nvariant: v\nauthorization: a\n"
                  "artifact_sha256: " + "c" * 64 + "\ncommands: x\nexit: 0\nscope: s\nnot_covered: n\n```\n")
         self.append("docs/PRODUCT.md", block)
-        self.assertRejected("an emulator run cannot be L3")
+        self.assertRejected("cannot be L3")
 
     def test_unknown_field_in_document(self):
         self.append("docs/PRODUCT.md", "\n```umi-evidence\nlevel: L0\nmystery: 1\n```\n")

@@ -8,7 +8,6 @@ import re
 import subprocess
 import sys
 import tomllib
-from urllib.parse import unquote, urlsplit
 
 import yaml
 
@@ -20,7 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")[:-1]
 PROJECT = (".github/", "boot/", "devices/", "distributions/", "docs/", "platforms/", "tools/")
 VENDOR = "platforms/qualcomm/sm8250/sources/"
-errors = []
+# Run the redacting content gate before YAML/JSON parsers can echo source text.
+errors = docs_governance.run(ROOT)
+if errors:
+    raise SystemExit("\n".join(errors))
 
 
 def expect(value, context):
@@ -39,11 +41,6 @@ for name in FILES:
             list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
         elif path.suffix == ".json":
             json.loads(path.read_text(encoding="utf-8"))
-        elif path.suffix == ".md":
-            for link in re.findall(r"\]\(([^\s)]+)\)", path.read_text(encoding="utf-8")):
-                url = urlsplit(link)
-                if not url.scheme and not url.netloc and url.path and not url.path.startswith("/"):
-                    expect((path.parent / unquote(url.path)).exists(), f"{name}: missing link {link}")
     except (ValueError, yaml.YAMLError) as error:
         errors.append(f"{name}: {error}")
 
@@ -83,11 +80,10 @@ for path in ("tools/build/boot.sh", "tools/build/image.sh", "tools/build/uefi.sh
              "tools/verify/docs_governance.py"):
     expect("SPDX-License-Identifier: GPL-2.0-only" in file(path).read_text(encoding="utf-8"),
            f"missing new-entry SPDX: {path}")
-errors.extend(docs_governance.run(ROOT))
 size_errors, size_warnings, _, _ = source_size.check(ROOT)
 for warning in size_warnings:
     print(warning)
 errors.extend(size_errors)
 if errors:
     raise SystemExit("\n".join(errors))
-print("OK: repository metadata, source pins, notices and relative links")
+print("OK: repository metadata, source pins, notices and governance")
