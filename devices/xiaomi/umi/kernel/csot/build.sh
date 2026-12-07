@@ -89,7 +89,11 @@ if [[ $out == kernel-out ]]; then
                 0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
                     rebase=trimacl; reason='super_block writeback context' ;;
                 0043-btrfs-7.0.9-btrfs.patch:55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799)
-                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling' ;;
+                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling'
+                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                        rebase=btrfs-67
+                        reason+='; preserve Stable task-work accounting, reflink locking, and RCU rollback'
+                    fi ;;
             esac
         fi
         if [[ $rebase ]]; then
