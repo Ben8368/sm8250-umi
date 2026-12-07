@@ -12,39 +12,34 @@ work=$(realpath -e -- "$1")
 dtbo=$(realpath -e -- "$2")
 index=$3
 out=$(realpath -m -- "$4")
+identity=$(python3 -B "$repo/tools/build/charging-lab-evidence.py" verify "$repo" "$work")
+read -r profile rx commit <<< "$identity"
 source "$repo/platforms/qualcomm/sm8250/kernel/source.sh"
-profile=$(< "$work/evidence/profile")
-case $profile in lab-60|lab-90) ;; *) echo 'A lab kernel build is required.' >&2; exit 2 ;; esac
-kout=$work/kernel/csot-out
-rx=$(< "$kout/wireless-rx-profile")
-case $rx in off|observe|link|epp|buck) ;; *) exit 2 ;; esac
-if [[ -f $work/evidence/wireless-rx-profile ]]; then
-    cmp "$kout/wireless-rx-profile" "$work/evidence/wireless-rx-profile"
-fi
-cmp "$kout/.config" "$work/evidence/kernel/.config"
-for file in arch/arm64/boot/Image boot-csot.dtb native-display-cmdline; do
-    cmp "$kout/$file" "$work/evidence/kernel/$file"
-done
-[[ $(< "$kout/refresh") == "${profile#lab-}" ]]
-[[ $(< "$kout/include/config/kernel.release") == "$(awk '{print $1}' "$kout/kernel-source.tsv")-csot-lab" ]]
-cmp "$kout/kernel-source.tsv" "$work/evidence/kernel-source.tsv"
-(cd "$work/evidence/kernel"; sha256sum -c SHA256SUMS)
-(cd "$kout"; sha256sum -c SHA256SUMS)
+evidence=$work/evidence
+kernel=$evidence/kernel
 template=$work/${umi_boot_donor_url##*/}
 printf '%s  %s\n' "$umi_boot_donor_sha256" "$template" | sha256sum -c -
 board=$repo/devices/xiaomi/umi
-python3 -B "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" "$index" "$kout/boot-csot.dtb" --protect-live
-
-mkdir -- "$out"
-scratch=$(mktemp -d -- "$out/.work.XXXXXX")
+[[ ! -e $out && ! -L $out ]] || { echo 'Output directory must not exist.' >&2; exit 2; }
+scratch=$(mktemp -d -- "${out}.work.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-lab=$repo/platforms/qualcomm/sm8250/sources/board-lab
+result=$scratch/result
+mkdir -- "$result"
+{
+    printf '%s  dtbo-index-%s\n' "$(sha256sum < "$dtbo" | cut -d ' ' -f1)" "$index"
+    python3 -B "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" "$index" "$kernel/boot-csot.dtb" --protect-live
+} | tee "$result/dtbo-preflight.txt"
+printf '%s  %s\n' "$umi_boot_donor_sha256" "${template##*/}" > "$result/boot-donor.sha256"
+lab=$scratch/board-lab
+mkdir -- "$lab"
+git -C "$repo" archive "$commit:platforms/qualcomm/sm8250/sources/board-lab" kernel tools | tar -xf - -C "$lab"
 (cd "$lab"; python3 -B -c 'from tools.source_layout import RESCUE_FILES; print("\n".join(RESCUE_FILES))') > "$scratch/rescue-sources"
 mapfile -t sources < "$scratch/rescue-sources"
-"${CROSS_COMPILE:-aarch64-linux-gnu-}gcc" -Os -static -s -Wall -Wextra -Werror \
-    -o "$scratch/init" "${sources[@]/#/$lab/kernel/}"
+compiler=${CROSS_COMPILE:-aarch64-linux-gnu-}gcc
+"$compiler" --version > "$result/rescue-toolchain.txt"
+"$compiler" -Os -static -s -Wall -Wextra -Werror -o "$scratch/init" "${sources[@]/#/$lab/kernel/}"
 python3 -B "$lab/tools/make_initramfs.py" --init "$scratch/init" --output "$scratch/ramdisk.gz"
-image=$kout/arch/arm64/boot/Image
+image=$kernel/arch/arm64/boot/Image
 packer=$repo/boot/formats/android-boot-v2/pack-abl-v2.py
 limit=$(python3 -B - "$packer" "$template" <<'PY_WINDOW'
 import runpy
@@ -67,7 +62,7 @@ if (( $(stat -c %s -- "$scratch/kernel.gz") > limit )); then
 fi
 boot=boot-umi-${profile}-rx-${rx}.img
 python3 -B - "$packer" "$template" "$scratch/kernel.gz" "$scratch/ramdisk.gz" \
-    "$kout/boot-csot.dtb" "$kout/native-display-cmdline" "$scratch/$boot" <<'PY_BOOT'
+    "$kernel/boot-csot.dtb" "$kernel/native-display-cmdline" "$scratch/$boot" <<'PY_BOOT'
 from pathlib import Path
 import runpy
 import sys
@@ -84,15 +79,26 @@ if (( $(stat -c %s -- "$scratch/$boot") > 128 * 1024 * 1024 )); then
     echo 'Boot image exceeds the Umi boot size limit.' >&2
     exit 1
 fi
-unpack_bootimg --boot_img "$scratch/$boot" --out "$scratch/unpacked" > "$out/boot-layout.txt"
+unpack_bootimg --boot_img "$scratch/$boot" --out "$scratch/unpacked" > "$result/boot-layout.txt"
 gzip -dc "$scratch/unpacked/kernel" | cmp "$image" -
 cmp "$scratch/ramdisk.gz" "$scratch/unpacked/ramdisk"
-cmp "$kout/boot-csot.dtb" "$scratch/unpacked/dtb"
-cp "$work/evidence/"{project.sha,project-status.txt,kernel-source.tsv,armbian-patches.tsv,profile} "$out/"
-cp "$kout/.config" "$kout/wireless-rx-profile" "$out/"
-if [[ -f $kout/wireless-rx-source.sha256 ]]; then
-    cp "$kout/wireless-rx-source.sha256" "$out/"
+cmp "$kernel/boot-csot.dtb" "$scratch/unpacked/dtb"
+cp "$evidence/"{build.log,project.sha,project-status.txt,kernel-source.tsv,armbian-patches.tsv,profile,kernel-toolchain.txt,wireless-rx-profile} "$result/"
+cp "$kernel/.config" "$result/"
+cp "$kernel/SHA256SUMS" "$result/kernel-payload.sha256"
+if [[ $rx != off ]]; then
+    cp "$evidence/wireless-rx-source.sha256" "$result/"
 fi
-mv -- "$scratch/$boot" "$out/$boot"
-printf '%s  dtbo-index-%s\n' "$(sha256sum < "$dtbo" | cut -d ' ' -f1)" "$index" > "$out/dtbo-preflight.txt"
-(cd "$out"; sha256sum -- "$boot" .config > SHA256SUMS; sha256sum -c SHA256SUMS)
+if [[ -f $evidence/actions.tsv ]]; then
+    cp "$evidence/actions.tsv" "$result/"
+fi
+mv -- "$scratch/$boot" "$result/$boot"
+(
+    cd "$result"
+    find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
+        LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+    sha256sum -c SHA256SUMS
+)
+# Publish only the verified bundle, without replacing a concurrently created output.
+mv -T -n -- "$result" "$out"
+[[ ! -e $result ]] || { echo 'Output directory appeared during packing.' >&2; exit 1; }

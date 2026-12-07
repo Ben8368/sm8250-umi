@@ -23,3 +23,7 @@ for module in sorted(here.glob('[0-9][0-9]-*.py')):
     if module.name < '60' and os.environ.get('CSOT_LAB', '0') != '1':
         continue
     runpy.run_path(str(module), init_globals=globals().copy())
+
+if os.environ.get('CSOT_LAB', '0') == '1':
+    checks = runpy.run_path(str(here / 'charging-staged-check.py'))
+    checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))

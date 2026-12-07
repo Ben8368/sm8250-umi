@@ -12,3 +12,5 @@
 *.img    binary
 *.dtb    binary
 *.gz     binary
+# Unified-diff context preserves source indentation inside this patch artifact.
+devices/xiaomi/umi/kernel/csot/rx1619-telemetry-epoch.patch whitespace=-space-before-tab,-blank-at-eol

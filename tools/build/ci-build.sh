@@ -30,11 +30,18 @@ else
 fi
 git rev-parse HEAD > "$work/evidence/project.sha"
 printf '%s\n' "$profile" > "$work/evidence/profile"
-printf '%s\n' "$(git status --porcelain --untracked-files=no)" > "$work/evidence/project-status.txt"
+compiler=${CROSS_COMPILE:-aarch64-linux-gnu-}gcc
+if [[ $profile == lab-* ]]; then
+    python3 -B tools/build/charging-lab-evidence.py status "$repo" "$work" > "$work/evidence/project-status.txt"
+    python3 -B tools/build/charging-lab-evidence.py check-source "$repo" "$work"
+    "$compiler" --version | tee "$work/evidence/kernel-toolchain.txt"
+else
+    git status --porcelain --untracked-files=no > "$work/evidence/project-status.txt"
+    "$compiler" --version
+fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     printf '%s\t%s\t%s\t%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/evidence/actions.tsv"
 fi
-"${CROSS_COMPILE:-aarch64-linux-gnu-}gcc" --version
 unset CSOT_REFRESH CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
 case $profile in
     release) export CSOT_REFRESH=60 ;;
@@ -86,7 +93,14 @@ fi
 (
     cd "$work/evidence"
     # build.log is still streaming. It is retained alongside the manifest.
-    find . -maxdepth 1 -type f ! -name build.log ! -name SHA256SUMS -print0 |
-        LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+    {
+        find . -maxdepth 1 -type f ! -name build.log ! -name SHA256SUMS -print0
+        if [[ $profile == lab-* ]]; then
+            printf '%s\0' kernel/{.config,include/config/kernel.release,SHA256SUMS}
+        fi
+    } | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
     sha256sum -c SHA256SUMS
 )
+if [[ $profile == lab-* ]]; then
+    python3 -B tools/build/charging-lab-evidence.py verify "$repo" "$work"
+fi

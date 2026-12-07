@@ -67,7 +67,9 @@ unshare -n env GIT_CONFIG_COUNT=1 \
 unshare -n bash tools/build/pack-charging-lab.sh "$NEW_LAB_WORK" "$STOCK_DTBO" "$DTBO_INDEX" "$NEW_RAM_OUTPUT"
 ```
 
-构建另一档时须换用新的工作目录和输出目录，并将 `CSOT_RX_PROFILE` 改为 `buck`。打包需 `unpack_bootimg`，常规 gzip 超出 ABL 加载窗口时还需 `libdeflate-gzip`。本入口编译 RAM 诊断 initramfs，对最终 DTB 做指定原厂 DTBO 预检，并解包复核内核、initramfs 与 DTB。仅用于授权后的临时 RAM 验收。原生 fnOS 镜像使用下列独立流程。
+构建另一档时须换用新的工作目录和输出目录，并将 `CSOT_RX_PROFILE` 改为 `buck`。构建与打包须使用同一干净提交；旧实验构建若没有完整清单，应重建，不能用手工补写的元数据替代。打包需 `unpack_bootimg`，常规 gzip 超出 ABL 加载窗口时还需 `libdeflate-gzip`。
+
+打包先核验构建证据、有效配置和 RX 档位，从同一提交编译 RAM 诊断 initramfs，对最终 DTB 做指定原厂 DTBO 预检，并解包复核内核、initramfs 与 DTB。验证全部通过才生成最终目录，其清单覆盖镜像及同目录证据。分别归档 `off` 和 `buck` 的构建日志及输出清单，按[证据模板](../templates/evidence-record.md)记录源码和 Linux SHA、有效配置、工具链、预检和镜像 SHA-256。主机检查不代替真机验收；这里只用于授权后的临时 RAM 验收。
 
 ## 官方底包和原生镜像
 

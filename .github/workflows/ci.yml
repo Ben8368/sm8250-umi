@@ -50,7 +50,7 @@ jobs:
           python -B -m unittest discover -v -s tools/verify/tests
       - name: Boot tooling tests
         run: python -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
-      - name: CSOT DTB verifier tests
+      - name: CSOT charging staging and DTB regressions
         if: runner.os == 'Linux'
         run: python -B -m unittest discover -v -s devices/xiaomi/umi/kernel/csot/tests
 
