@@ -96,7 +96,8 @@ stock Umi ADSP firmware; no vendor audio binary is included in the repository.
 The board sequence and Sahara/EFS transport adapt `miercolesvd/nura-mi10-umi-port`
 at `0b3c6595dced044e2c965f451ee63fb66e819048`, kernel patches `0011`, `0012` and
 `0014` under `pmaports/device/testing/linux-xiaomi-umi`, and the GPL-2.0
-`mi10-mdm.c` and `mi10-qmi.c` from its `umi-modem` package. Retained file-level
+`mi10-mdm.c` and `mi10-qmi.c` from its `umi-modem` package (now split into
+boot orchestration, Sahara/EFS, QMI commands, transport and data-session modules). Retained file-level
 SPDX notices identify the code used. The shared Foxconn and Qualcomm PCI
 entries retain their upstream channel tables, and Umi uses the kernel's
 standard MSI allocation. The reference `0013` debugging parameter
@@ -105,7 +106,8 @@ is not used because it hard-caps MSI vectors for the generic controller.
 The modem boot and EFS userspace tests use synthetic data only.
 
 The QRTR TFTP daemon derives from `linux-msm/tqftpserv` at `eb4b9a04`, as
-vendored by the same Nura revision. The linked QRTR library comes from
+vendored by the same Nura revision; daemon sources are split by event loop, packet
+codec, request initialization and transfer state. The linked QRTR library comes from
 `linux-msm/qrtr` v1.1 at `8f9b2bc3b60f59ecc9e6193764fa885cdef7f0ce`.
 Both ship with their BSD-3-Clause license notices in `userspace/modem` and
 in the native image. The firmware images and carrier files are supplied

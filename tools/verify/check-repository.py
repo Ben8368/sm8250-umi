@@ -14,6 +14,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import docs_governance  # noqa: E402
+import source_size  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")[:-1]
@@ -83,6 +84,10 @@ for path in ("tools/build/boot.sh", "tools/build/image.sh", "tools/build/uefi.sh
     expect("SPDX-License-Identifier: GPL-2.0-only" in file(path).read_text(encoding="utf-8"),
            f"missing new-entry SPDX: {path}")
 errors.extend(docs_governance.run(ROOT))
+size_errors, size_warnings, _ = source_size.check(ROOT)
+for warning in size_warnings:
+    print(warning)
+errors.extend(size_errors)
 if errors:
     raise SystemExit("\n".join(errors))
 print("OK: repository metadata, source pins, notices and relative links")

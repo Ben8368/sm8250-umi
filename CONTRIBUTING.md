@@ -4,11 +4,14 @@ Use a reviewable topic branch and keep one concern per pull request. State the a
 
 ## Local checks
 
+Follow the [language boundaries](docs/ARCHITECTURE.md) and [source size gate](docs/QUALITY.md).
+
 On Linux install Python 3.11+, PyYAML, a host C compiler, `patch`, Git and `device-tree-compiler`, then run:
 
 ```bash
 bash tools/verify/ci-check.sh
 python -B tools/verify/docs_governance.py
+python -B tools/verify/source_size.py
 python -B -m unittest discover -v -s tools/verify/tests
 ```
 

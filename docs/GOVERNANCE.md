@@ -10,9 +10,9 @@
 | --- | --- |
 | 当前阶段、全局状态摘要、最多三项近期优先级 | [CONTEXT](CONTEXT.md) |
 | 目标、非目标、MVP、支持范围 | [PRODUCT](PRODUCT.md) |
-| 平台、设备、引导、发行版、工具的跨层契约 | [ARCHITECTURE](ARCHITECTURE.md) |
+| 平台、设备、引导、发行版、工具的跨层契约及开发语言 | [ARCHITECTURE](ARCHITECTURE.md) |
 | Agent 工作流程、审查、Git、授权 | [AI_RULES](AI_RULES.md) |
-| 证据等级、状态维度、质量门禁 | [QUALITY](QUALITY.md) |
+| 证据等级、状态维度、质量门禁（含源码行数） | [QUALITY](QUALITY.md) |
 | 自动检查、工具用法与 CI 接线 | [CI](CI.md) |
 | 文档职责、预算与范围例外 | 本文 |
 | 来源与供应链规则 | [PROVENANCE](PROVENANCE.md)；来源清单见[来源锁](architecture/source-locks.md) |

@@ -6,6 +6,7 @@
 | --- | --- |
 | 文档、状态、证据措辞 | [GOVERNANCE](docs/GOVERNANCE.md)、[QUALITY](docs/QUALITY.md) |
 | 设备能力与验证状态 | [能力表](docs/xiaomi-umi/capabilities.md) |
+| 源码、开发语言 | [ARCHITECTURE](docs/ARCHITECTURE.md)、[QUALITY](docs/QUALITY.md) |
 | 跨层改动、新目标 | [ARCHITECTURE](docs/ARCHITECTURE.md)、[PRODUCT](docs/PRODUCT.md) |
 | 构建、内核选版、发布 | [构建](docs/xiaomi-umi/build.md)、[发布](docs/xiaomi-umi/release.md) |
 | 检查工具与 CI | [CI](docs/CI.md) |

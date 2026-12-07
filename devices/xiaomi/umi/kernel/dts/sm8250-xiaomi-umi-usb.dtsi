@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ */
+
+&usb_1 {
+	/* USB 2.0 only */
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	maximum-speed = "high-speed";
+	/* Remove USB3 phy */
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	usb-role-switch;
+	/* 默认按 device 走（插电脑就是 RNDIS 网卡）；
+	 * 插上 OTG 转接头检测到外设时自动切 host（键鼠可用） */
+	role-switch-default-mode = "peripheral";
+};
+
+/*
+ * USB OTG —— 让 USB-C 口既能在 device 模式当 RNDIS 网卡，
+ * 又能在 host 模式接键盘鼠标。
+ *
+ * 配置照抄 Armbian sm8250-6.18 补丁 0038
+ * （oneplus-instantnoodlep 的 usb otg 实现，同平台已验证）：
+ *   - pm8150b_typec  负责 Type-C CC 检测与角色切换
+ *   - pm8150b_vbus   在 host 模式下给外设供 5V
+ *   - usb_1_dwc3_hs_out 端点接到 Type-C 口
+ *
+ * 依赖内核配置（由 userpatches/extensions/umi-usb-host.sh 打开）：
+ *   CONFIG_USB_ROLE_SWITCH / USB_DWC3_DUAL_ROLE / USB_HID / HID_GENERIC
+ *   CONFIG_TYPEC_QCOM_PMIC / TYPEC_TCPM / USB_XHCI_PLATFORM
+ *
+ * 用法：插上 USB-C 转 A 母口的 OTG 转接头 → 自动切到 host → 键盘鼠标即插即用；
+ *       插到电脑上 → 切回 device → 出现 RNDIS 网卡。
+ */
+&pm8150b_typec {
+	vdd-pdphy-supply = <&vreg_l2a_3p1>;
+	status = "okay";
+
+	connector {
+		compatible = "usb-c-connector";
+
+		op-sink-microwatt = <10000000>;
+		power-role = "dual";
+		data-role = "dual";
+		self-powered;
+
+		source-pdos = <PDO_FIXED(5000, 3000,
+					 PDO_FIXED_DUAL_ROLE |
+					 PDO_FIXED_USB_COMM |
+					 PDO_FIXED_DATA_SWAP)>;
+		sink-pdos = <PDO_FIXED(5000, 3000,
+				       PDO_FIXED_DUAL_ROLE |
+				       PDO_FIXED_USB_COMM |
+				       PDO_FIXED_DATA_SWAP)>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				pm8150b_hs_in: endpoint {
+					remote-endpoint = <&usb_1_dwc3_hs_out>;
+				};
+			};
+		};
+	};
+};
+
+/* VBUS 输出调节器：host 模式下给键盘/鼠标/U 盘供电 */
+&pm8150b_vbus {
+	regulator-min-microamp = <500000>;
+	regulator-max-microamp = <3000000>;
+	status = "okay";
+};
+
+/* 把 DWC3 的高速端点接到 Type-C 口（主线里这个端点默认是空的） */
+&usb_1_dwc3_hs_out {
+	remote-endpoint = <&pm8150b_hs_in>;
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&vreg_l5a_0p88>;
+	vdda18-supply = <&vreg_l12a_1p8>;
+	vdda33-supply = <&vreg_l2a_3p1>;
+	status = "okay";
+};

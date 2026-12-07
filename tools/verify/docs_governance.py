@@ -13,6 +13,10 @@ import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
+from governance_evidence import check_evidence
+from governance_markdown import anchors, data_rows, section, strip_fences, table_rows, ticks
+
+
 VENDOR = "platforms/qualcomm/sm8250/sources/"
 GOVERNANCE = "docs/GOVERNANCE.md"
 ARCHIVE_INDEX = "docs/archive/README.md"
@@ -50,22 +54,8 @@ STATUS_TOKENS = {
     "已验证（限定环境）": "verified-scoped", "不支持": "unsupported", "已退役": "retired",
 }
 FACT_VALUES = set(STATUS_TOKENS.values()) | {"none", "not-verified"}
-RESULTS = ("PASS", "FAIL", "BLOCKED", "NOT RUN", "NOT APPLICABLE", "UNKNOWN")
 ADR_STATUS = re.compile(r"^(Proposed|Accepted|Deprecated|Superseded by ADR-\d{4})$")
 
-EVIDENCE_FIELDS = (
-    "level", "claim", "result", "date", "environment", "origin", "repository", "branch", "source_sha",
-    "linux_sha", "firmware_sha", "profile", "toolchain", "config", "device", "variant", "authorization",
-    "artifact_sha256", "commands", "exit", "scope", "not_covered", "ci_run_id", "ci_attempt",
-)
-EVIDENCE_COMMON = ("level", "claim", "result", "date", "environment", "commands", "exit", "scope", "not_covered")
-EVIDENCE_PASS = {
-    "L0": (),
-    "L1": ("source_sha",),
-    "L2": ("origin", "repository", "branch", "source_sha", "profile", "toolchain", "config", "artifact_sha256"),
-    "L3": ("origin", "repository", "branch", "source_sha", "profile", "toolchain", "config", "artifact_sha256",
-           "device", "variant", "authorization"),
-}
 
 
 def list_files(root):
@@ -82,79 +72,6 @@ def list_files(root):
 
 def read(root, name):
     return (Path(root) / name).read_text(encoding="utf-8")
-
-
-def strip_fences(text):
-    """Return text with fenced code block bodies removed (fence lines kept out too)."""
-    out, fence = [], None
-    for line in text.split("\n"):
-        stripped = line.lstrip()
-        marker = stripped[:3] if stripped[:3] in ("```", "~~~") else None
-        if fence is None and marker:
-            fence = marker
-            continue
-        if fence is not None:
-            if marker == fence:
-                fence = None
-            continue
-        out.append(line)
-    return "\n".join(out)
-
-
-def table_rows(text):
-    """Cells of every pipe-table row (header and separator rows included)."""
-    rows = []
-    for line in strip_fences(text).split("\n"):
-        line = line.strip()
-        if line.startswith("|") and line.endswith("|"):
-            rows.append([c.strip() for c in line[1:-1].split("|")])
-    return rows
-
-
-def data_rows(rows):
-    """Body rows only: drop each header row (the one before a separator) and the separators."""
-    def separator(row):
-        return bool(row) and all(re.fullmatch(r":?-{2,}:?", c) for c in row if c) and any(row)
-
-    return [row for i, row in enumerate(rows)
-            if not separator(row) and not (i + 1 < len(rows) and separator(rows[i + 1]))]
-
-
-def section(text, title):
-    """Body of the H2 section called title, or None."""
-    lines, body, active = strip_fences(text).split("\n"), [], False
-    for line in lines:
-        if line.startswith("## "):
-            if active:
-                break
-            active = line[3:].strip() == title
-            continue
-        if active:
-            body.append(line)
-    return "\n".join(body) if active else None
-
-
-def ticks(cell):
-    return re.findall(r"`([^`]+)`", cell)
-
-
-def slug(heading):
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-    text = re.sub(r"[`*~]", "", text).strip().lower()
-    text = re.sub(r"[^\w\- ]", "", text, flags=re.UNICODE)
-    return text.replace(" ", "-")
-
-
-def anchors(text):
-    seen, found = {}, set()
-    for line in strip_fences(text).split("\n"):
-        match = re.match(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
-        if match:
-            base = slug(match.group(1))
-            count = seen.get(base, 0)
-            seen[base] = count + 1
-            found.add(base if count == 0 else f"{base}-{count}")
-    return found
 
 
 class Policy:
@@ -466,70 +383,6 @@ def check_facts(root, files, known, errors):
                 errors.append(f"README facts differ for '{key}': {left} vs {right}")
 
 
-def evidence_blocks(text):
-    return [m for m in re.finditer(r"^```umi-evidence\n(.*?)^```", text, re.M | re.S)]
-
-
-def check_evidence(root, files, errors):
-    for name in files:
-        if (not name.endswith(".md") or is_vendor(name) or name.startswith("docs/templates/")):
-            continue
-        text = read(root, name)
-        for block in evidence_blocks(text):
-            where = f"{name}: evidence record at line {text[:block.start()].count(chr(10)) + 1}"
-            record = {}
-            for line in block.group(1).split("\n"):
-                if not line.strip():
-                    continue
-                match = re.fullmatch(r"([a-z0-9_]+): (.+)", line)
-                if not match or match.group(1) not in EVIDENCE_FIELDS:
-                    errors.append(f"{where}: unrecognized line '{line}'")
-                elif match.group(1) in record:
-                    errors.append(f"{where}: duplicate field {match.group(1)}")
-                else:
-                    record[match.group(1)] = match.group(2).strip()
-            check_record(where, record, errors)
-
-
-def na(value):
-    return value.startswith("NOT APPLICABLE")
-
-
-def check_record(where, record, errors):
-    level = record.get("level")
-    if level not in EVIDENCE_PASS:
-        errors.append(f"{where}: level must be L0-L3")
-        return
-    missing = [k for k in EVIDENCE_COMMON if k not in record]
-    if missing:
-        errors.append(f"{where}: missing {', '.join(missing)}")
-    if record.get("result") not in RESULTS:
-        errors.append(f"{where}: invalid result '{record.get('result')}'")
-    if "date" in record and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", record["date"]):
-        errors.append(f"{where}: invalid date")
-    if "exit" in record and not (re.fullmatch(r"-?\d+", record["exit"]) or na(record["exit"])):
-        errors.append(f"{where}: exit must be an integer or NOT APPLICABLE")
-    if level == "L3" and re.search(r"qemu|emulat", record.get("environment", ""), re.I):
-        errors.append(f"{where}: an emulator run cannot be L3")
-    if record.get("result") != "PASS":
-        return
-    for key in EVIDENCE_PASS[level]:
-        if key not in record:
-            errors.append(f"{where}: PASS at {level} requires {key}")
-    for key, pattern in (("source_sha", r"[0-9a-f]{40}"), ("linux_sha", r"[0-9a-f]{40}"),
-                         ("firmware_sha", r"[0-9a-f]{40}"), ("artifact_sha256", r"[0-9a-f]{64}")):
-        if key in record and not (re.fullmatch(pattern, record[key]) or na(record[key])):
-            errors.append(f"{where}: {key} must be a full lowercase hex digest or NOT APPLICABLE")
-    if level in ("L2", "L3") and "linux_sha" not in record and "firmware_sha" not in record:
-        errors.append(f"{where}: PASS at {level} requires linux_sha or firmware_sha")
-    if record.get("origin") == "ci":
-        for key in ("ci_run_id", "ci_attempt"):
-            if not re.fullmatch(r"\d+", record.get(key, "")):
-                errors.append(f"{where}: CI origin requires integer {key}")
-    elif "origin" in record and record["origin"] != "local":
-        errors.append(f"{where}: origin must be 'ci' or 'local'")
-
-
 def check_archive(root, files, policy, errors):
     if ARCHIVE_INDEX not in files:
         return
@@ -594,7 +447,7 @@ def run(root, files=None):
     check_context(root, present, errors)
     check_adr(root, present, errors)
     check_facts(root, present, capabilities(root, present, errors), errors)
-    check_evidence(root, files, errors)
+    check_evidence(root, (name for name in files if not is_vendor(name)), errors)
     check_archive(root, files, policy, errors)
     check_registers(root, present, errors)
     return errors

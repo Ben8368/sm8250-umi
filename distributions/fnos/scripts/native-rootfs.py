@@ -9,25 +9,24 @@ from pathlib import Path
 import re
 import shutil
 import stat
-import struct
 import subprocess
 import tarfile
 import tempfile
 
 from base_image import digest, mounted, open_disk, inventory
+from native_rootfs_firmware import (
+    AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
+    UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS,
+    check_modem_firmware, install_audio_ucm, install_firmware, install_modem,
+)
+from native_rootfs_paths import inside, remove_path, replace_file
+from native_rootfs_services import (
+    DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS, EXIM_LOG_POLICY, EXIM_TMPFILES,
+    NATIVE_SERVICE_POLICY, RAID_GLIBC_DIR, WSD_CONFIG, WSD_DAEMON, WSD_DROPIN,
+    apply_native_service_policy, fix_donor_boot_services, remove_donor_module_requests, service_dropin,
+)
 
 
-QCA6390_FIRMWARE = {"qca/htbtfw20.tlv", "qca/htnv20.bin"}
-UMI_ADSP_PREFIX = "qcom/sm8250/xiaomi/umi/adsp"
-UMI_ADSP = UMI_ADSP_PREFIX + ".mdt"
-AUDIO_UCM_FILES = {
-    "card.conf": "usr/share/alsa/ucm2/conf.d/sm8250/Xiaomi Mi 10.conf",
-    "HiFi.conf": "usr/share/alsa/ucm2/Xiaomi/umi/HiFi.conf",
-}
-VENUS_FIRMWARE = "qcom/sm8250/xiaomi/elish/venus.mbn"
-REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
-    "qcom/sm8250/a650_zap.mbn", "qcom/a650_gmu.bin", "qcom/a650_sqe.fw", VENUS_FIRMWARE,
-}
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
@@ -36,12 +35,6 @@ ROOT_GROW_UNIT = "umi-grow-rootfs.service"
 DONOR_RESIZE_GUARD = "etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf"
 NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
 USB_GETTY_MASK = "etc/systemd/system/serial-getty@ttyGS0.service"
-DONOR_GETTY = "serial-getty@ttyAMA0.service"
-DONOR_GETTY_WANT = Path(f"etc/systemd/system/getty.target.wants/{DONOR_GETTY}")
-WSD_UNIT = "etc/systemd/system/wsdd2.service"
-WSD_DAEMON = "usr/sbin/wsdd2"
-WSD_DROPIN = Path(f"{WSD_UNIT}.d/90-umi-donor-path.conf")
-WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/sbin/wsdd2 -4\n"
 LEGACY_USB_GETTY_RULE = "etc/udev/rules.d/99-umi-serial.rules"
 CONSOLE_FILES = {
     f"usr/lib/systemd/system/{USB_ACM_UNIT}": 0o644,
@@ -93,7 +86,6 @@ RAID_GLIBC_VERSION = "2.41-12+deb13u5"
 RAID_GLIBC_DEB = f"libc6_{RAID_GLIBC_VERSION}_arm64.deb"
 RAID_GLIBC_DEB_SHA256 = "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5"
 RAID_GLIBC_URL = f"https://deb.debian.org/debian/pool/main/g/glibc/{RAID_GLIBC_DEB}"
-RAID_GLIBC_DIR = "usr/lib/umi-raid456-glibc"
 RAID_GLIBC_FILES = {
     "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1": (
         RAID_GLIBC_DIR + "/ld-linux-aarch64.so.1", 0o755,
@@ -108,300 +100,6 @@ RAID_GLIBC_FILES = {
 
 # These are Umi adaptations of the pinned donor. Keep its enablement and
 # adjust only the hardware or runtime prerequisite that was found missing.
-DONOR_MODULE_REQUESTS = {
-    "etc/modules": ("msr",),
-    "etc/modules-load.d/trim-fullconenat-nft.conf": ("nft_fullcone",),
-    "etc/modules-load.d/trim-rk_vcodec.conf": ("rga3", "rknpu", "rk_vcodec"),
-    "etc/modules-load.d/trim-zfs.conf": ("zfs",),
-}
-SHARE_TLS = "umi-share-tls.service"
-SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
-RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
-                    "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
-                    "'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n")
-NATIVE_SERVICE_POLICY = {
-    "etc/systemd/system/trim_init.service": (
-        "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
-    # Type=simple does not wait for the socket. These clients exit if their
-    # initial connection races rpc_broker at startup.
-    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + RPC_BROKER_READY),
-    "etc/systemd/system/multiple-downloads.service": (
-        "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
-    "etc/systemd/system/trim_tfa.service": ("/usr/trim/bin/trim_tfa", "[Unit]\n" + RPC_BROKER_READY),
-    # With no running containers the vendor invokes `docker stop` without
-    # arguments, making an otherwise healthy Docker shutdown fail.
-    "etc/systemd/system/docker.service": (
-        "/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock",
-        "[Service]\nExecStop=\n"
-        "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
-        "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),
-    # Keep the daemon as the main PID so that Type=notify can accept READY=1.
-    "etc/systemd/system/nmbd.service": (
-        "/usr/sbin/nmbd -D $NMBDOPTIONS", "[Service]\nExecStart=\n"
-        "ExecStart=/usr/sbin/nmbd --foreground --no-process-group $NMBDOPTIONS\n"),
-    "etc/systemd/system/smbftpd.service": (
-        "/usr/trim/bin/smbftpd -D", SHARE_TLS_REQUIRED + "[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n"),
-    "etc/systemd/system/share_service.service": (
-        "/usr/trim/bin/share_service", f"[Unit]\nWants={SHARE_TLS}\nAfter={SHARE_TLS}\n"),
-    "etc/systemd/system/led-set.service": (
-        "/usr/trim/bin/system_setled.sh", "[Unit]\nConditionPathExists=/boot/board.json\n"),
-    "etc/systemd/system/set_gpio-init.service": (
-        "/usr/trim/bin/system_setgpio.sh", "[Unit]\nConditionPathExists=/boot/board.json\n"),
-    "usr/lib/systemd/system/nut-server.service": (
-        "/sbin/upsd -F", "[Service]\n"
-        "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver) exit 0;; *) exit 1;; esac'\n"
-        "ExecCondition=/usr/bin/grep -Eq '^[[:space:]]*[[][^]]+[]]' /etc/nut/ups.conf\n"),
-    "usr/lib/systemd/system/nut-monitor.service": (
-        "/sbin/upsmon -F", "[Service]\n"
-        "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver|netclient) exit 0;; *) exit 1;; esac'\n"
-        "ExecCondition=/usr/bin/grep -Eiq '^[[:space:]]*MONITOR[[:space:]]+' /etc/nut/upsmon.conf\n"),
-    # The donor starts this tracker with nfs-server but leaves it running
-    # after rpc.nfsd closes the pipe. Propagate stop/restart and bound the
-    # transient burst between the server stopping and the tracker exiting.
-    "usr/lib/systemd/system/nfsdcld.service": (
-        "/usr/sbin/nfsdcld", "[Unit]\nPartOf=nfs-server.service\n"
-        "[Service]\nLogRateLimitIntervalSec=15s\nLogRateLimitBurst=200\n"),
-    # No supported SMART devices is normal on the internal UFS. Leave the
-    # scan and actionable errors enabled, including those on external disks.
-    "usr/lib/systemd/system/smartmontools.service": (
-        "/usr/sbin/smartd -n $smartd_opts", "[Service]\nType=exec\nExecStart=\nExecStart=/usr/sbin/smartd -n -q errors,nodev0 $smartd_opts\n"),
-    "etc/systemd/system/trim_trashbind.service": (
-        "/usr/trim/bin/trashbind", "[Unit]\nConditionPathIsMountPoint=/fs\n"),
-    # Do not substitute another libupnp SONAME or the system libc. The
-    # loader checks the real ABI before these optional vendor programs run.
-    "etc/systemd/system/upnp.service": (
-        "/usr/trim/bin/upnp_service", "[Service]\nExecCondition=/lib/ld-linux-aarch64.so.1 --list /usr/trim/bin/upnp_service\n"),
-    # The pinned donor's RAID456 helper imports __isoc23_strtoul@GLIBC_2.38.
-    # Use the matching isolated loader only for this process.
-    "etc/systemd/system/trim_raid_check.service": (
-        "/usr/trim/bin/check_raid456_resync_status",
-        "[Unit]\nConditionPathExistsGlob=/sys/block/md*/md/level\n"
-        "[Service]\nExecCondition=/bin/sh -c 'grep -qsEx \"raid[456]\" /sys/block/md*/md/level'\n"
-        "ExecStart=\n"
-        f"ExecStart=/{RAID_GLIBC_DIR}/ld-linux-aarch64.so.1 --inhibit-cache "
-        f"--library-path /{RAID_GLIBC_DIR} /usr/trim/bin/check_raid456_resync_status\n"),
-}
-EXIM_TMPFILES = "etc/tmpfiles.d/90-umi-exim.conf"
-# Debian exim4-base.postinst creates this directory; the donor archive omits it.
-EXIM_LOG_POLICY = "d /var/log/exim4 2750 Debian-exim adm -\n"
-
-
-def service_dropin(path):
-    return f"etc/systemd/system/{Path(path).name}.d/90-umi-compat.conf"
-
-
-def remove_donor_module_requests(root):
-    for name, expected in DONOR_MODULE_REQUESTS.items():
-        path = inside(root, name)
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"Expected a donor module configuration file at {name}")
-        lines = path.read_text().splitlines(keepends=True)
-        active = tuple(line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#"))
-        if active != expected:
-            raise ValueError(f"Donor module configuration changed: {name}")
-        # Preserve the donor's comments and the /etc/modules alias.
-        replace_file(path, "".join(f"# Umi: {line}" if line.strip() in expected else line for line in lines))
-        path.chmod(0o644)
-
-
-def apply_native_service_policy(root):
-    for path, (command, dropin) in NATIVE_SERVICE_POLICY.items():
-        unit = inside(root, path)
-        if (unit.is_symlink() or not unit.is_file() or
-                [line for line in unit.read_text().splitlines() if line.startswith("ExecStart=")]
-                != [f"ExecStart={command}"]):
-            raise ValueError(f"Donor service changed; review before adapting {path}")
-        if Path(path).name in {"nut-server.service", "nut-monitor.service"} and (
-                "EnvironmentFile=-/etc/nut/nut.conf" not in unit.read_text().splitlines()):
-            raise ValueError(f"Donor NUT environment changed: {path}")
-        if unit.stat().st_mode & 0o111:
-            # Replace, not chmod through a hardlinked sibling in the donor.
-            replace_file(unit, unit.read_text())
-            unit.chmod(0o644)
-        target = inside(root, service_dropin(path))
-        target.parent.mkdir(exist_ok=True)
-        with target.open("x", encoding="utf-8") as stream:
-            stream.write(dropin)
-        target.chmod(0o644)
-    for path, name in (("etc/passwd", "Debian-exim"), ("etc/group", "adm")):
-        if not any(line.partition(":")[0] == name for line in inside(root, path).read_text().splitlines()):
-            raise ValueError(f"Donor account missing: {name}")
-    tmpfiles = inside(root, EXIM_TMPFILES)
-    tmpfiles.parent.mkdir(exist_ok=True)
-    with tmpfiles.open("x", encoding="utf-8") as stream:
-        stream.write(EXIM_LOG_POLICY)
-    tmpfiles.chmod(0o644)
-
-
-def inside(root, name):
-    path = root / name
-    if not path.resolve().is_relative_to(root):
-        raise ValueError(f"RootFS path escapes staging: {name}")
-    return path
-
-
-def replace_file(path, text):
-    if path.exists() or path.is_symlink():
-        path.unlink()  # Do not overwrite through a link or mutate a hardlinked sibling.
-    path.write_text(text, encoding="utf-8")
-
-
-def remove_path(path):
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
-    elif path.exists():
-        raise ValueError(f"Unexpected special file: {path}")
-
-
-def check_audio_firmware(archive, entries):
-    header = entries.get(UMI_ADSP)
-    if header is None or not 52 <= header.size <= 1024 * 1024:
-        raise ValueError(f"Audio profile requires stock Umi firmware at {UMI_ADSP}")
-    with archive.extractfile(header) as stream:
-        image = stream.read()
-    if image[:6] != b"\x7fELF\x01\x01":
-        raise ValueError("Invalid Umi ADSP ELF32 metadata")
-    table, = struct.unpack_from("<I", image, 28)
-    entry_size, count = struct.unpack_from("<HH", image, 42)
-    if table < 52 or entry_size != 32 or not 1 < count <= 100 or table + count * entry_size > len(image):
-        raise ValueError("Invalid Umi ADSP segment table")
-    segments = list(struct.iter_unpack("<8I", image[table:table + count * entry_size]))
-    split = any(length and offset + length > len(image) for _, offset, _, _, length, _, _, _ in segments)
-    loadable = 0
-    for index, (kind, _, _, _, size, memory, flags, _) in enumerate(segments):
-        if kind != 1 or (flags & (7 << 24)) == (2 << 24) or not size:
-            continue
-        loadable += 1
-        if size > memory:
-            raise ValueError(f"Invalid Umi ADSP segment size at index {index}")
-        if split:
-            path = f"{UMI_ADSP_PREFIX}.b{index:02}"
-            if path not in entries or entries[path].size != size:
-                raise ValueError(f"Missing or truncated Umi ADSP firmware segment {path}")
-    if not loadable:
-        raise ValueError("Umi ADSP metadata has no loadable firmware")
-
-
-def install_audio_ucm(root):
-    source = Path(__file__).resolve().parents[3] / "devices/xiaomi/umi/userspace/audio"
-    for filename, target in AUDIO_UCM_FILES.items():
-        path = inside(root, target)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        replace_file(path, (source / filename).read_text())
-
-
-UMI_MODEM_FW = "qcom/sdx55m"
-UMI_MODEM_IMAGES = frozenset(f"{UMI_MODEM_FW}/{name}" for name in (
-    "apps.mbn", "qdsp6sw.mbn", "sbl1.mbn", "aop.mbn", "tz.mbn", "acdb.mbn",
-    "hyp.mbn", "mdmddr.mbn", "multi_image_qti.mbn", "multi_image.mbn",
-    "xbl_cfg.elf", "apdp.mbn", "devcfg.mbn", "sec.elf",
-))
-UMI_MODEM_TFTP = f"{UMI_MODEM_FW}/tftp/modem_pr/"
-UMI_MODEM_UNITS = ("umi-modem.service", "umi-modem-tftp.service", "umi-modem-data.service")
-UMI_MODEM_LIBEXEC = "usr/libexec/umi-modem"
-UMI_MODEM_EXES = ("mi10-mdm", "mi10-qmi", "tqftpserv", "umi-modem-start", "umi-modem-data", "umi-modem-data-up")
-UMI_MODEM_LICENSES = {
-    "qrtr/LICENSE": "usr/share/doc/umi-modem/qrtr-LICENSE",
-    "tqftpserv/LICENSE": "usr/share/doc/umi-modem/tqftpserv-LICENSE",
-}
-
-
-def check_modem_firmware(names):
-    missing = UMI_MODEM_IMAGES - names
-    if missing or not all(any(name.startswith(UMI_MODEM_TFTP + subdir + "/") for name in names)
-                          for subdir in ("so", "mcfg")):
-        raise ValueError(f"Incomplete stock Umi SDX55M firmware or carrier configs: {sorted(missing)}")
-
-
-def install_modem(root, binaries):
-    source = Path(__file__).resolve().parents[3] / "devices/xiaomi/umi/userspace/modem"
-    files = {}
-    for filename in UMI_MODEM_EXES:
-        files[f"{UMI_MODEM_LIBEXEC}/{filename}"] = (binaries if filename in UMI_MODEM_EXES[:3] else source, filename, 0o755)
-    for filename in UMI_MODEM_UNITS:
-        files[f"usr/lib/systemd/system/{filename}"] = (source, filename, 0o644)
-    for name, dest in UMI_MODEM_LICENSES.items():
-        files[dest] = (source, name, 0o644)
-    hashes = {}
-    for name, (directory, filename, mode) in sorted(files.items()):
-        dest = inside(root, name)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.exists() or dest.is_symlink():
-            raise ValueError(f"Unexpected existing Umi modem file: {name}")
-        with dest.open("xb") as stream:
-            stream.write((directory / filename).read_bytes())
-        dest.chmod(mode)
-        hashes[name] = digest(dest, "sha256")
-    replace_file(inside(root, "etc/umi-build/modem.json"), json.dumps(hashes, indent=2) + "\n")
-
-
-def install_firmware(root, filename, expected, audio=False, modem=False):
-    if not re.fullmatch(r"[0-9a-f]{64}", expected) or digest(filename, "sha256") != expected:
-        raise ValueError("Firmware archive does not match the supplied SHA-256")
-    with tarfile.open(filename, "r:*") as archive:
-        entries = {}
-        for member in archive.getmembers():
-            path = Path(member.name)
-            if member.isdir() and path.parts == ("qca",):
-                continue
-            if (path.is_absolute() or ".." in path.parts or not path.parts
-                    or (path.parts[0] not in {"qcom", "ath11k"}
-                        and path.as_posix() not in QCA6390_FIRMWARE)):
-                raise ValueError(f"Unexpected firmware path: {member.name}")
-            if member.isdir():
-                continue
-            if not member.isfile() or member.size == 0 or str(path) in entries:
-                raise ValueError(f"Firmware inputs must be unique, nonempty regular files: {member.name}")
-            entries[str(path)] = member
-        if not REQUIRED_FIRMWARE <= entries.keys():
-            raise ValueError(f"Firmware bundle missing {sorted(REQUIRED_FIRMWARE - entries.keys())}")
-        if audio:
-            check_audio_firmware(archive, entries)
-        if modem:
-            check_modem_firmware(entries.keys())
-        manifest = {}
-        firmware = inside(root, "usr/lib/firmware")
-        for name, member in sorted(entries.items()):
-            target = firmware / name
-            if not target.parent.resolve().is_relative_to(firmware.resolve()):
-                raise ValueError(f"Firmware path escapes staging: {name}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink() or target.exists():
-                target.unlink()
-            with archive.extractfile(member) as payload, target.open("xb") as stream:
-                shutil.copyfileobj(payload, stream)
-            target.chmod(0o644)
-            manifest[name] = digest(target, "sha256")
-    stash = inside(root, "etc/umi-build")
-    stash.mkdir(exist_ok=True)
-    replace_file(stash / "firmware.json", json.dumps({"archive_sha256": expected, "files": manifest}, indent=2) + "\n")
-
-
-def fix_donor_boot_services(root, system):
-    want = inside(root, DONOR_GETTY_WANT.parent) / DONOR_GETTY_WANT.name
-    if not want.is_symlink() or want.readlink() != Path("/lib/systemd/system/serial-getty@.service"):
-        raise ValueError("Donor serial-getty enablement changed; review ttyAMA0 before porting")
-    mask = system / DONOR_GETTY
-    if mask.exists() or mask.is_symlink():
-        raise ValueError("Unexpected donor ttyAMA0 override")
-    unit = inside(root, WSD_UNIT)
-    daemon = inside(root, WSD_DAEMON)
-    if (not unit.is_file() or unit.is_symlink() or
-            [line for line in unit.read_text().splitlines() if line.startswith("ExecStart=")]
-            != ["ExecStart=/usr/trim/bin/wsdd2 -4"] or not daemon.is_file() or daemon.is_symlink()
-            or not daemon.stat().st_mode & 0o111):
-        raise ValueError("Donor wsdd2 service or installed executable changed; review before porting")
-    dropin_dir = inside(root, WSD_DROPIN.parent)
-    dropin_dir.mkdir(exist_ok=True)
-    with (dropin_dir / WSD_DROPIN.name).open("x", encoding="utf-8") as stream:
-        stream.write(WSD_CONFIG)
-    (dropin_dir / WSD_DROPIN.name).chmod(0o644)
-    want.unlink()
-    mask.symlink_to("/dev/null")
-
-
 def install_raid_glibc(root, archive):
     with tempfile.TemporaryDirectory(prefix="umi-raid-glibc-") as scratch:
         scratch = Path(scratch)

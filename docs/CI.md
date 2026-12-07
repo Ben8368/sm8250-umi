@@ -6,12 +6,13 @@
 
 ```bash
 python -B tools/verify/docs_governance.py
+python -B tools/verify/source_size.py
 python -B tools/verify/check-repository.py
 python -B -m unittest discover -v -s tools/verify/tests
 bash tools/verify/ci-check.sh
 ```
 
-`check-repository.py` 已调用 `docs_governance.py`。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
+`check-repository.py` 包含文档与源码行数检查；跨平台 Repository 作业也单独执行两项检查。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
 
 ## 检查内容
 
@@ -35,6 +36,12 @@ bash tools/verify/ci-check.sh
 | local-path | 混合文档中允许引用外部证据归档的本机路径 |
 | legacy-ok | 来源与历史说明，允许旧名称与旧路径 |
 | third-party | 导入的第三方快照，不检查 |
+
+## 源码行数范围
+
+源码检查扫描 Git 已追踪和未忽略的新文件，通过源码后缀、构建文件名和 shebang 识别。行数黄灯打印路径与行数；缺少或残留的 TD-005 台账项、红灯源码均返回非零。规则见 [QUALITY](QUALITY.md)。
+
+源码行数仅排除 [来源锁](architecture/source-locks.md) 的五个导入源码目录，以及 `tools/verify/source_size.py` 中按路径和 SHA-256 锁定的两份 DTS 参考输入（ABL Armbian 基线、内核 donor 基线）。参考输入缺失或字节变化会拒绝通行，不豁免同目录的其他文件。
 
 ## 覆盖边界
 
