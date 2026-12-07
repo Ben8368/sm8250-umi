@@ -1,0 +1,8 @@
+# SM8250-UMI maintenance boundaries
+
+- Keep platform, device, boot and distribution responsibilities separate. Do not introduce implicit targets or claim support without evidence. Keep Debian/Ubuntu and U-Boot as planned unless separately implemented and verified.
+- Work in reviewable topic branches. No inherited upstream synchronization, default-branch switch, remote reconfiguration, or publication is implied by a task. Keep Git history and physical evidence intact.
+- Resolve the highest final Linux Stable 6.18.y at build time; build and regress on that same commit. Unknown patch conflicts stop the build. Any reviewed omission needs the exact patch digest and a reason. Record source SHA, Linux SHA, profile, package SHA-256; keep logs, and for CI record repository, run ID and attempt.
+- Use only a verified official fnOS ARM64 archive for native fnOS. Pin the archived bytes, inspect read-only, verify explicit Btrfs layout/root UUID/fstab and installed module bytes and vermagic. Do not commit vendor firmware, donor images, signed URLs, credentials or private device logs.
+- Build and audit offline; device writes always need explicit authorization and a matching stock DTBO preflight. Report kernel, fnOS userspace and OTA results separately. Preserve existing UEFI evidence and distinguish firmware diagnostics from Linux EFI handoff. Publish only through the controlled local tool with exact tag/source and physical evidence.
+- Preserve SPDX and copyright per file, retain imported source snapshots and licenses, and check source/distribution obligations before publishing binaries. See [NOTICE](NOTICE.md).

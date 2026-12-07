@@ -1,0 +1,13 @@
+!.gitignore
+/out
+/tmp
+.DS_Store
+npm-debug.log*
+*.rej
+*.orig
+*~
+\#*#
+
+# UMI build outputs and local Python cache
+*.rebuilt.dtb
+__pycache__/
