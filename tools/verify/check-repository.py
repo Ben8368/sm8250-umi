@@ -84,7 +84,7 @@ for path in ("tools/build/boot.sh", "tools/build/image.sh", "tools/build/uefi.sh
     expect("SPDX-License-Identifier: GPL-2.0-only" in file(path).read_text(encoding="utf-8"),
            f"missing new-entry SPDX: {path}")
 errors.extend(docs_governance.run(ROOT))
-size_errors, size_warnings, _ = source_size.check(ROOT)
+size_errors, size_warnings, _, _ = source_size.check(ROOT)
 for warning in size_warnings:
     print(warning)
 errors.extend(size_errors)

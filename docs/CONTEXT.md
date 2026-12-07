@@ -6,14 +6,11 @@
 
 ## 阶段
 
-独立仓库，`main` 已含 PR #1（Linux Stable 6.18.67 内核构建恢复）与 PR #2（EDK2 QEMU 回归）。本仓库尚无 Tag 或 Release。
+独立仓库，维护路径与实验路径见 [ARCHITECTURE](ARCHITECTURE.md)，发布状态见[发布](xiaomi-umi/release.md)。
 
 ## 状态摘要
 
-- 内核：构建自动选最高正式 6.18.y。6.18.67 `csot-90` 已有 Actions L2 记录，无同版真机验收。
-- fnOS 与 OTA：真机记录来自历史构建，新构建未验证。
-- UEFI：实验性诊断，Linux EFI Stub 与 `ExitBootServices()` 未验证。
-- 能力边界见[能力表](xiaomi-umi/capabilities.md)，证据口径见 [QUALITY](QUALITY.md)。
+内核、fnOS、OTA 与 UEFI 的验证范围见[能力表](xiaomi-umi/capabilities.md)。
 
 ## 近期优先级
 

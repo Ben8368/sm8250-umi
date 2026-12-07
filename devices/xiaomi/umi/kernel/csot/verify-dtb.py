@@ -118,19 +118,43 @@ if lab:
                               ('umi_pps', 'xiaomi,umi-bq25970'), ('umi_nfc', 'nxp,sn100t'),
                               ('umi_csot', 'xiaomi,umi-csot')]:
         require(get(node(label), 'compatible') == compatible, label)
-    require(get(node('umi_pps'), 'reg', 'x') == '66' and get(node('umi_nfc'), 'reg', 'x') == '28', 'I2C addresses')
+    pump, charger, gpio = node('umi_pps'), node('umi_charger'), phandle(node('tlmm'))
+    require(pump == node('i2c15') + '/charger@66' and get(pump, 'reg', 'x') == '66'
+            and get(pump, 'interrupt-parent', 'u') == gpio
+            and get(pump, 'interrupts', 'u') == '68 2', 'BQ25970 bus and falling-edge IRQ')
+    require(get(pump, 'power-supplies', 'u') == phandle(node('pm8150b_typec'))
+            and get(pump, 'xiaomi,switch-charger', 'u') == phandle(charger)
+            and get(pump, 'xiaomi,fuel-gauge', 'u') == phandle(node('umi_fg')), 'PPS supply references')
+    require(get(node('umi_nfc'), 'reg', 'x') == '28', 'NFC I2C address')
+    rx_symbols = {'umi_wireless_rx', 'umi_divider'}
     if rx_profile == 'off':
-        require('umi_wireless_rx' not in properties('/__symbols__'), 'wireless RX disabled profile')
+        require(not rx_symbols.intersection(properties('/__symbols__'))
+                and 'qcom,wireless-rx' not in properties(charger), 'wireless RX disabled profile')
     else:
         require(rx_profile in ('observe', 'link', 'epp', 'buck'), 'wireless RX profile selector')
         rx = node('umi_wireless_rx')
         divider = node('umi_divider')
-        require(get(rx, 'compatible') == 'xiaomi,umi-rx1619'
-                and get(rx, 'reg', 'x') == '61', 'RX1619 node')
+        bus = node('i2c16')
+        pmic_gpio = phandle(node('pm8150b_gpios'))
+        require(get(bus, 'status') == 'okay' and rx == bus + '/charger@61'
+                and divider == bus + '/voltage-divider@55', 'wireless I2C bus')
+        require(get(rx, 'compatible') == 'xiaomi,umi-rx1619' and get(rx, 'reg', 'x') == '61'
+                and get(rx, 'interrupts-extended', 'u') == f'{gpio} 157 3'
+                and get(rx, 'enable-gpios', 'u') == f'{gpio} 155 1'
+                and get(rx, 'power-good-gpios', 'u') == f'{pmic_gpio} 7 0', 'RX1619 wiring')
         require(get(divider, 'compatible') == 'xiaomi,umi-ln8282'
-                and get(divider, 'reg', 'x') == '55', 'LN8282 node')
-        require('qcom,wireless-rx' in properties(node('umi_charger')),
-                'wireless RX charger reference')
+                and get(divider, 'reg', 'x') == '55'
+                and get(divider, 'power-supplies', 'u') == phandle(rx), 'LN8282 node')
+        for prop, target in [('qcom,wireless-rx', rx), ('qcom,wireless-divider', divider),
+                             ('qcom,wireless-pump-monitor', pump)]:
+            require(get(charger, prop, 'u') == phandle(target), prop)
+        for prop, pin in [('q1', 82), ('switch', 152), ('pass', 153), ('hw-sleep', 78)]:
+            require(get(charger, f'wireless-{prop}-gpios', 'u') == f'{gpio} {pin} 0',
+                    f'wireless {prop} GPIO')
+        pump_off = node('rx_pump_off')
+        require(get(charger, 'wireless-pump-gpios', 'u') == f'{pmic_gpio} 1 0'
+                and get(charger, 'pinctrl-0', 'u') == phandle(pump_off)
+                and 'output-low' in properties(pump_off), 'wireless pump defaults off')
 else:
     pon = '/soc@0/spmi@c440000/pmic@0/pon@800'
     require(get(pon, 'compatible') == 'qcom,pm8998-pon'

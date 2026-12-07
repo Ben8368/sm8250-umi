@@ -25,13 +25,22 @@ adc.stage(linux)
 # Take the pinned RX fix and profile selection, not the RAM logger's enlarged ring.
 import hashlib
 import tcpm_fixed_profile
-for name, expected in pd.ORIGINAL.items():
+# The platform applies 0071 before staging. Preserve its signal TX completion
+# and restore the ISR's device pointer for the lab RX diagnostics.
+pdphy_after_signal_tx = '562b7971cde8f1e4c402611b12aac394602d9dd09f4e13d10e1141c3f01dfaf0'
+for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_signal_tx)):
     target = linux / name
     if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
         raise ValueError(f'Unexpected TCPM/PHY baseline: {name}')
     text = target.read_text()
-    target.write_text(tcpm_fixed_profile.transform(text, pd.replace_once) if name == pd.TCPM
-                      else pd.transform(name, text, (power / 'pmic_pdphy_receive.inc').read_text()))
+    if name == pd.TCPM:
+        text = tcpm_fixed_profile.transform(text, pd.replace_once)
+    else:
+        isr_switch = '\n\tswitch (irq_data->virq) {\n\tcase PMIC_PDPHY_SIG_TX_IRQ:'
+        text = pd.replace_once(text, isr_switch,
+                               '\n\tstruct device *dev = pmic_typec_pdphy->dev;\n' + isr_switch)
+        text = pd.transform(name, text, (power / 'pmic_pdphy_receive.inc').read_text())
+    target.write_text(text)
 copy2(power / 'umi-pm8150b.dtsi', board)
 copy2(here / 'wired-pd.dtsi', board)
 append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"')

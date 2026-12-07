@@ -15,7 +15,7 @@
 | abl-linux-boot | ABL → Android Boot v2 → Linux、initramfs、Umi DTB | 已验证（限定环境） | [Btrfs P0](evidence/btrfs-p0/README.md)、[RAM 探针](ram-probe.md)、[历史 Release](release.md) | 仅 CSOT 面板与历史构建（6.18.60、6.18.65、6.18.66）；6.18.67 无真机；每个新构建需原厂 DTBO 预检与独立验收 |
 | kernel-stable-6-18 | 自动选最高正式 6.18.y 的完整构建（6.18.67 `csot-90`） | 已实现待验证 | [Actions 运行 47749536037](https://github.com/Ben8368/sm8250-umi/actions/runs/47749536037) | L2：Actions 构建、NAS 模块包与 Recovery 测试通过；无同版真机、fnOS、OTA 验收 |
 | fnos-native-image | 原生 fnOS ARM64 镜像（官方包离线组装，Btrfs） | 已验证（限定环境） | [真机验收](../flash-acceptance.md)、[存储布局](../umi-storage-layout.md) | 2026-11-27 历史镜像（Linux 6.18.65、`csot-90`）的刷写、WebUI、存储与重启恢复；新构建未验证 |
-| fnos-ota | 原生 fnOS OTA | 实验性 | [方案](native-ota.md)、[实测摘要](evidence/ota-20261202/README.md) | 仅一台设备、`csot-90`、1.1.31 → 1.2.1202 混合包，启动仍用 Umi 内核；Docker 与硬件转码在该次失败；不外推 |
+| fnos-ota | 原生 fnOS OTA | 实验性 | [方案](native-ota.md)、[实测摘要](evidence/ota-20261202/README.md) | 仅一台设备、`csot-90`、1.1.31 → 1.2.1202 混合包，启动仍用 Umi 内核；存储重新配置后 Docker 曾启动，硬件转码失败；非空数据卷、容器持久性与其他升级组合未验证 |
 | display-csot-60 | CSOT 1080×2340 @ 60 Hz 原生显示 | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[RAM 探针](ram-probe.md) | RAM 启动可见横屏控制台；DRM 回调采样超时；物理扫描频率未测 |
 | display-csot-90 | CSOT 1080×2340 @ 90 Hz 原生显示（默认 profile） | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[Btrfs P0](evidence/btrfs-p0/README.md) | RAM 启动可见控制台，91 次回调均值 89.801 Hz；物理扫描频率未测；2026-11-25 旧 fnOS 镜像曾黑屏 |
 | display-sms | SMS 面板 | 不支持 | [入门](getting-started.md) | 有 SMS DTS，无构建、无真机、无原生镜像验证 |
@@ -24,12 +24,12 @@
 | wifi-bluetooth | QCA6390 WiFi 与蓝牙 | 已实现待验证 | [蓝牙验收步骤](../flash-acceptance.md) | 原生 fnOS 的真机结果本仓库未记录（UNKNOWN）；外部 Debian 记录见文末 |
 | gpu-adreno650 | Adreno 650 渲染（Turnip） | 已实现待验证 | [RAM 探针](ram-probe.md) | RAM 探针可查 GPU 芯片 ID；默认 OPP 上限与热管理 UNKNOWN（R-004） |
 | venus-codec | Venus 视频编解码 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[overlay](../rootfs-overlays.md) | 发行版集成可选；OTA 后硬件转码失败；完整回归未通过 |
-| docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md) | 内核选项与服务适配存在；2026-12-02 重启后 Docker 服务连续失败；无通过记录 |
+| docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[刷写验收](../flash-acceptance.md) | OTA 后选择现有存储空间后曾启动 `docker.service`，WebUI 列出 `none`/`host`/`bridge`；仅为一次启动记录，容器运行、持久化、重启恢复与长期稳定性均未验证 |
 | webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md) | TLS 证书修复实现与主机单测存在；真机端到端未验证（R-002） |
 | samba | Samba `smbd` | 已验证（限定环境） | [已知问题](../known-issues.md) | 仅 2026-11-27 一次记录：服务运行；未覆盖共享访问与 ACL |
 | charge-limit | 电量上限服务 | 已实现待验证 | [验收步骤](../flash-acceptance.md) | 脚本默认 75/70，主机测试通过；原生镜像是否安装 UNKNOWN（R-005） |
-| charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab 内核，发行镜像拒绝 lab；目标机保护与恢复未验证 |
-| charging-wireless | 无线充电 RX、TX | 实验性 | [无线 RX](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | 仅 RX 源码迁移，从未在本仓库构建或启动；TX 无实现记录 |
+| charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `lab-90` 的 `off` RAM 镜像缺少绑定当前源码的可复核离线验收记录；真机 NOT RUN |
+| charging-wireless | 无线充电 RX、TX | 实验性 | [充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | RX1619/LN8282 `lab-90` 的 `buck` RAM 镜像缺少绑定当前源码的可复核离线验收记录；真机 NOT RUN；P9415 和 TX 未实现 |
 | nfc | NFC（SN100T） | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab；读卡记录来自参考设备，目标机待验 |
 | touch-fts | ST FTS 触摸 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-touch` 本地候选，未验证事件与显示兼容 |
 | audio-internal | 双扬声器与内置双麦 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-audio` 本地候选，需自备 ADSP 固件，播放与录音未验证 |

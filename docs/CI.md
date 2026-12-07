@@ -1,7 +1,5 @@
 # 自动检查与 CI
 
-本文是检查工具用法与 CI 接线的唯一权威。证据等级见 [QUALITY](QUALITY.md)，职责见 [GOVERNANCE](GOVERNANCE.md)。
-
 ## 命令
 
 ```bash
@@ -28,7 +26,7 @@ bash tools/verify/ci-check.sh
 
 ## 范围类别
 
-在 GOVERNANCE 的“范围”表登记，只放宽对应检查，不放宽预算与证据格式。
+在 [GOVERNANCE](GOVERNANCE.md) 的“范围”表登记，只放宽对应检查，不放宽预算与证据格式。
 
 | 类别 | 含义 |
 | --- | --- |
@@ -39,13 +37,14 @@ bash tools/verify/ci-check.sh
 
 ## 源码行数范围
 
-源码检查扫描 Git 已追踪和未忽略的新文件，通过源码后缀、构建文件名和 shebang 识别。行数黄灯打印路径与行数；缺少或残留的 TD-005 台账项、红灯源码均返回非零。规则见 [QUALITY](QUALITY.md)。
+源码行数扫描 Git 已追踪和未忽略的新文件，通过源码后缀、构建文件名和 shebang 识别。受门禁源码的黄灯打印路径与行数；缺少或残留的 TD-005 台账项、红灯源码均返回非零。C/C++ 与设备树只在超过 300 行时输出 INFO，不受行数门禁。规则见 [QUALITY](QUALITY.md)。
 
 源码行数仅排除 [来源锁](architecture/source-locks.md) 的五个导入源码目录，以及 `tools/verify/source_size.py` 中按路径和 SHA-256 锁定的两份 DTS 参考输入（ABL Armbian 基线、内核 donor 基线）。参考输入缺失或字节变化会拒绝通行，不豁免同目录的其他文件。
 
 ## 覆盖边界
 
-检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过。通过检查不等于功能可用，不等于允许合并或发布。
+Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。
+检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过（等级见 [QUALITY](QUALITY.md)）。通过检查不等于功能可用，不等于允许合并或发布。
 
 ## 实时托管状态
 
@@ -53,6 +52,7 @@ bash tools/verify/ci-check.sh
 
 ## 工作流约束
 
+- 仓库矩阵的 macOS lane 使用 GitHub 托管的 `xcode-27`（当前为 macOS 27、arm64），并检查 `uname -m`，不运行 Intel macOS。该 runner 是 CI 主机，不代表 Umi 设备验收。
 - 动作按完整提交 SHA 固定，注明版本。
 - 顶层 `permissions: contents: read`，不加写权限。
 - `actions/checkout` 设 `persist-credentials: false`。

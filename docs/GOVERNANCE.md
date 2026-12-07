@@ -43,10 +43,10 @@
 
 | 路径 | 行 | 字符 | 依据 |
 | --- | --- | --- | --- |
-| `AGENTS.md` | 45 | 2200 | Agent 每轮默认读取 |
+| `AGENTS.md` | 30 | 1500 | Agent 每轮默认读取 |
 | `README.md`, `README.zh-CN.md` | 45 | 2200 | 人类入口，中英文同等 |
-| `docs/CONTEXT.md` | 25 | 1200 | 每轮默认读取 |
-| `docs/LESSONS.md` | 12 | 600 | 每轮默认读取，仅索引 |
+| `docs/CONTEXT.md` | 22 | 750 | 每轮默认读取 |
+| `docs/LESSONS.md` | 10 | 400 | 每轮默认读取，仅索引 |
 | `docs/ADR/[0-9]*.md` | 30 | 1800 | 单篇决策 |
 | `docs/GOVERNANCE.md` | 90 | 5500 | 含机器读取的预算、范围和退役路径表 |
 | `CONTRIBUTING.md`, `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/AI_RULES.md`, `docs/QUALITY.md`, `docs/CI.md`, `docs/PROVENANCE.md`, `docs/RISK_REGISTER.md`, `docs/TECH_DEBT.md`, `docs/implementation-plan.md`, `docs/lessons/*.md` | 60 | 3500 | 其他治理活动文档 |

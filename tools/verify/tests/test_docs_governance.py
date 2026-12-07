@@ -176,7 +176,7 @@ class DocumentRules(FixtureCase):
         self.assertRejected("docs/CONTEXT.md: budget exceeded")
 
     def test_budget_cannot_exceed_entry_ceiling(self):
-        self.replace("docs/GOVERNANCE.md", "| `AGENTS.md` | 45 | 2200 |", "| `AGENTS.md` | 90 | 2200 |")
+        self.replace("docs/GOVERNANCE.md", "| `AGENTS.md` | 30 | 1500 |", "| `AGENTS.md` | 31 | 1500 |")
         self.assertRejected("exceeds the entry ceiling")
 
     def test_governance_document_cannot_be_exempted(self):

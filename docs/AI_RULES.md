@@ -24,12 +24,12 @@
 
 - 平台、设备、引导、发行版职责分开；不引入隐含目标。不单独适配 Debian/Ubuntu（fnOS ARM64 即 Debian 系路径）；U-Boot 未实现并验证前保持“已规划”。
 - 内核选源、补丁、原生 fnOS 与来源记录遵守 [PROVENANCE](PROVENANCE.md)。
-- 构建与审计离线；内核、fnOS 用户态、OTA 结果分开报告。区分 EFI 固件诊断与 Linux EFI 交接。
+- 构建与审计离线；内核、fnOS 用户态、OTA 结果分开报告。保留 UEFI 证据，区分固件诊断与 Linux EFI 交接。
 - 发布只经受控本地工具，绑定准确标签、源码与真机证据。
 
 ## Git 与提交
 
 - 沿用现有提交习惯：英文祈使句主题，正文写范围与限制；可加 `Linux-Stable:`、`Reviewed-Source:` 等来源尾注。不要求 Conventional Commits。
-- Agent 参与时加 `Assisted-by: <实际使用的 Agent 与模型>` 尾注；不虚构作者，不改 Git 全局配置，不重写历史。
+- Agent 参与时加 `Assisted-by: <实际使用的 Agent 与模型>`；仅填写可核实的信息。Codex 对提交有实质共同贡献时，再加 `Co-authored-by: Codex <codex@openai.com>`。将尾注作为独立段落放在提交正文末尾，不虚构作者，不改 Git 全局配置，不重写历史。
 - 提交只含一个主题；功能变更、厂商快照导入、硬件证据分开。
-- 合并 PR 只用 Squash and merge（压缩合并），不用 Merge commit 或 Rebase and merge。合并仍需明确授权。压缩后的提交主题与正文须保持上述习惯，并保留 `Assisted-by:` 等尾注；合并后核对 `main` 上的提交与 PR 的源码 SHA 对应。
+- 合并 PR 只用 Squash and merge（压缩合并），不用 Merge commit 或 Rebase and merge。合并仍需明确授权。压缩后的提交主题与正文须保持上述习惯，并保留适用的 `Co-authored-by:` 与 `Assisted-by:` 尾注；合并后核对 `main` 上的提交与 PR 的源码 SHA 对应。
