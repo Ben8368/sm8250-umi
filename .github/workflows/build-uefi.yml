@@ -21,7 +21,7 @@ jobs:
         run: |
           tools/source/fetch.sh edk2 "$RUNNER_TEMP/edk2"
           sudo apt-get update -qq
-          sudo apt-get install -y dosfstools mtools device-tree-compiler qemu-system-arm qemu-efi-aarch64
+          sudo apt-get install -y dosfstools mtools libfdt-dev device-tree-compiler qemu-system-arm qemu-efi-aarch64
           (cd "$RUNNER_TEMP/edk2" && ./setup_env.sh -p apt)
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build and verify Linux-only firmware (not Linux boot)
