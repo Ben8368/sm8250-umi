@@ -11,11 +11,13 @@ source_dir=$(realpath -e -- "$1")
 firmware=$(realpath -e -- "$2")
 evidence=$(realpath -m -- "$3")
 app_dir=$source_dir/Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64
+project_sha=$(git -C "$tools" rev-parse HEAD)
+edk2_sha=$(git -C "$source_dir" rev-parse HEAD)
 mkdir -- "$evidence"
 cd -- "$evidence"
 {
-    printf 'Project commit: %s\n' "$(git -C "$tools" rev-parse HEAD)"
-    printf 'EDK2 source: %s\n' "$(git -C "$source_dir" rev-parse HEAD)"
+    printf 'Project commit: %s\n' "$project_sha"
+    printf 'EDK2 source: %s\n' "$edk2_sha"
     printf 'Profile: umiLinux DEBUG CLANGPDB AARCH64 (QEMU virt EFI applications only)\n'
     if [[ ${GITHUB_ACTIONS:-} == true ]]; then
         printf 'Actions: %s run %s attempt %s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
