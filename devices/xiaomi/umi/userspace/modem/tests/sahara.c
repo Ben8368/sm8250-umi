@@ -178,6 +178,27 @@ static void efs_region_integrity(void)
 	CHECK(close(fd) == 0 && access("efs-fixture/ram.tmp", F_OK) == -1);
 }
 
+static void efs_wide_region_limits(void)
+{
+	const uint8_t table[128] = {
+		[8] = 0x20, [12] = 1, [16] = 2, [44] = 'w',
+		[64 + 16] = 1, [64 + 19] = 4, [64 + 44] = 'x',
+	};
+	const struct packet packets[] = {
+		WORDS(16, 24, 0x10, 1, sizeof(table), 0), { table, sizeof(table) }, BYTES("ok"),
+	};
+	const uint32_t expected[] = { 17, 24, 0x10, 1, 128, 0, 17, 24, 0x20, 1, 2, 0, 7, 8 };
+	char bytes[3];
+
+	SCRIPT(packets);
+	efs_serve(CHANNEL, "wide-efs");
+	CHECK(!pending && produced == sizeof(expected) && !memcmp(output, expected, sizeof(expected)));
+	CHECK(access("wide-efs/x", F_OK) == -1);
+	int fd = open("wide-efs/w", O_RDONLY);
+	CHECK(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 2 && !memcmp(bytes, "ok", 2));
+	CHECK(close(fd) == 0);
+}
+
 static void efs_failed_transfers(void)
 {
 	const uint8_t table[52] = { [4] = 0x20, [8] = 4, [32] = 'x' };
@@ -218,6 +239,7 @@ int main(void)
 	RUN(image_handshake_and_restart);
 	RUN(image_invalid_requests_and_io);
 	RUN(efs_region_integrity);
+	RUN(efs_wide_region_limits);
 	RUN(efs_failed_transfers);
 	return 0;
 }

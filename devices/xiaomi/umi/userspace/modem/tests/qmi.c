@@ -17,7 +17,7 @@ static uint8_t outgoing[128], incoming[128];
 static size_t rx_len;
 static unsigned int tx_step;
 static int clock_ms, interruptions, mismatches, scenario;
-enum { REPLY, EMPTY, ERROR, DEADLINE, DATA_DOWN, DATA_STOP, DATA_ERROR };
+enum { REPLY, EMPTY, ERROR, TRUNCATED, DEADLINE, DATA_DOWN, DATA_STOP, DATA_ERROR };
 
 int usage(void)
 {
@@ -132,6 +132,10 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
 		reply(req, err, sizeof(err));
 	} else if (scenario == REPLY) {
 		reply(req, value, sizeof(value));
+	} else if (scenario == TRUNCATED) {
+		const uint8_t partial[] = { 0x82, 2, 0, 0x55 };
+		reply(req, partial, sizeof(partial));
+		incoming[5] = sizeof(partial) + 1;
 	} else if (scenario == EMPTY) {
 		reply(req, "", 0);
 	}
@@ -216,6 +220,10 @@ static void transaction_and_errors(void)
 	CHECK(request(out) == -2 && qmi_last_error == 42 && qmi_last_len == 7);
 	setup(EMPTY);
 	CHECK(request(out) == 0 && !qmi_last_len && !qmi_last_error);
+	setup(TRUNCATED);
+	CHECK(request(out) == 4 && qmi_last_len == 4);
+	unsigned int tl;
+	CHECK(!tlv_get(out, qmi_last_len, 0x82, &tl));
 	setup(DEADLINE);
 	CHECK(request(out) == -1 && errno == ETIMEDOUT && clock_ms == 75);
 	qmi_stopping = 1;

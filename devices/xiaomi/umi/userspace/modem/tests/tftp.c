@@ -12,6 +12,7 @@
 
 static int peer = -1;
 static int server = -1;
+static int recv_error;
 static struct sockaddr_qrtr client_addr = { .sq_family = AF_QIPCRTR, .sq_node = 3, .sq_port = 19 };
 
 int qrtr_open(int port)
@@ -36,6 +37,11 @@ ssize_t __wrap_recvfrom(int fd, void *buf, size_t len, int flags,
 		       struct sockaddr *addr, socklen_t *addrlen)
 {
 	CHECK(fd == server && *addrlen == sizeof(client_addr));
+	if (recv_error) {
+		errno = recv_error;
+		recv_error = 0;
+		return -1;
+	}
 	memcpy(addr, &client_addr, *addrlen);
 	return recv(fd, buf, len, flags);
 }
@@ -144,6 +150,8 @@ static void rejected_requests_and_cleanup(void)
 	CHECK(sanitize_path("/readonly/firmware/server_check.txt") == 0);
 	CHECK(sanitize_path("relative") == -1 && sanitize_path("/readonly//fixture") == -1);
 	CHECK(translate_open("/readwrite/ordinary.txt", O_RDONLY) == -1 && errno == EACCES);
+	CHECK(symlink("../server_check.txt", "readonly-fixture/modem_pr/link") == 0);
+	CHECK(translate_open("/readonly/firmware/modem_pr/link", O_RDONLY) == -1 && errno == ELOOP);
 	handle_rrq(no_mode, sizeof(no_mode) - 1, &client_addr, &clients);
 	CHECK(list_empty(&clients) && peer == -1);
 	handle_rrq(bad_mode, sizeof(bad_mode) - 1, &client_addr, &clients);
@@ -153,8 +161,9 @@ static void rejected_requests_and_cleanup(void)
 	handle_wrq(wrq, sizeof(wrq) - 1, &client_addr, &clients);
 	CHECK(!list_empty(&clients) && recv(peer, buf, sizeof(buf), 0) > 2);
 	struct tftp_client *c = list_entry(clients.next, struct tftp_client, node);
-	/* No data available at the receive boundary. */
-	CHECK(handle_writer(c) == -1);
+	/* Inject a transport timeout at the receive boundary. */
+	recv_error = ETIMEDOUT;
+	CHECK(handle_writer(c) == -1 && !recv_error);
 	CHECK(send(peer, short_packet, sizeof(short_packet) - 1, 0) == 2 && handle_writer(c) == -1);
 	error_packet(TFTP_ERROR_EBADOP);
 	cleanup(&clients, c);
@@ -163,6 +172,7 @@ static void rejected_requests_and_cleanup(void)
 int main(void)
 {
 	CHECK(mkdir("readonly-fixture", 0700) == 0 && mkdir("runtime-fixture", 0700) == 0);
+	CHECK(mkdir("readonly-fixture/modem_pr", 0700) == 0);
 	int fd = __real_open("readonly-fixture/server_check.txt", O_WRONLY | O_CREAT | O_EXCL, 0600);
 	CHECK(fd >= 0 && write(fd, "abcde", 5) == 5 && close(fd) == 0);
 	RUN(read_transfer);
