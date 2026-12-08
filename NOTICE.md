@@ -15,7 +15,7 @@
 
 ### 1.2 起点源码来源
 
-- Xiaomi UMI 的硬件适配与引导基线来自 `misaka-link/umi-linux` 的 `v2026-09-27`，保留其 `Copyright (C) 2026 misaka-link` 声明及 GPL v2 条款。[基线发布](https://github.com/misaka-link/umi-linux/releases/tag/v2026-09-27)
+- Xiaomi UMI 的硬件适配与引导基线来自 `misaka-link/umi-linux` 的 `v2026-09-27`，保留其 `Copyright (C) 2026 misaka-link` 声明及 GPL v2 条款。设备层 `sm8250-xiaomi-umi-common.dtsi` 与该版本的对应文件逐字节一致，沿用文件头的 BSD-3-Clause 和原版权声明。[基线发布](https://github.com/misaka-link/umi-linux/releases/tag/v2026-09-27)
 
 ### 1.3 核心适配架构来源
 
@@ -96,18 +96,21 @@ stock Umi ADSP firmware; no vendor audio binary is included in the repository.
 The board sequence and Sahara/EFS transport adapt `miercolesvd/nura-mi10-umi-port`
 at `0b3c6595dced044e2c965f451ee63fb66e819048`, kernel patches `0011`, `0012` and
 `0014` under `pmaports/device/testing/linux-xiaomi-umi`, and the GPL-2.0
-`mi10-mdm.c` and `mi10-qmi.c` from its `umi-modem` package (now split into
-boot orchestration, Sahara/EFS, QMI commands, transport and data-session modules). Retained file-level
-SPDX notices identify the code used. The shared Foxconn and Qualcomm PCI
+`mi10-mdm.c` and `mi10-qmi.c` from its `umi-modem` package. `mi10-mdm.c`
+keeps the Nura layout with a local fix for logging slashless image paths.
+`mi10-qmi.c` retains Umi's temporary `nr-auto` preference, NR signal reporting,
+and data-session and logging changes. The shared Foxconn and Qualcomm PCI
 entries retain their upstream channel tables, and Umi uses the kernel's
 standard MSI allocation. The reference `0013` debugging parameter
 (SHA-256 `415cf61df147c402b61ebffbcbd7abc4016af5f0300eb9973850cc10cff2546`)
 is not used because it hard-caps MSI vectors for the generic controller.
 The modem boot and EFS userspace tests use synthetic data only.
 
-The QRTR TFTP daemon derives from `linux-msm/tqftpserv` at `eb4b9a04`, as
-vendored by the same Nura revision; daemon sources are split by event loop, packet
-codec, request initialization and transfer state. The linked QRTR library comes from
+The QRTR TFTP daemon derives from `linux-msm/tqftpserv` at
+`eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b`, as vendored by the same Nura revision.
+`tqftpserv.c` retains Umi's service instance 3 and `/run/umi-modem-tftp/ready`
+marker; the separate local `translate.c` restricts firmware/runtime file access.
+The linked QRTR library comes from
 `linux-msm/qrtr` v1.1 at `8f9b2bc3b60f59ecc9e6193764fa885cdef7f0ce`.
 Both ship with their BSD-3-Clause license notices in `userspace/modem` and
 in the native image. The firmware images and carrier files are supplied

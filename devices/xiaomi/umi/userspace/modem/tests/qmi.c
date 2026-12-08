@@ -1,28 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
-#define _GNU_SOURCE
-#include <errno.h>
-#include <fcntl.h>
-#include <linux/qrtr.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <time.h>
-#include <unistd.h>
+/* Exercise the real private handlers without running the device entry point. */
+#define main mi10_qmi_main
+#include "../mi10-qmi.c"
+#undef main
 
 #include "fixture.h"
-#include "mi10-qmi-data.h"
-#include "mi10-qmi-transport.h"
 
 static const struct svc service = { .node = 3, .port = 25 };
 static uint8_t outgoing[128], incoming[128];
 static size_t rx_len;
-static unsigned int tx_step;
+static unsigned int tx_step, lookups, lookup_remaining, lookup_type;
 static int clock_ms, interruptions, mismatches, scenario;
-enum { REPLY, EMPTY, ERROR, TRUNCATED, DEADLINE, DATA_DOWN, DATA_STOP, DATA_ERROR };
-
-int usage(void)
-{
-	return 2;
-}
+enum { REPLY, EMPTY, ERROR, TRUNCATED, DEADLINE, DATA_DOWN, DATA_STOP, DATA_ERROR,
+       NR_ENABLE, NR_ALREADY_ALLOWED };
 
 int __wrap_open(const char *path, int flags, ...)
 {
@@ -54,7 +44,7 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 
 int __wrap_poll(struct pollfd *p, nfds_t n, int ms)
 {
-	CHECK(n == 1 && p->fd == qmi_sock && p->events == POLLIN);
+	CHECK(n == 1 && p->fd == sock && p->events == POLLIN);
 	if (ms < 0 && scenario == DATA_STOP) {
 		CHECK(raise(SIGTERM) == 0);
 		errno = EINTR;
@@ -66,7 +56,7 @@ int __wrap_poll(struct pollfd *p, nfds_t n, int ms)
 		memcpy(incoming, disconnect, sizeof(disconnect));
 		rx_len = sizeof(disconnect);
 	}
-	if (rx_len)
+	if (rx_len || lookup_remaining)
 		return 1;
 	clock_ms += ms;
 	return 0;
@@ -82,6 +72,49 @@ static void reply(const uint8_t *req, const void *payload, size_t len)
 	rx_len = len + 7;
 }
 
+static void lookup_request(const struct ctrl_pkt *req, size_t len)
+{
+	const unsigned int data_services[] = { SVC_WDS, SVC_WDA, SVC_DMS, SVC_DPM };
+
+	CHECK(len == sizeof(*req) && !lookup_remaining && !rx_len);
+	CHECK(req->cmd == QRTR_NEW_LOOKUP && !req->instance && !req->node && !req->port);
+	if (scenario >= NR_ENABLE)
+		CHECK(lookups == 0 && req->service == SVC_NAS);
+	else
+		CHECK(scenario >= DATA_DOWN && lookups < 4 && req->service == data_services[lookups]);
+	lookups++;
+	lookup_type = req->service;
+	/* Send a service entry (when registered), followed by the list terminator. */
+	lookup_remaining = lookup_type == SVC_DMS || lookup_type == SVC_DPM ? 1 : 2;
+}
+
+static void nr_reply(const uint8_t *req, size_t len)
+{
+	uint8_t preference[] = { 0x11, 2, 0, 0x14, 0x02 };
+	const uint8_t change[] = { 0x11, 2, 0, 0x54, 0x02, 0x17, 1, 0, 0 };
+	const unsigned int msg = req[3] | req[4] << 8;
+
+	switch (tx_step++) {
+	case 0:
+		if (scenario == NR_ALREADY_ALLOWED)
+			preference[3] |= 0x40;
+		break;
+	case 1:
+		CHECK(scenario == NR_ENABLE && msg == 0x33 && len == sizeof(change) + 7);
+		CHECK(!memcmp(req + 7, change, sizeof(change)));
+		reply(req, "", 0);
+		return;
+	case 2:
+		CHECK(scenario == NR_ENABLE);
+		preference[3] |= 0x40;
+		break;
+	default:
+		CHECK(0);
+	}
+	CHECK(msg == 0x34 && len == 7);
+	reply(req, preference, sizeof(preference));
+}
+
 ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
 		     const struct sockaddr *addr, socklen_t addrlen)
 {
@@ -92,12 +125,19 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
 	const uint8_t handle[] = { 1, 4, 0, 0x34, 0x12, 0, 0 };
 	const uint8_t settings[] = { 0x1e, 4, 0, 1, 2, 0, 192, 0x21, 4, 0, 0, 255, 255, 255 };
 
-	CHECK(fd == qmi_sock && !flags && addrlen == sizeof(*to));
-	CHECK(to->sq_family == AF_QIPCRTR && to->sq_node == service.node && to->sq_port == service.port);
+	CHECK(fd == sock && !flags && addrlen == sizeof(*to));
+	CHECK(to->sq_family == AF_QIPCRTR && to->sq_node == service.node);
+	if (to->sq_port == QRTR_PORT_CTRL) {
+		lookup_request(buf, len);
+		return len;
+	}
+	CHECK(to->sq_port == service.port);
 	CHECK(len >= 7 && len <= sizeof(outgoing) && req[0] == 0);
 	CHECK((size_t)(req[5] | req[6] << 8) + 7 == len);
 	memcpy(outgoing, req, len);
-	if (scenario >= DATA_DOWN) {
+	if (scenario >= NR_ENABLE) {
+		nr_reply(req, len);
+	} else if (scenario >= DATA_DOWN) {
 		const uint16_t messages[] = { 0x20, 0xa2, 0x20, 0x2d, 0x21 };
 		const uint8_t *tlv = req + 7;
 		unsigned int tl;
@@ -115,11 +155,11 @@ ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags,
 		case 2:
 			v = tlv_get(tlv, len - 7, 0x14, &tl);
 			CHECK(v && tl == 7 && !memcmp(v, "fixture", tl));
-			CHECK(qmi_timeout_ms == 120000);
+			CHECK(timeout_ms == 120000);
 			reply(req, scenario == DATA_ERROR ? err : handle, sizeof(handle));
 			return len;
 		case 3:
-			CHECK(qmi_timeout_ms == 75);
+			CHECK(timeout_ms == 75);
 			reply(req, settings, sizeof(settings));
 			return len;
 		case 4:
@@ -146,7 +186,21 @@ ssize_t __wrap_recvfrom(int fd, void *buf, size_t len, int flags,
 		       struct sockaddr *addr, socklen_t *addrlen)
 {
 	struct sockaddr_qrtr *from = (void *)addr;
-	CHECK(fd == qmi_sock && !flags && *addrlen == sizeof(*from));
+	CHECK(fd == sock && !flags && *addrlen == sizeof(*from));
+	if (lookup_remaining) {
+		struct ctrl_pkt r = { .cmd = QRTR_NEW_SERVER };
+
+		CHECK(len >= sizeof(r));
+		if (lookup_remaining-- == 2) {
+			r.service = lookup_type;
+			r.node = service.node;
+			r.port = service.port;
+		}
+		*from = (struct sockaddr_qrtr){ .sq_family = AF_QIPCRTR,
+			.sq_node = service.node, .sq_port = QRTR_PORT_CTRL };
+		memcpy(buf, &r, sizeof(r));
+		return sizeof(r);
+	}
 	CHECK(rx_len && rx_len <= len);
 	if (interruptions) {
 		interruptions--;
@@ -169,23 +223,16 @@ ssize_t __wrap_recvfrom(int fd, void *buf, size_t len, int flags,
 	return len;
 }
 
-int __wrap_find_service(unsigned int type, struct svc *out)
-{
-	if (type != SVC_WDS && type != SVC_WDA)
-		return -1;
-	*out = service;
-	out->service = type;
-	return 0;
-}
-
 static void setup(int mode)
 {
 	scenario = mode;
-	qmi_sock = 1234;
-	qmi_timeout_ms = 75;
-	qmi_stopping = 0;
-	qmi_last_len = qmi_last_error = 0;
-	rx_len = tx_step = 0;
+	sock = 1234;
+	ns_sq = (struct sockaddr_qrtr){ .sq_family = AF_QIPCRTR,
+		.sq_node = service.node, .sq_port = QRTR_PORT_CTRL };
+	timeout_ms = 75;
+	stopping = 0;
+	last_len = last_error = 0;
+	rx_len = tx_step = lookups = lookup_remaining = 0;
 	clock_ms = interruptions = mismatches = 0;
 }
 
@@ -217,16 +264,16 @@ static void transaction_and_errors(void)
 	CHECK(!memcmp(outgoing + 3, "\x34\x12\x04\0\x01\x01\0x", 8));
 	CHECK(!memcmp(out, "\x82\x01\0\x55", 4));
 	setup(ERROR);
-	CHECK(request(out) == -2 && qmi_last_error == 42 && qmi_last_len == 7);
+	CHECK(request(out) == -2 && last_error == 42 && last_len == 7);
 	setup(EMPTY);
-	CHECK(request(out) == 0 && !qmi_last_len && !qmi_last_error);
+	CHECK(request(out) == 0 && !last_len && !last_error);
 	setup(TRUNCATED);
-	CHECK(request(out) == 4 && qmi_last_len == 4);
+	CHECK(request(out) == 4 && last_len == 4);
 	unsigned int tl;
-	CHECK(!tlv_get(out, qmi_last_len, 0x82, &tl));
+	CHECK(!tlv_get(out, last_len, 0x82, &tl));
 	setup(DEADLINE);
 	CHECK(request(out) == -1 && errno == ETIMEDOUT && clock_ms == 75);
-	qmi_stopping = 1;
+	stopping = 1;
 	CHECK(request(out) == -1 && errno == EINTR);
 }
 
@@ -236,10 +283,19 @@ static void data_session(void)
 		char *argv[] = { "connect", "-a", "fixture", "-m", "5", NULL };
 		setup(mode);
 		CHECK(cmd_connect(5, argv) == (mode == DATA_STOP ? 0 : 1));
+		CHECK(lookups == 4 && !lookup_remaining);
 		CHECK(tx_step == (mode == DATA_DOWN ? 4u : mode == DATA_STOP ? 5u : 3u));
-		CHECK(qmi_stopping == (mode == DATA_STOP));
-		CHECK(qmi_timeout_ms == (mode == DATA_STOP ? 5000 : 75));
+		CHECK(stopping == (mode == DATA_STOP));
+		CHECK(timeout_ms == (mode == DATA_STOP ? 5000 : 75));
 	}
+}
+
+static void temporary_nr_preference(void)
+{
+	setup(NR_ENABLE);
+	CHECK(cmd_nr_auto() == 0 && tx_step == 3 && lookups == 1 && !lookup_remaining);
+	setup(NR_ALREADY_ALLOWED);
+	CHECK(cmd_nr_auto() == 0 && tx_step == 1 && lookups == 1 && !lookup_remaining);
 }
 
 int main(void)
@@ -247,5 +303,6 @@ int main(void)
 	RUN(tlv_codec);
 	RUN(transaction_and_errors);
 	RUN(data_session);
+	RUN(temporary_nr_preference);
 	return 0;
 }
