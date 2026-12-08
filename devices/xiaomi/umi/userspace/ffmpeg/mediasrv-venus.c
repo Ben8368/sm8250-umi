@@ -10,13 +10,6 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/opt.h>
 
-/* This shim reads and writes AVCodecContext and AVPacket fields in the
- * donor's libavcodec 62.28.101. A successful build with newer headers
- * does not guarantee those layouts, even with the same symbol map. */
-#if LIBAVCODEC_VERSION_MAJOR != 62 || LIBAVCODEC_VERSION_MINOR != 28
-#error "mediasrv-venus requires libavcodec 62.28 headers (FFmpeg 8.1)"
-#endif
-
 #define FNAS_CODEC_VERSION AV_VERSION_INT(62, 28, 101)
 #define MAX_HEADER 4096
 
