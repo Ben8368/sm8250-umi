@@ -38,30 +38,44 @@ shift 5
 export FNOS_PYTHON=${FNOS_PYTHON:-/usr/bin/python3}
 export LIBGUESTFS_BACKEND=${LIBGUESTFS_BACKEND:-direct}
 export LIBGUESTFS_BACKEND_SETTINGS=${LIBGUESTFS_BACKEND_SETTINGS:-force_tcg}
+lineage=1
+# The optional positional pair is kept for the historical readback workflow.
+if (( debug )) && [[ $# -gt 0 && $1 != --* ]]; then
+    [[ $# -ge 2 ]] || { echo 'A DTBO selector requires an index or all.' >&2; exit 2; }
+    dtbo=$1
+    dtbo_index=$2
+    shift 2
+    if [[ $dtbo == lineage-latest && $dtbo_index == all ]]; then
+        :
+    elif [[ $dtbo != lineage-latest && $dtbo_index =~ ^(0|[1-9][0-9]*)$ ]]; then
+        lineage=0
+        dtbo=$(realpath -e -- "$dtbo")
+        [[ -f $dtbo ]] || exit 2
+    else
+        echo 'Select either lineage-latest all or a local DTBO and numeric active index.' >&2
+        exit 2
+    fi
+fi
+case ${FNOS_OFFLINE:-0} in
+    0) ;;
+    1)
+        if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
+            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} ]]; then
+            echo 'FNOS_OFFLINE requires a local kernel package, official base archive, local DTBO with active index, and cached RAID glibc and BlueZ archives.' >&2
+            exit 2
+        fi ;;
+    *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
+esac
 parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
 scratch=$(mktemp -d -- "$parent/.umi-native.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -- "$scratch/staged"
 kernel=$scratch/kernel
-lineage=1
+if (( ! lineage )); then
+    cp -- "$dtbo" "$scratch/dtbo.img"
+fi
 if (( debug )); then
-    # The optional positional pair is kept for the historical readback workflow.
-    if [[ $# -gt 0 && $1 != --* ]]; then
-        [[ $# -ge 2 ]] || { echo 'A DTBO selector requires an index or all.' >&2; exit 2; }
-        dtbo=$1
-        dtbo_index=$2
-        shift 2
-        if [[ $dtbo == lineage-latest && $dtbo_index == all ]]; then
-            :
-        elif [[ $dtbo != lineage-latest && $dtbo_index =~ ^(0|[1-9][0-9]*)$ ]]; then
-            lineage=0
-            cp -- "$(realpath -e -- "$dtbo")" "$scratch/dtbo.img"
-        else
-            echo 'Select either lineage-latest all or a local DTBO and numeric active index.' >&2
-            exit 2
-        fi
-    fi
     if (( local_debug )); then
         "$FNOS_PYTHON" -B "$repo/tools/build/kernel-release.py" fetch-local "$kernel" "$@"
         package_record=local-build.json

@@ -13,7 +13,7 @@ pin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])
 mkdir -- "$3"
 cd -- "$3"
 {
-  printf 'FnNAS HEAD: %s\nUEFI git objects: %s\nProfile: umi-entry-reset (3s/9s), no Linux kernel/package or EDK2 rebuild\n' "$(git -C "$tools" rev-parse HEAD)" "$pin"
+  printf 'SM8250-UMI HEAD: %s\nUEFI git objects: %s\nProfile: umi-entry-reset (3s/9s), no Linux kernel/package or EDK2 rebuild\n' "$(git -C "$tools" rev-parse HEAD)" "$pin"
   sha256sum "$tools"/{build-entry-probes.sh,headless-reset.patch,package-ram-experiment.py,source-lock.json}
   git -C "$source_dir" show "$pin:BootShim/BootShimProbe.S" > BootShimProbe.S
   git -C "$source_dir" show "$pin:Resources/Scripts/mkbootimg.py" > mkbootimg.py

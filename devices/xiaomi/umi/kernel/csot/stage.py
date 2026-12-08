@@ -19,11 +19,18 @@ def append(path, text):
         stream.write('\n' + text.rstrip() + '\n')
 
 
-for module in sorted(here.glob('[0-9][0-9]-*.py')):
-    if module.name < '60' and os.environ.get('CSOT_LAB', '0') != '1':
-        continue
-    runpy.run_path(str(module), init_globals=globals().copy())
+lab = os.environ.get('CSOT_LAB', '0') == '1'
+steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py'] if lab else []
+steps += ['60-display.py']
+if os.environ.get('CSOT_TOUCH') == 'st-fts':
+    steps.append('65-touch.py')
+if os.environ.get('CSOT_AUDIO') == '1':
+    steps.append('70-audio.py')
+if os.environ.get('CSOT_MODEM') == '1':
+    steps.append('75-modem.py')
+for name in steps:
+    runpy.run_path(str(here / name), init_globals=globals().copy())
 
-if os.environ.get('CSOT_LAB', '0') == '1':
+if lab:
     checks = runpy.run_path(str(here / 'charging-staged-check.py'))
     checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))

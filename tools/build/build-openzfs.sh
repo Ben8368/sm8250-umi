@@ -19,7 +19,7 @@ export LOCALVERSION=${BASH_REMATCH[1]} ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:
 # Keep the locked source compatible with the native ARM64 donor's ZFS userspace.
 cp -- "$source_archive" "$archive"
 python3 -B "$lock" openzfs --archive "$archive"
-tar -xzf "$archive"
+tar --no-same-owner -xzf "$archive"
 cd "$version"
 ./configure --host="${CROSS_COMPILE%-}" --build="$(gcc -dumpmachine)" --with-config=kernel --with-linux="$linux" --with-linux-obj="$obj"
 make -j"${JOBS:-$(nproc)}"

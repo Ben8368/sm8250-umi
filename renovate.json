@@ -49,10 +49,18 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Propose official OpenZFS stable tags only, after dashboard approval",
+      "description": "Show the exact upstream tag on source review PRs",
+      "matchManagers": ["custom.regex"],
+      "commitMessageExtra": "to {{{newValue}}}",
+      "prBodyNotes": ["This PR proposes a source tag. Review the upstream release and update the remaining source lock fields before merging. The `checks` job rejects version-only updates."]
+    },
+    {
+      "description": "Propose published OpenZFS stable releases only, after dashboard approval",
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["tools/build/openzfs-source.lock"],
       "matchPackageNames": ["openzfs/zfs"],
+      "overrideDatasource": "github-releases",
+      "ignoreUnstable": true,
       "allowedVersions": "/^zfs-\\d+\\.\\d+\\.\\d+$/",
       "enabled": true,
       "dependencyDashboardApproval": true

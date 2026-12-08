@@ -9,6 +9,11 @@ if [[ ${1:-} == --help || ${1:-} == -h || $# -lt 1 || $# -gt 3 ]]; then
     exit 2
 fi
 
+if [[ ${FNOS_OFFLINE:-0} != 0 ]]; then
+    echo 'native-acceptance fetches the CI handoff inputs. Use native-local-debug for an offline build.' >&2
+    exit 2
+fi
+
 [[ $(uname -s) == Linux ]] || { echo 'Assemble native fnOS on Linux.' >&2; exit 1; }
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$scripts/../../.." && pwd)
