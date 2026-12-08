@@ -76,11 +76,11 @@ apply_umi_armbian_patches() {
             replacement_sha=$(sha256sum < "$replacement") || return
             replacement_sha=${replacement_sha%% *}
             if ! git -C "$linux" apply --check "$replacement" || ! git -C "$linux" apply "$replacement"; then
-                printf '%s\t%s\tconflict\tTDM rebase failed on Linux $selected\n' "$name" "$sha" >> "$manifest"
+                printf '%s\t%s\tconflict\tTDM rebase failed on Linux %s\n' "$name" "$sha" "$selected" >> "$manifest"
                 return 1
             fi
             printf '%s\t%s\treplaced\tArmbian TDM retained with common SoundWire lifecycle\n' "$name" "$sha" >> "$manifest"
-            printf '%s\t%s\tapplied\tTDM-only hw_params callback on Linux $selected\n' "${replacement##*/}" "$replacement_sha" >> "$manifest"
+            printf '%s\t%s\tapplied\tTDM-only hw_params callback on Linux %s\n' "${replacement##*/}" "$replacement_sha" "$selected" >> "$manifest"
             continue
         fi
         if [[ $selected != "$umi_linux_locked_commit" ]]; then
