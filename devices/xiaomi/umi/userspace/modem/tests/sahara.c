@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Scripted MHI transfers. Every real file is relative to the test sandbox. */
-#include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <stdint.h>
-#include <unistd.h>
+/* Exercise the real private handlers without running the device entry point. */
+#define main mi10_mdm_main
+#include "../mi10-mdm.c"
+#undef main
 
 #include "fixture.h"
-#include "mi10-mdm-sahara.h"
 
 #define CHANNEL 1234
 struct packet { const void *data; size_t len; };
@@ -64,8 +61,14 @@ ssize_t __wrap_read(int fd, void *buf, size_t len)
 
 ssize_t __wrap_write(int fd, const void *buf, size_t len)
 {
-	if (fd != CHANNEL)
+	if (fd != CHANNEL) {
+		const char first_read[] = "image 42: first read";
+
+		if (fd == STDERR_FILENO && len >= sizeof(first_read) - 1 &&
+		    !memcmp(buf, first_read, sizeof(first_read) - 1))
+			first_reads++;
 		return __real_write(fd, buf, len);
+	}
 	if (interrupt_write || fail_write) {
 		errno = interrupt_write ? EINTR : EIO;
 		interrupt_write = 0;
@@ -77,13 +80,6 @@ ssize_t __wrap_write(int fd, const void *buf, size_t len)
 	memcpy(output + produced, buf, len);
 	produced += len;
 	return len;
-}
-
-void logmsg(int loud, const char *fmt, ...)
-{
-	(void)loud;
-	if (!strncmp(fmt, "image %u: first read", sizeof("image %u: first read") - 1))
-		first_reads++;
 }
 
 static void script(const struct packet *packets, size_t count)
@@ -121,14 +117,17 @@ static void image_handshake_and_restart(void)
 	for (int session = 0; session < 2; session++) {
 		SCRIPT(packets);
 		interrupt_poll = interrupt_read = interrupt_write = split_write = 1;
-		reset_images();
+		/* Model the per-image counter reset in load_images(), without opening MHI. */
+		images[0].sent = 0;
 		CHECK(sahara_images(CHANNEL) == 0 && !pending);
 		CHECK(produced == sizeof(hello) + 4 + sizeof(done));
 		CHECK(!memcmp(output, hello, sizeof(hello)));
 		CHECK(!memcmp(output + sizeof(hello), "cd\0\0", 4));
 		CHECK(!memcmp(output + sizeof(hello) + 4, done, sizeof(done)));
 		CHECK(first_reads == session + 1);
-		CHECK(fd_count() == before + 1);
+		CHECK(fd_count() == before + 1 && images[0].sent == 4);
+		int flags = fcntl(images[0].fd, F_GETFL);
+		CHECK(flags >= 0 && (flags & O_ACCMODE) == O_RDONLY);
 	}
 }
 
@@ -153,6 +152,12 @@ static void image_invalid_requests_and_io(void)
 	CHECK(sahara_images(CHANNEL) == -1 && !timeout && !produced);
 }
 
+static void serve_efs(const char *directory)
+{
+	efs_dir = directory;
+	efs_serve(CHANNEL);
+}
+
 static void efs_region_integrity(void)
 {
 	/* Wire table layout is 52 bytes with filename at byte 32. */
@@ -169,7 +174,7 @@ static void efs_region_integrity(void)
 
 	SCRIPT(packets);
 	interrupt_read = 1;
-	efs_serve(CHANNEL, "efs-fixture");
+	serve_efs("efs-fixture");
 	CHECK(!pending && produced == sizeof(expected));
 	CHECK(fd_count() == before);
 	CHECK(!memcmp(output, expected, sizeof(expected)));
@@ -191,7 +196,7 @@ static void efs_wide_region_limits(void)
 	char bytes[3];
 
 	SCRIPT(packets);
-	efs_serve(CHANNEL, "wide-efs");
+	serve_efs("wide-efs");
 	CHECK(!pending && produced == sizeof(expected) && !memcmp(output, expected, sizeof(expected)));
 	CHECK(access("wide-efs/x", F_OK) == -1);
 	int fd = open("wide-efs/w", O_RDONLY);
@@ -214,17 +219,17 @@ static void efs_failed_transfers(void)
 	int before = fd_count();
 
 	SCRIPT(bad_size);
-	efs_serve(CHANNEL, "incomplete-efs");
+	serve_efs("incomplete-efs");
 	CHECK(!produced && access("incomplete-efs", F_OK) == -1);
 	SCRIPT(short_table);
-	efs_serve(CHANNEL, "incomplete-efs");
+	serve_efs("incomplete-efs");
 	CHECK(produced == 16 && access("incomplete-efs", F_OK) == -1);
 	SCRIPT(short_region);
-	efs_serve(CHANNEL, "incomplete-efs");
+	serve_efs("incomplete-efs");
 	CHECK(produced == 32 && access("incomplete-efs/x", F_OK) == -1);
 	/* An ordinary file where the output directory belongs prevents saving. */
 	SCRIPT(complete);
-	efs_serve(CHANNEL, "image-fixture");
+	serve_efs("image-fixture");
 	CHECK(!pending && produced == 40 && access("image-fixture/x", F_OK) == -1);
 	CHECK(fd_count() == before);
 }
@@ -241,5 +246,6 @@ int main(void)
 	RUN(efs_region_integrity);
 	RUN(efs_wide_region_limits);
 	RUN(efs_failed_transfers);
+	CHECK(close(images[0].fd) == 0);
 	return 0;
 }
