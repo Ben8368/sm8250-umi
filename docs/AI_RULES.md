@@ -31,5 +31,7 @@
 
 - 沿用现有提交习惯：英文祈使句主题，正文写范围与限制；可加 `Linux-Stable:`、`Reviewed-Source:` 等来源尾注。不要求 Conventional Commits。
 - Agent 参与时加 `Assisted-by: <实际使用的 Agent 与模型>`；仅填写可核实的信息。Codex 对提交有实质共同贡献时，再加 `Co-authored-by: Codex <codex@openai.com>`。将尾注作为独立段落放在提交正文末尾，不虚构作者，不改 Git 全局配置，不重写历史。
+- 署名按单个提交的实际贡献记录核实；不得从编辑器/IDE、PR 发起者、机器人身份、仓库模板、同一分支或相邻提交推断或沿用。`Assisted-by` 仅列实际提供实质协助且身份/模型可核实的 Agent；`Co-authored-by` 仅列对该提交有实质共同创作且身份与邮箱已核实的参与者。自动生成提交不自动构成 AI 参与。
+- 提交前及 Squash 前分别核对提交消息中的署名尾注；有疑问先向人类作者确认，否则省略。已发布提交的署名错误不通过重写历史修正，改用新的说明或更正记录。
 - 提交只含一个主题；功能变更、厂商快照导入、硬件证据分开。
 - 合并 PR 只用 Squash and merge（压缩合并），不用 Merge commit 或 Rebase and merge。合并仍需明确授权。压缩后的提交主题与正文须保持上述习惯，并保留适用的 `Co-authored-by:` 与 `Assisted-by:` 尾注；合并后核对 `main` 上的提交与 PR 的源码 SHA 对应。
