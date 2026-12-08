@@ -51,6 +51,7 @@ class ChargingLabPackTests(unittest.TestCase):
         self.kout = self.work / 'kernel/csot-out'
         self.out = self.root / 'packed'
         for rel in (PACK, FORMAT, DTBO_CHECK, 'tools/build/charging-lab-evidence.py',
+                    'tools/build/project_checkout.py',
                     f'{LAB}/tools/make_initramfs.py'):
             write(self.repo, rel, (ROOT / rel).read_bytes())
         write(self.repo, f'{LAB}/kernel/rescue.c', 'int main(void) { return 0; }\n')

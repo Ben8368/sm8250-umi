@@ -7,7 +7,7 @@
 本地构建和 CI 都是可选产物来源；正式验收与发布必须绑定同一组来源记录。
 
 - 工作流以独立项目的 `main` 为默认分支。迁移前仓库 `Ben8368/fnnas` 的历史提交不在本仓库历史中，见[端口历史](../architecture/qualcomm-port-history.md)。
-- 每次构建先从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
+- 在线选源从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
 - 补丁必须零 fuzz，或由反向应用证明已经存在。跳过项必须匹配补丁名称和摘要并记录理由；未知冲突立即停止。
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
 - `Build Umi kernel` 默认 profile 为 `csot-90`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
@@ -33,10 +33,10 @@
 ```bash
 ./tools/build/kernel.sh query auto
 ./tools/build/kernel.sh query locked
-UMI_KERNEL_VERSION=locked ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
+UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 ```
 
-`auto` 解析最高正式 `6.18.y`；镜像工具可从发布仓库选择相同刷新率的已提升内核：
+`auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
 
 ```bash
 ./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto --refresh 90
@@ -51,17 +51,26 @@ UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
 
 从 `$NEW_KERNEL_WORK/evidence/` 读取 `project.sha`、`kernel-source.tsv`、包文件和摘要，不要手工猜测来源字段。
 
+### 离线重放
+
+`LINUX_PIN` 指向已核对的 `kernel-source.tsv`（一行，版本、制表符、完整提交）。`LINUX_STABLE_CACHE` 为含该版本标签与对象的本地 Git 仓库或 bundle。`BASE_INPUTS` 存放固定 boot donor。生成内核包时还需要 OpenZFS 源码归档，可放在同一目录或通过 `UMI_ZFS_ARCHIVE` 指定。按相同工具链和 Kbuild 环境重放，保存 `evidence/` 下的工具版本、最终暂存源码摘要、输入摘要、补丁清单与顶层校验表。证据目录随包归档，内核包的结构和校验格式沿用原有约定。
+
+```bash
+unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
+  UMI_BASE_INPUT_DIR="$BASE_INPUTS" PACKAGE_UMI_KERNEL=true \
+  bash tools/build/ci-build.sh csot-90 "$NEW_KERNEL_WORK"
+```
+
+字节对照还需锁定构建目录、工具版本及并行度。`pahole` 1.25 的并行 BTF 编码对同一 ELF 可产生不同字节，导致 `Image`、模块和 Boot 镜像摘要变化；需要排除该变量时，两侧均设 `JOBS=1`，不要据配置或模块清单相同判定二进制相同。
+
+内核打包及 lab 构建要求同一干净的源码提交。有未提交改动时，使用默认关闭打包的内核开发构建输出进行主机对比。原生镜像可用 `FNOS_OFFLINE=1` 强制选择本地内核包、官方底包归档和指定索引的本地 DTBO，配合 `native-local-debug` 和已校验的固件归档使用。
+
 ## 充电实验镜像
 
 在 Linux 本地文件系统内用 `ci-build.sh lab-90` 构建。`CSOT_RX_PROFILE=off` 测有线 PD/PPS，`buck` 测 RX1619 通过 SMB5 给电池充电。其余模式与硬件边界见[充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md)。
 
 ```bash
-# LINUX_STABLE_CACHE 是已核对最高正式 6.18.y 标签及其提交的本地 Git 镜像（绝对路径）。
-# BASE_INPUTS 含来源锁指定的 boot donor。
-unshare -n env GIT_CONFIG_COUNT=1 \
-  GIT_CONFIG_KEY_0="url.file://$LINUX_STABLE_CACHE.insteadOf" \
-  GIT_CONFIG_VALUE_0=https://github.com/gregkh/linux.git \
-  UMI_LINUX_SOURCE=stable-mirror UMI_KERNEL_VERSION=auto KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
+unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
   UMI_BASE_INPUT_DIR="$BASE_INPUTS" CSOT_RX_PROFILE=off \
   bash tools/build/ci-build.sh lab-90 "$NEW_LAB_WORK"
 unshare -n bash tools/build/pack-charging-lab.sh "$NEW_LAB_WORK" "$STOCK_DTBO" "$DTBO_INDEX" "$NEW_RAM_OUTPUT"

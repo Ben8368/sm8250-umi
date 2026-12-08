@@ -7,12 +7,12 @@
 | 平台 | `platforms/qualcomm/sm8250` | Linux Stable 选源、SoC 补丁栈、导入的源码快照、打包工具 |
 | 设备 | `devices/xiaomi/umi` | 板级元数据、DTS、CSOT 暂存、服务、rootfs overlay、ABL 预检、EDK2 硬件覆盖 |
 | 引导 | `boot` | Android Boot v2 打包器；实验性 EDK2 构建与诊断；`chains/` 记录实际交接状态 |
-| 发行版 | `distributions/fnos` | 官方底包审计、rootfs 与 initramfs 组装、OTA 集成 |
+| 发行版 | `distributions/fnos` | fnOS 专用内核兼容栈、官方底包审计、rootfs 与 initramfs 组装、OTA 集成 |
 | 主机入口 | `tools` | 构建、选源、验证；`tools/device` 仅供明确授权的手动操作 |
 
 ## 契约
 
-1. 依赖方向：发行版消费平台与设备的产物；平台不依赖发行版；构建内核不挂载或解包发行版 rootfs。
+1. 依赖方向：发行版消费平台与设备的产物。顶层选择 fnOS 兼容栈并交给原生 CSOT 构建，实验构建不加载该栈。平台不依赖发行版，构建内核不挂载或解包发行版 rootfs。
 2. 产物交接：内核、DTB、模块以包交付，并带源码 SHA、Linux SHA、profile 与包 SHA-256。
 3. 引导路径互不替代：ABL → Android Boot v2 → Linux 为维护路径；EDK2 诊断为实验路径。EFI 诊断应用成功不等于 Linux EFI 交接。
 4. 设备使用前必须通过匹配的原厂 DTBO 预检；ROM、XBL、ABL 不由本仓库构建。

@@ -96,6 +96,20 @@ fi
                 self.resolve(refs=f"{'a' * 40}\trefs/tags/v6.18.1\n", source=source)
                 self.assertIn(url, self.calls.read_text(encoding="utf-8"))
 
+    def test_local_pin_does_not_resolve_remote_tags(self):
+        pin = self.tmp / "kernel-source.tsv"
+        commit = TDM_TARGETS[1]
+        pin.write_text(f"6.18.67\t{commit}\n", encoding="ascii")
+        command = 'source "$1"; resolve_umi_linux "$2" "$3"'
+        self.assertEqual(f"6.18.67\t{commit}\n", self.bash(command, "auto", pin).stdout)
+        self.assertEqual(2, self.bash(command, "6.18.66", pin, check=False).returncode)
+        pin.write_text(f"6.18.60\t{commit}\n", encoding="ascii")
+        self.assertEqual(2, self.bash(command, "locked", pin, check=False).returncode)
+        for content in ("", f"6.18.67 {commit}\n", f"6.18.67\t{commit}\n\n"):
+            pin.write_text(content, encoding="ascii")
+            self.assertEqual(2, self.bash(command, "auto", pin, check=False).returncode)
+        self.assertFalse(self.calls.exists())
+
     def fixture_patch(self):
         linux, patches = self.tmp / "linux", self.tmp / "patches"
         linux.mkdir()
@@ -106,12 +120,33 @@ fi
         patch.write_text("--- a/sample.c\n+++ b/sample.c\n@@ -1 +1 @@\n-before\n+after\n", encoding="ascii")
         return linux, patches, patch
 
-    def apply(self, linux, patches, selected="f" * 40, *, fail_step=""):
+    def apply(self, linux, patches, selected="f" * 40, *, fail_step="", series_text=None):
         manifest = self.tmp / "manifest.tsv"
-        result = self.bash('source "$1"; apply_umi_armbian_patches "$2" "$3" "$4" "$5"',
-                           linux, selected, patches, manifest, check=False,
+        series = self.tmp / "test.series"
+        if series_text is None:
+            series_text = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                                  for p in sorted(patches.glob("*.patch")))
+        series.write_text(series_text, encoding="ascii")
+        result = self.bash('source "$1"; apply_umi_armbian_patches "$2" "$3" "$4" "$5" "$6"',
+                           linux, selected, patches, manifest, series, check=False,
                            REPLACEMENT=str(REPLACEMENT), FAIL_STEP=fail_step)
         return result, manifest
+
+    def test_pinned_series_checks_all_inputs_before_applying(self):
+        linux, patches, patch = self.fixture_patch()
+        digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+        entry = f"{digest}  {patch.name}\n"
+        missing = f"{'0' * 64}  0002-no-file.patch\n"
+        stale = f"{'0' * 64}  {patch.name}\n"
+        for series in (entry + missing, entry + entry, stale, "", "../bad.patch\n"):
+            with self.subTest(series=series):
+                result, _ = self.apply(linux, patches, series_text=series)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual(b"before\n", (linux / "sample.c").read_bytes())
+        (patches / "9999-do-not-run.patch").write_text("garbage", encoding="ascii")
+        result, manifest = self.apply(linux, patches, series_text=entry)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn("9999-", manifest.read_text(encoding="ascii"))
 
     def test_patch_application_and_already_present_are_manifested(self):
         linux, patches, patch = self.fixture_patch()
@@ -200,20 +235,19 @@ fi
         self.assertNotIn("\treplaced\t", text)
         self.assertFalse(self.calls.exists())
 
-    def test_reviewed_skip_requires_exact_name_digest_and_non_locked_source(self):
+    def test_reviewed_dsi_skip_requires_exact_name_and_digest(self):
         original = ROOT / ("platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/"
                            "sm8250-6.18/0002-drm-dsi-emit-panel-turn-on-off-signal-to-touchscreen.patch")
         linux, patches = self.tmp / "linux-reviewed", self.tmp / "patches-reviewed"
         linux.mkdir()
         patches.mkdir()
         shutil.copyfile(original, patches / original.name)
-        result, manifest = self.apply(linux, patches, "e" * 40)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("\treviewed-skip\tNative Umi panel does not use the Armbian touchscreen notifier\n",
-                      manifest.read_text(encoding="utf-8"))
-        result, manifest = self.apply(linux, patches, LOCK_SHA)
-        self.assertNotEqual(0, result.returncode)
-        self.assertNotIn("\treviewed-skip\t", manifest.read_text(encoding="utf-8"))
+        for commit in (LOCK_SHA, TDM_TARGETS[1]):
+            with self.subTest(commit=commit):
+                result, manifest = self.apply(linux, patches, commit)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("\treviewed-skip\tNative Umi panel does not use the Armbian touchscreen notifier\n",
+                              manifest.read_text(encoding="utf-8"))
         (patches / original.name).write_bytes(original.read_bytes() + b"\n# changed\n")
         result, manifest = self.apply(linux, patches, "e" * 40)
         self.assertNotEqual(0, result.returncode)

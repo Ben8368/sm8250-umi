@@ -13,7 +13,7 @@ case ${1:-} in
             exit 2
         fi
         source "$scripts/../../platforms/qualcomm/sm8250/kernel/source.sh"
-        resolve_umi_linux "${2:-auto}"
+        resolve_umi_linux "${2:-auto}" "${UMI_LINUX_PIN:-}"
         exit
         ;;
 esac

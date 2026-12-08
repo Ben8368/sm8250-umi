@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Internal entry point; build-kernel.sh prepares and verifies a fresh tree.
 set -euo pipefail
-if (($# != 1)); then
-    echo "Usage: $0 NEW_LINUX_WORK_DIR" >&2
+if (($# < 1 || $# > 2)); then
+    echo "Usage: $0 NEW_LINUX_WORK_DIR [FNOS_KERNEL_DIR]" >&2
     exit 2
 fi
 work=$(realpath -e -- "$1")
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 platform=$(cd -- "$here/../../../../../platforms/qualcomm/sm8250" && pwd)
+fnos_kernel=${2:-}
+if [[ -n $fnos_kernel ]]; then
+    fnos_kernel=$(realpath -e -- "$fnos_kernel")
+fi
 cd "$work"
 rate=${CSOT_REFRESH:-90}
 export CSOT_REFRESH="$rate" CSOT_LAB="${CSOT_LAB:-0}"
@@ -37,9 +41,13 @@ esac
 source "$here/display-revisions.sh"
 case $CSOT_LAB in
     0)
+        [[ -f $fnos_kernel/apply-compat.sh && -f $fnos_kernel/release-nas.config && -n $fnos_kernel ]] || {
+            echo 'Native CSOT builds require the selected fnOS kernel inputs.' >&2; exit 2;
+        }
         [[ $rx_profile == off ]] || { echo 'Wireless RX profiles require CSOT_LAB=1' >&2; exit 2; }
         out=kernel-out; localversion=-csot${rate}-sm8250 ;;
     1)
+        [[ -z $fnos_kernel ]] || { echo 'CSOT lab builds do not take fnOS kernel inputs.' >&2; exit 2; }
         out=csot-out; localversion=-csot-lab
         case $rx_profile in
             off) ;;
@@ -48,21 +56,31 @@ case $CSOT_LAB in
         esac ;;
     *) echo 'CSOT_LAB must be 0 or 1' >&2; exit 2 ;;
 esac
-test -d "$display_source/kernel" && test -d "$display_source/tools" && test -d "$display_source/tests"
 read -r linux_version linux_rev < kernel-source.tsv
 test "$(git -C linux rev-parse HEAD)" = "$linux_rev"
 command -v cc >/dev/null || { echo 'Host C compiler required for the panel harness' >&2; exit 1; }
 mkdir "$out" display-inputs
-cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" display-inputs/
+# Keep the upstream snapshots intact. Stage the native port and its host harness only.
+display_files=(
+    kernel/{umi-l2.config,umi-csot.dts,umi-csot-dtbo-targets.txt}
+    kernel/display/{Kconfig,umi-native-dsi.config,umi-native-dsi.dtsi,umi_abl_ubwc.h,umi_csot_commands.h,panel-xiaomi-umi-csot.c}
+    kernel/display/bindings/xiaomi,umi-csot.yaml
+    tools/{apply_display_port,apply_clock_handoff,apply_msm_fbdev,apply_power_port,source_layout,pack_android_boot_v2}.py
+    tests/{test_native_display.py,native_panel_harness.c}
+)
+if [[ $rate == 90 ]]; then
+    display_files+=(kernel/display/umi_csot_rate_90.h tools/isolate_abl_targets.py)
+fi
+(cd "$display_source"; cp --parents -- "${display_files[@]}" "$work/display-inputs/")
 fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" display-inputs/kernel/display/umi-native-dsi.config)
 if [[ $out == csot-out ]]; then
     test -d "$lab_source/kernel" && test -d "$lab_source/tools"
     mkdir board-lab-inputs
     cp -a "$lab_source/kernel" "$lab_source/tools" "$lab_source/tests" board-lab-inputs/
-    fragments+=("$here"/[1-4]0-*.config)
+    fragments+=("$here"/{10-pd,20-pps,30-watchdog,40-nfc}.config)
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
-    fragments+=("$here/release-hardware.config" "$here/release-nas.config")
+    fragments+=("$here/release-hardware.config" "$fnos_kernel/release-nas.config")
     if [[ $touch_profile == st-fts ]]; then fragments+=("$here/touch-st-fts.config"); fi
     if [[ $audio_profile == 1 ]]; then fragments+=("$here/audio.config"); fi
     if [[ $modem_profile == 1 ]]; then fragments+=("$here/modem.config"); fi
@@ -72,63 +90,29 @@ printf '%s\n' "$linux_rev" > linux/.display-source-revision
 export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 python3 "$here/stage.py" "$work"
 if [[ $out == kernel-out ]]; then
-    trim="$platform/sources/trim-community-6e24d881/patches/kernel"
-    manifest="$work/trim-patches.tsv"
-    : > "$manifest"
-    while IFS= read -r patch || [[ -n $patch ]]; do
-        [[ -z $patch || $patch == \#* ]] && continue
-        [[ $patch =~ ^[A-Za-z0-9._+-]+\.patch$ && -f $trim/$patch ]] || {
-            echo "Invalid trim patch: $patch" >&2; exit 1;
-        }
-        digest=$(sha256sum "$trim/$patch"); digest=${digest%% *}
-        rebase= reason=
-        # 6.18.67 retains the fs.h and zoned.c context reviewed for 6.18.66.
-        if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||
-              $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
-            case "$patch:$digest" in
-                0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
-                    rebase=trimacl; reason='super_block writeback context' ;;
-                0043-btrfs-7.0.9-btrfs.patch:55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799)
-                    rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling'
-                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
-                        rebase=btrfs-67
-                        reason+='; preserve Stable task-work accounting, reflink locking, and RCU rollback'
-                    fi ;;
-                0045-btrfs-6.18-API-7.0-btrfs-6.19-7.0.patch:81da8f483d0320b59a3f49a77fa39dcadb07da4d35df1b0aece682b4e1eaaaf9)
-                    if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
-                        rebase=btrfs-api-67
-                        reason='retain Stable io_tw_req ABI and positive-only accounting'
-                    fi ;;
-            esac
-        fi
-        if [[ $rebase ]]; then
-            rebased="$work/$patch.$linux_rev"
-            python3 "$here/rebase-trim-patch-6.18.66.py" "$rebase" "$trim/$patch" "$rebased"
-            if ! git -C linux apply --whitespace=nowarn "$rebased"; then
-                printf '%s\t%s\tconflict\n' "$patch" "$digest" >> "$manifest"
-                exit 1
-            fi
-            rebased_digest=$(sha256sum "$rebased"); rebased_digest=${rebased_digest%% *}
-            printf '%s\t%s\trebased\t%s; applied patch SHA256 %s\n' \
-                "$patch" "$digest" "$reason" "$rebased_digest" >> "$manifest"
-            continue
-        fi
-        if git -C linux apply --whitespace=nowarn "$trim/$patch"; then
-            printf '%s\t%s\tapplied\n' "$patch" "$digest" >> "$manifest"
-        else
-            printf '%s\t%s\tconflict\n' "$patch" "$digest" >> "$manifest"
-            exit 1
-        fi
-    done < "$trim/series"
-    for fix in "$platform/sources/trimafs-vm-arm64.patch" \
-               "$platform/kernel/patches/sm8250-6.18/0075-fs-honor-fnos-legacy-faccessat-read-check.patch"; do
-        digest=$(sha256sum "$fix"); digest=${digest%% *}
-        git -C linux apply --whitespace=nowarn "$fix" || {
-            printf '%s\t%s\tconflict\n' "${fix##*/}" "$digest" >> "$manifest"; exit 1;
-        }
-        printf '%s\t%s\tapplied\n' "${fix##*/}" "$digest" >> "$manifest"
-    done
+    bash "$fnos_kernel/apply-compat.sh" "$work" "$platform"
 fi
+# Snapshot the final staged kernel files before Kbuild writes generated files.
+(
+    cd linux
+    git diff --no-ext-diff --no-renames --name-only --diff-filter=d -z HEAD
+    git ls-files --others --exclude-standard -z
+) | LC_ALL=C sort -zu | (cd linux; xargs -0 -r sha256sum --) > "$out/staged-source.sha256"
+# Record removals separately since they have no hash in the staged tree.
+git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
+    | LC_ALL=C sort | sed 's/^/# removed: /' >> "$out/staged-source.sha256"
+{
+    sha256sum -- main-boot/dtb main-boot/kernel.config
+    for fragment in "${fragments[@]}"; do
+        digest=$(sha256sum < "$fragment")
+        name=$fragment
+        case "$fragment" in
+            "$here/"*) name=csot/${fragment##*/} ;;
+            "$fnos_kernel/"*) name=fnos/${fragment##*/} ;;
+        esac
+        printf '%s  %s\n' "${digest%% *}" "$name"
+    done
+} > "$out/kernel-inputs.sha256"
 linux/scripts/kconfig/merge_config.sh -m -O "$out" main-boot/kernel.config "${fragments[@]}"
 make -C linux O="$work/$out" olddefconfig
 for frag in "${fragments[@]}"; do

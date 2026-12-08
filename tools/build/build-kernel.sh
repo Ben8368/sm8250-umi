@@ -16,17 +16,28 @@ boot=$(realpath -e -- "$1")
 work=$(realpath -m -- "$2")
 case "$work" in /mnt/*) echo 'Use a native Linux filesystem for kernel builds.' >&2; exit 2 ;; esac
 printf '%s  %s\n' "$umi_boot_donor_sha256" "$boot" | sha256sum -c -
-linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-auto}")
+pin=${UMI_LINUX_PIN:-}
+if [[ -n $pin ]]; then
+    bundle=$(realpath -e -- "${KERNEL_BUNDLE:?UMI_LINUX_PIN requires a local KERNEL_BUNDLE}")
+    export GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1
+elif [[ -n ${KERNEL_BUNDLE:-} ]]; then
+    bundle=$(realpath -e -- "$KERNEL_BUNDLE")
+fi
+linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-auto}" "$pin")
 read -r linux_version linux_commit <<< "$linux_source"
 mkdir -- "$work"
 cd -- "$work"
-printf 'Building Linux v%s (%s), resolved from %s\n' "$linux_version" "$linux_commit" "$umi_linux_repo"
 
-# With UMI_KERNEL_VERSION=locked, KERNEL_BUNDLE permits an offline checkout.
-if [[ -n ${KERNEL_BUNDLE:-} ]]; then
-    git clone --no-checkout -- "$KERNEL_BUNDLE" linux
+if [[ -n ${bundle:-} ]]; then
+    printf 'Building Linux v%s (%s) from local Git input.\n' "$linux_version" "$linux_commit"
+    git clone --no-checkout -- "$bundle" linux
+    if [[ -n $pin && $(git -C linux rev-parse --verify "refs/tags/v$linux_version^{commit}") != "$linux_commit" ]]; then
+        echo "Local Linux tag v$linux_version does not match the pinned commit." >&2
+        exit 1
+    fi
     git -C linux checkout --detach "$linux_commit"
 else
+    printf 'Building Linux v%s (%s), resolved from %s\n' "$linux_version" "$linux_commit" "$umi_linux_repo"
     git clone --depth 1 --branch "v$linux_version" -- "$umi_linux_repo" linux
 fi
 test "$(git -C linux rev-parse HEAD)" = "$linux_commit"
@@ -43,8 +54,9 @@ cmp -- main-boot/kernel.config "$locked_config" || {
 armbian_patches=$repo/platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/sm8250-6.18
 test -d "$armbian_patches"
 patch_manifest=${UMI_PATCH_MANIFEST:-$work/armbian-patches.tsv}
-apply_umi_armbian_patches "$work/linux" "$linux_commit" "$armbian_patches" "$patch_manifest"
 port="$repo/platforms/qualcomm/sm8250/kernel"
+apply_umi_armbian_patches "$work/linux" "$linux_commit" "$armbian_patches" "$patch_manifest" \
+    "$port/patches/sm8250-6.18/armbian.series"
 patch_path="$port/patches/sm8250-6.18/0070-soc-qcom-match-abl-kona-compatible.patch"
 patch_sha=$(sha256sum < "$patch_path")
 patch_sha=${patch_sha%% *}
@@ -85,4 +97,7 @@ cat >> linux/arch/arm64/boot/dts/qcom/Makefile <<'MAKEFILE'
 dtb-$(CONFIG_ARCH_QCOM) += sm8250-xiaomi-umi-csot.dtb
 MAKEFILE
 # Release and lab builds use the checked-in native display source snapshots.
+if [[ ${CSOT_LAB:-0} == 0 ]]; then
+    exec bash "$board/csot/build.sh" "$work" "$repo/distributions/fnos/kernel"
+fi
 exec bash "$board/csot/build.sh" "$work"

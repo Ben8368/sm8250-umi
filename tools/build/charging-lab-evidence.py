@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from project_checkout import git, project_status
+
 
 PROFILES = ("off", "observe", "link", "epp", "buck")
 RX_FLAGS = ("CHARGER_UMI_RX1619", "UMI_RX_LINK", "UMI_RX_EPP", "UMI_RX_BUCK")
@@ -15,18 +17,6 @@ KERNEL_COPY = PAYLOAD | {".config", "include/config/kernel.release"}
 TOP_EVIDENCE = {"project.sha", "project-status.txt", "profile", "kernel-source.tsv",
                 "armbian-patches.tsv", "wireless-rx-profile", "kernel-toolchain.txt",
                 "kernel/.config", "kernel/include/config/kernel.release", "kernel/SHA256SUMS"}
-
-
-def git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args], text=True)
-
-
-def project_status(repo, work):
-    tracked = git(repo, "status", "--porcelain=v1", "--untracked-files=no")
-    args = ["ls-files", "--others", "--exclude-standard", "--", "."]
-    if work.is_relative_to(repo) and work != repo:
-        args.append(f":(exclude,literal){work.relative_to(repo).as_posix()}")
-    return tracked + "".join(f"?? {name}\n" for name in git(repo, *args).splitlines())
 
 
 def source_sha(repo, work):

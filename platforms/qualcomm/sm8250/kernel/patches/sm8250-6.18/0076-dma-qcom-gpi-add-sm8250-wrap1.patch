@@ -1,0 +1,21 @@
+Subject: [PATCH] dmaengine: qcom: gpi: Match the SM8250 wrap1 DMA controller
+
+The Umi ST FTS SE5 client needs the 0x6000 wrap1 execution environment
+register offset. Keep the generic SM8250 match unchanged. This carries
+forward the former Umi touch staging edit. The board offset was checked
+against colorgarden/umi-mainline 0037f5f22e49146472a8032d56d679219d58b2de
+and the Nura Umi port 0b3c6595dced044e2c965f451ee63fb66e819048, as
+recorded in NOTICE.md. This patch follows the kernel file's GPL-2.0-only
+license.
+
+diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
+--- a/drivers/dma/qcom/gpi.c
++++ b/drivers/dma/qcom/gpi.c
+@@ -2298,6 +2298,7 @@ static const struct of_device_id gpi_of_match[] = {
+ 	 */
+ 	{ .compatible = "qcom,sc7280-gpi-dma", .data = (void *)0x10000 },
+ 	{ .compatible = "qcom,sm8150-gpi-dma", .data = (void *)0x0 },
+ 	{ .compatible = "qcom,sm8250-gpi-dma", .data = (void *)0x0 },
++	{ .compatible = "qcom,sm8250-gpi-dma-1", .data = (void *)0x6000 },
+ 	{ .compatible = "qcom,sm8350-gpi-dma", .data = (void *)0x10000 },
+ 	{ .compatible = "qcom,sm8450-gpi-dma", .data = (void *)0x10000 },

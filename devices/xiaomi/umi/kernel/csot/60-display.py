@@ -28,9 +28,9 @@ if display_options - settings.keys():
 cmdline = runpy.run_path(str(source / 'tools/pack_android_boot_v2.py'))['CMDLINE']
 (out / 'native-display-cmdline').write_bytes(cmdline + b'\n')
 
-# Use the mainline DSI manager. Armbian installs a downstream
-# blank notifier and a different bonded-link command path.
-subprocess.run(['git', '-C', linux, 'restore', '--source=HEAD', '--',
+# The platform series omits the two downstream DSI manager patches.
+# Refuse an unexpected change rather than overwriting the staged file.
+subprocess.run(['git', '-C', linux, 'diff', '--quiet', 'HEAD', '--',
                 'drivers/gpu/drm/msm/dsi/dsi_manager.c'], check=True)
 # The source stager expects its board entry. Keep it separate from fnOS.
 copy2(source / 'kernel/umi-csot.dts', board)
