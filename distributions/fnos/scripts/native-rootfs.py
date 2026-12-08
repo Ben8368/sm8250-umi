@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 
 from base_image import digest, mounted, open_disk, inventory
+from native_rootfs_btrfs import seed_subvolumes, verify_layout
 from native_rootfs_ffmpeg import verify_ffmpeg
 from native_rootfs_firmware import (
     AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
@@ -304,8 +305,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 raise ValueError("RootFS filesystem UUID mismatch")
             with mounted(guest, part):
                 verify_ffmpeg(guest, required=ffmpeg_required)
-                if guest.btrfs_subvolume_get_default("/") != 5 or guest.btrfs_subvolume_list("/"):
-                    raise ValueError("Unexpected target Btrfs subvolume layout")
+                verify_layout(guest)
                 address = f"/{BLUETOOTH_ADDRESS_FILE}"
                 if guest.is_symlink(address) or guest.exists(address):
                     raise ValueError("Device-specific Bluetooth address file is present in the output image")
@@ -450,6 +450,9 @@ if __name__ == "__main__":
     stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
     stage.add_argument("--audio", action="store_true", help="install ALSA UCM for the local Umi audio profile")
     stage.add_argument("--modem-bin", type=Path, help="install the LTE userspace from a local ARM64 build")
+    seed = commands.add_parser("seed-subvolumes")
+    seed.add_argument("image", type=Path)
+    seed.add_argument("uuid")
     check = commands.add_parser("verify")
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
@@ -465,6 +468,8 @@ if __name__ == "__main__":
                 raise ValueError("use a dedicated staging directory")
             prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid,
                     args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
+        elif args.command == "seed-subvolumes":
+            seed_subvolumes(args.image, args.uuid)
         else:
             verify(args.image, args.kernel, args.uuid, ffmpeg_required=args.require_ffmpeg)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:

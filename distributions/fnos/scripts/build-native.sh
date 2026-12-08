@@ -175,6 +175,8 @@ if [[ -f $modules/extra/openzfs/zfs.ko ]]; then
 fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
 bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
+"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" seed-subvolumes "$result/rootfs.img" "$uuid"
+btrfs check --readonly "$result/rootfs.img"
 UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
 if (( lineage )); then

@@ -16,3 +16,11 @@ ARM64 `ffmpeg` 和 `ffprobe`。归档必须通过 [FFmpeg 来源锁](architectur
 锁定来源 `n9.1` 对应 `libavcodec.so.63`，当前 1253 底包的原生媒体服务依赖 `.61`；
 历史真机 `.62` shim 不适用于两者。独立工具的探针不等于 fnOS 影视服务已采用 9.1，
 不替代 HLS、浏览器播放及 Venus 真机验收。
+
+## 原生 Btrfs 子卷
+
+原生镜像仍以顶层 ID 5 为根。打包时预建 `/var/lib/machines` 和
+`/var/lib/portables` 两个空的 `root:root`、`0700` 子卷，对应底包的
+`Q` tmpfiles 规则。这样可避开 systemd 252 首次创建时用 `O_PATH` 描述符
+执行配额 ioctl 导致的 `EBADF`（systemd #25468），不启用配额、不覆盖
+底包规则，也不引入系统快照或 OTA 子卷布局。成品验证拒绝其他子卷或不同的默认 ID。
