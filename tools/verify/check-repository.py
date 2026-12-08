@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import docs_governance  # noqa: E402
 import source_size  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "source"))
+from archive_lock import LOCKS, read_lock  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 FILES = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")[:-1]
 PROJECT = (".github/", "boot/", "devices/", "distributions/", "docs/", "platforms/", "tools/")
@@ -71,6 +74,12 @@ for path in (ROOT / "distributions/fnos/sources").glob("*.lock"):
                    "the active fnOS archive requires an exact byte count and digest")
     except (ValueError, KeyError) as error:
         errors.append(f"{path.name}: {error}")
+
+for component in LOCKS:
+    try:
+        read_lock(component, ROOT)
+    except (OSError, ValueError) as error:
+        errors.append(str(error))
 
 for line in file("LICENSES/retained.sha256").read_text(encoding="utf-8").splitlines():
     expected, path = line.split("  ", 1)
