@@ -9,7 +9,7 @@ DIGESTS = {"source_sha": 40, "linux_sha": 40, "firmware_sha": 40, "artifact_sha2
 # A positive decimal ID/attempt, bounded to signed 64/32 bits respectively.
 CI_NUMBERS = {"ci_run_id": 2**63 - 1, "ci_attempt": 2**31 - 1}
 NON_DEVICE = re.compile(r"\b(?:qemu\w*|emulat\w*|simulat\w*|wsl\d*|host[- ]only|"
-                        r"host[- ](?:test|fixture|regression)\w*|synthetic)\b|模拟器|主机(?:测试|回归)", re.I)
+                        r"host[- ](?:test|fixture|regression)\w*)\b|模拟器|主机(?:测试|回归)", re.I)
 EVIDENCE_FIELDS = (
     "level", "claim", "result", "date", "environment", "origin", "repository", "branch", "source_sha",
     "linux_sha", "firmware_sha", "profile", "toolchain", "config", "device", "variant", "authorization",

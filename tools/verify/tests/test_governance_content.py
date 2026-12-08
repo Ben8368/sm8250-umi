@@ -49,10 +49,16 @@ class SensitiveContent(unittest.TestCase):
     def test_detectors_placeholders_and_public_urls_are_not_secrets(self):
         text = ['rule = r"X-Amz-Signature|[?&](?:access_token|sig)="',
                 'url = "https://example.test/docs?query=hello"']
-        for suffix in ('$TOKEN', '${TOKEN}', '%3CREDACTED%3E', '<REDACTED>', 'REDACTED', ''):
+        for suffix in ('$TOKEN', '${TOKEN}', '$token', '${token}', '$Mixed_2', '${_name2}',
+                       '%3CREDACTED%3E', '<REDACTED>', 'REDACTED', ''):
             text.append('url = "https://example.test/x?' + 'sig=' + suffix + '"')
         self.put('tools/test.py', '\n'.join(text))
         self.assertEqual([], self.errors('tools/test.py'))
+
+    def test_variable_prefix_does_not_exempt_a_literal_query_value(self):
+        name = 'tools/test.sh'
+        self.put(name, 'url = "https://example.test/x?' + 'sig=' + '${token}-literal-suffix"')
+        self.assertEqual([f'{name}: signed or credential-bearing URL query'], self.errors(name))
 
     def test_binary_suffix_and_content(self):
         for name, data in (('boot/blob.IMG', b'text'), ('boot/blob.MbN', b'text'),

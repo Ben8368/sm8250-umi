@@ -20,7 +20,8 @@ DTB_BASELINE = "devices/xiaomi/umi/boot/abl/baseline/armbian-baseline-umi-csot.d
 DTB_LOCK = "boot/loaders/edk2/source-lock.json"
 URL = re.compile(r"https?://[^\s<>`\"'()\\]+", re.I)
 QUERY_CREDENTIAL = re.compile(r"(?:^|&)(?:X-Amz-Signature|X-Goog-Signature|Signature|access_token|sig)=([^&#]*)", re.I)
-PLACEHOLDER = re.compile(r"(?:REDACTED|<REDACTED>|\[REDACTED\]|\$[A-Z_][A-Z_0-9]*|\$\{[A-Z_][A-Z_0-9]*\})")
+SHELL_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
+PLACEHOLDER = re.compile(rf"(?:REDACTED|<REDACTED>|\[REDACTED\]|\${SHELL_IDENTIFIER}|\$\{{{SHELL_IDENTIFIER}\}})")
 CREDENTIAL = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
                         r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})\b")
 

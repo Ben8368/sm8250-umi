@@ -113,6 +113,11 @@ class EvidenceRecords(unittest.TestCase):
                 with self.subTest(key=key, value=value):
                     self.assertRejected(f'requires {key}', **(fields | {key: value}))
 
+    def test_l3_physical_device_may_use_a_synthetic_workload(self):
+        fields = dict(level='L3', environment='Physical Xiaomi Umi; synthetic I/O workload',
+                      device='xiaomi-umi', variant='CSOT', authorization='Approved bench session record')
+        self.assertEqual([], record_errors(**fields))
+
     def test_l3_disallows_non_device_environment_or_device(self):
         for key, value in (('environment', 'Linux host regression'), ('environment', 'QEMU'),
                            ('environment', '主机测试'), ('device', 'emulator'), ('device', 'qemu-system-aarch64')):
