@@ -10,7 +10,9 @@
 只接受与[来源锁](architecture/source-locks.md#reviewed-archive-lock-format)的 SHA-256 匹配的 FFmpeg 归档，交叉编译
 `mediasrv-venus.so` 到 `/usr/local/lib/umi-media-venus/`，并写入
 `mediasrv.service.d/90-umi-venus-h264.conf`。该 drop-in 只影响媒体服务，兼容库
-仅对匹配的 `libavcodec.so.62` ABI 执行修复；其他 ABI 保持原行为。未设置该环境变量
+编译时要求 `libavcodec` 62.28 的头文件（FFmpeg 8.1），仅对 donor 的
+`62.28.101` 运行库执行修复；其他版本保持原行为。升级来源锁前须核对结构体布局，
+不能用导出符号版本或交叉编译成功代替 ABI 核查。未设置该环境变量
 时镜像不带库，也不启用 drop-in。输出镜像会记录库 SHA-256 与构建日志。
 
 构建主机需提供 `aarch64-linux-gnu-gcc` / `objdump` 交叉工具链。完成后应先做
