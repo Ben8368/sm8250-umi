@@ -1,4 +1,4 @@
-version = "zfs-2.4.1"
+version = "zfs-2.4.5"
 upstream = "openzfs/zfs"
 reviewed_tag = "zfs-2.4.1"
 revision = "1c702dda346a59e05cfd3029569bbb1d5d91c54b"
