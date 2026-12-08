@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[5]
 SOURCE = ROOT / "platforms/qualcomm/sm8250/kernel/source.sh"
 TDM = ROOT / ("platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/"
               "kernel/archive/sm8250-6.18/0005-ASoC-qcom-sm8250-Add-tdm-support.patch")
+REPLACEMENT = ROOT / ("platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/"
+                      "0074-ASoC-qcom-sm8250-rebase-tdm-on-common-sdw.patch")
 TDM_SHA = "0862b20784dfe2f1fb605623302cbe9aaa00894eaef6306c3050f6f29b9250f5"
 LOCK_SHA = "f45ed76d6791cf72ff1265ee93511175bbbc2f18"
 TDM_TARGETS = ("2c7bb1d0212c23234a9f85123eb7a36eecc76776",
@@ -30,11 +32,15 @@ class KernelSource(unittest.TestCase):
         self.refs = self.tmp / "refs"
         self.write_mock_git()
 
-    def write_mock_git(self, mode="refs"):
-        if mode == "refs":
-            script = "#!/bin/sh\nif [ \"$1\" = ls-remote ]; then\n  printf '%s\\n' \"$*\" >> \"$MOCK_GIT_CALLS\"\n  cat \"$MOCK_GIT_REFS\"\nelse\n  exec \"$REAL_GIT\" \"$@\"\nfi\n"
-        else:
-            script = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$MOCK_GIT_CALLS\"\n" + mode + "\n"
+    def write_mock_git(self):
+        script = """#!/bin/sh
+if [ "$1" = ls-remote ]; then
+    printf '%s\\n' "$*" >> "$MOCK_GIT_CALLS"
+    cat "$MOCK_GIT_REFS"
+else
+    exec "$REAL_GIT" "$@"
+fi
+"""
         git = self.bin / "git"
         git.write_text(script, encoding="utf-8")
         git.chmod(0o755)
@@ -94,15 +100,17 @@ class KernelSource(unittest.TestCase):
         linux, patches = self.tmp / "linux", self.tmp / "patches"
         linux.mkdir()
         patches.mkdir()
+        subprocess.run([self.real_git, "init", "-q", str(linux)], check=True)
         (linux / "sample.c").write_text("before\n", encoding="ascii")
         patch = patches / "0001-synthetic.patch"
         patch.write_text("--- a/sample.c\n+++ b/sample.c\n@@ -1 +1 @@\n-before\n+after\n", encoding="ascii")
         return linux, patches, patch
 
-    def apply(self, linux, patches, selected="f" * 40):
+    def apply(self, linux, patches, selected="f" * 40, *, fail_step=""):
         manifest = self.tmp / "manifest.tsv"
         result = self.bash('source "$1"; apply_umi_armbian_patches "$2" "$3" "$4" "$5"',
-                           linux, selected, patches, manifest, check=False)
+                           linux, selected, patches, manifest, check=False,
+                           REPLACEMENT=str(REPLACEMENT), FAIL_STEP=fail_step)
         return result, manifest
 
     def test_patch_application_and_already_present_are_manifested(self):
@@ -123,45 +131,62 @@ class KernelSource(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("\tconflict\tUnreviewed patch failure\n", manifest.read_text())
 
-    def set_mock_apply(self, fail=False):
-        mode = "exit 1" if fail else "exit 0"
-        script = "#!/bin/sh\ncase \"$*\" in\n  *\" apply --check \"*) " + mode + " ;;\n  *\" apply \"*) " + mode + " ;;\n  *) exec \"$REAL_GIT\" \"$@\" ;;\nesac\n"
+    def set_mock_apply(self):
+        script = """#!/bin/sh
+if [ "$1" = '-C' ] && [ "$3" = apply ]; then
+    case "$#:$4:${5-}" in
+        "5:--check:$REPLACEMENT") step=check ;;
+        "4:$REPLACEMENT:") step=apply ;;
+        *) exec "$REAL_GIT" "$@" ;;
+    esac
+    printf '%s\\n' "$step" >> "$MOCK_GIT_CALLS"
+    [ "$step" != "$FAIL_STEP" ]
+else
+    exec "$REAL_GIT" "$@"
+fi
+"""
         git = self.bin / "git"
         git.write_text(script, encoding="utf-8")
         git.chmod(0o755)
 
     def test_tdm_replacement_records_real_commit_and_patch_digest(self):
         self.assertEqual(TDM_SHA, hashlib.sha256(TDM.read_bytes()).hexdigest())
+        self.set_mock_apply()
         for selected in TDM_TARGETS:
             with self.subTest(selected=selected):
-                self.set_mock_apply()
+                self.calls.unlink(missing_ok=True)
                 linux, patches = self.tmp / f"linux-{selected[:4]}", self.tmp / f"patches-{selected[:4]}"
                 linux.mkdir()
                 patches.mkdir()
                 shutil.copyfile(TDM, patches / TDM.name)
                 result, manifest = self.apply(linux, patches, selected)
                 self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(["check", "apply"], self.calls.read_text().splitlines())
                 lines = manifest.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(f"{TDM.name}\t{TDM_SHA}\treplaced\tArmbian TDM retained with common SoundWire lifecycle", lines[1])
-                replacement = ROOT / "platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0074-ASoC-qcom-sm8250-rebase-tdm-on-common-sdw.patch"
-                replacement_sha = hashlib.sha256(replacement.read_bytes()).hexdigest()
-                self.assertEqual(f"{replacement.name}\t{replacement_sha}\tapplied\tTDM-only hw_params callback on Linux {selected}", lines[2])
+                replacement_sha = hashlib.sha256(REPLACEMENT.read_bytes()).hexdigest()
+                self.assertEqual(f"{REPLACEMENT.name}\t{replacement_sha}\tapplied\tTDM-only hw_params callback on Linux {selected}", lines[2])
 
     def test_tdm_replacement_failure_records_real_commit(self):
-        self.set_mock_apply(fail=True)
+        self.set_mock_apply()
         selected = TDM_TARGETS[1]
         linux, patches = self.tmp / "linux-fail", self.tmp / "patches-fail"
         linux.mkdir()
         patches.mkdir()
         shutil.copyfile(TDM, patches / TDM.name)
-        result, manifest = self.apply(linux, patches, selected)
-        self.assertNotEqual(0, result.returncode)
-        text = manifest.read_text(encoding="utf-8")
-        self.assertIn(f"\tconflict\tTDM rebase failed on Linux {selected}\n", text)
-        self.assertNotIn("$selected", text)
+        for failure, steps in (("check", ["check"]), ("apply", ["check", "apply"])):
+            with self.subTest(failure=failure):
+                self.calls.unlink(missing_ok=True)
+                result, manifest = self.apply(linux, patches, selected, fail_step=failure)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual(steps, self.calls.read_text().splitlines())
+                self.assertEqual([
+                    "patch\tsha256\tstatus\treason",
+                    f"{TDM.name}\t{TDM_SHA}\tconflict\tTDM rebase failed on Linux {selected}",
+                ], manifest.read_text(encoding="utf-8").splitlines())
 
     def test_changed_tdm_digest_does_not_trigger_special_case(self):
-        self.set_mock_apply(fail=True)
+        self.set_mock_apply()
         selected = TDM_TARGETS[0]
         linux, patches = self.tmp / "linux-changed", self.tmp / "patches-changed"
         linux.mkdir()
@@ -173,6 +198,7 @@ class KernelSource(unittest.TestCase):
         text = manifest.read_text(encoding="utf-8")
         self.assertIn("\tconflict\tUnreviewed patch failure\n", text)
         self.assertNotIn("\treplaced\t", text)
+        self.assertFalse(self.calls.exists())
 
     def test_reviewed_skip_requires_exact_name_digest_and_non_locked_source(self):
         original = ROOT / ("platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/"

@@ -43,7 +43,7 @@ bash tools/verify/ci-check.sh
 
 ## 覆盖边界
 
-Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。
+Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。Linux `checks` 另运行 Modem 合成协议测试、ASan/UBSan 和 ARM64 交叉构建及 QEMU user-mode CLI 检查，覆盖范围限于主机夹具与参数解析。
 检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过（等级见 [QUALITY](QUALITY.md)）。通过检查不等于功能可用，不等于允许合并或发布。
 
 ## 实时托管状态
