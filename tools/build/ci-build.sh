@@ -86,6 +86,15 @@ if [[ $profile != lab-* && ${PACKAGE_UMI_KERNEL:-false} == true ]]; then
         -j"${JOBS:-$(nproc)}" INSTALL_MOD_PATH="$module_root" INSTALL_MOD_STRIP=1 modules_install
     rm -f "$module_root/lib/modules/$krel/build" "$module_root/lib/modules/$krel/source"
     depmod -b "$module_root" "$krel"
+    if [[ -z ${UMI_ZFS_ARCHIVE:-} ]]; then
+        archive=$(python3 -B tools/source/archive_lock.py openzfs archive)
+        if [[ -n ${base_inputs:-} ]]; then
+            fetch "$archive"
+        else
+            bash tools/source/fetch.sh openzfs "$work/$archive"
+        fi
+        export UMI_ZFS_ARCHIVE=$work/$archive
+    fi
     bash tools/build/build-openzfs.sh "$work/kernel/linux" "$kernel_out" "$module_root" "$work/openzfs"
     python3 -B tools/build/kernel-release.py pack "$kernel_out" "$module_root" "$work/evidence" \
         --profile "$profile" --source "$(< "$work/evidence/project.sha")"

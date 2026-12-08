@@ -6,8 +6,8 @@
 网络和 systemd 与官方 donor 的兼容性，再安装到目标镜像。
 
 影视转码修复不是通用静态 overlay：原生 `native` 镜像构建可通过
-`UMI_MEDIASRV_FFMPEG_ARCHIVE=/path/to/ffmpeg-n8.1.tar.gz` 选择性集成。构建脚本
-只接受固定 SHA-256 的 FFmpeg n8.1 源码归档，交叉编译
+`UMI_MEDIASRV_FFMPEG_ARCHIVE=/path/to/ffmpeg-source.tar.gz` 选择性集成。构建脚本
+只接受与[来源锁](architecture/source-locks.md#reviewed-archive-lock-format)的 SHA-256 匹配的 FFmpeg 归档，交叉编译
 `mediasrv-venus.so` 到 `/usr/local/lib/umi-media-venus/`，并写入
 `mediasrv.service.d/90-umi-venus-h264.conf`。该 drop-in 只影响媒体服务，兼容库
 仅对匹配的 `libavcodec.so.62` ABI 执行修复；其他 ABI 保持原行为。未设置该环境变量

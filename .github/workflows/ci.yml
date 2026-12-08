@@ -47,6 +47,7 @@ jobs:
           set -e
           python -B tools/verify/docs_governance.py
           python -B tools/verify/source_size.py
+          python -B tools/verify/renovate_policy.py
           python -B -m unittest discover -v -s tools/verify/tests
       - name: Boot tooling tests
         run: python -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests

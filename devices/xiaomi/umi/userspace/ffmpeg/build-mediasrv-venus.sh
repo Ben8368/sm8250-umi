@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# != 2 )); then
-    echo "Usage: $0 FFmpeg-n8.1-source.tar.gz /path/to/mediasrv-venus.so" >&2
+    echo "Usage: $0 FFmpeg-source.tar.gz /path/to/mediasrv-venus.so" >&2
     exit 2
 fi
 src_archive=$(realpath -- "$1")
@@ -13,8 +13,7 @@ compiler=${CROSS_COMPILE:-aarch64-linux-gnu-}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-# Official FFmpeg n8.1 at 9047fa1b084f76b1b4d065af2d743df1b40dfb56.
-printf '%s  %s\n' d77341a08192916d4e7a3c5ba2481097b42747be8d61a03d897a537e4973702a "$src_archive" | sha256sum -c
+"${FNOS_PYTHON:-python3}" -B "$script_dir/../../../../../tools/source/archive_lock.py" ffmpeg --archive "$src_archive"
 mkdir "$work/src"
 tar -xzf "$src_archive" -C "$work/src" --strip-components=1
 cd "$work/src"

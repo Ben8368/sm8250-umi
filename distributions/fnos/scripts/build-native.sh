@@ -143,7 +143,9 @@ fi
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 if [[ -n $media_venus_sha ]]; then
     install -d -m755 "$staged/etc/umi-build"
-    printf '{\n  "artifact": "mediasrv-venus.so",\n  "sha256": "%s",\n  "source_archive_sha256": "d77341a08192916d4e7a3c5ba2481097b42747be8d61a03d897a537e4973702a",\n  "ffmpeg_revision": "9047fa1b084f76b1b4d065af2d743df1b40dfb56",\n  "runtime": "mediasrv.service LD_PRELOAD (ABI-gated by compatibility library)"\n}\n' "$media_venus_sha" > "$staged/etc/umi-build/mediasrv-venus.json"
+    media_source=$("$FNOS_PYTHON" -B "$repo/tools/source/archive_lock.py" ffmpeg sha256 revision)
+    IFS=$'\t' read -r media_source_sha media_revision <<< "$media_source"
+    printf '{\n  "artifact": "mediasrv-venus.so",\n  "sha256": "%s",\n  "source_archive_sha256": "%s",\n  "ffmpeg_revision": "%s",\n  "runtime": "mediasrv.service LD_PRELOAD (ABI-gated by compatibility library)"\n}\n' "$media_venus_sha" "$media_source_sha" "$media_revision" > "$staged/etc/umi-build/mediasrv-venus.json"
 fi
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"

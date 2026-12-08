@@ -1,16 +1,13 @@
 # 自动检查与 CI
 
-## 命令
-
 ```bash
 python -B tools/verify/docs_governance.py
-python -B tools/verify/source_size.py
 python -B tools/verify/check-repository.py
 python -B -m unittest discover -v -s tools/verify/tests
 bash tools/verify/ci-check.sh
 ```
 
-`check-repository.py` 包含文档与源码行数检查；跨平台 Repository 作业也单独执行两项检查。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。Linux Stable 选源及补丁应用回归通过临时 Git 仓库和本地 mock 运行，不下载内核。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
+`check-repository.py` 包含文档与源码行数检查。跨平台 Repository 作业也单独执行两项检查。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。Linux Stable 选源及补丁应用回归通过临时 Git 仓库和本地 mock 运行，不下载内核。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
 
 ## 检查内容
 
@@ -44,11 +41,14 @@ bash tools/verify/ci-check.sh
 ## 覆盖边界
 
 Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。Linux `checks` 另运行 Modem 合成协议测试、ASan/UBSan 和 ARM64 交叉构建及 QEMU user-mode CLI 检查，覆盖范围限于主机夹具与参数解析。
-检查器只覆盖结构、格式与已登记的事实标记，不判断内容是否真实，也不代表构建、主机测试或真机验收通过（等级见 [QUALITY](QUALITY.md)）。通过检查不等于功能可用，不等于允许合并或发布。
 
-## 实时托管状态
+## 托管状态与依赖更新
 
-标签、Release、PR 与运行记录以托管平台为准。可在本机用 `gh` 只读查询，例如 `gh run view <run> --json headSha,attempt`。CI 内不查询托管平台，也不使用凭据。
+- 标签、Release、PR 与运行记录以托管平台为准。本地可用 `gh` 只读查询，CI 不查询托管状态或使用凭据。
+- [Renovate 配置](../renovate.json)是更新白名单：三个外部 Action 保留完整 SHA 和版本注释，OpenZFS/FFmpeg 只提候选 tag。更新分支在北京时间周末创建。Dependabot 只开 Alerts，不开版本或安全更新 PR；Renovate 不处理告警，不自动合并。
+- Action 主版本和源码候选先在 Dependency Dashboard 批准开 PR。合并需单独审核。维护者补齐[来源锁](architecture/source-locks.md#reviewed-archive-lock-format)、审查上游与兼容性，并对 PR 的准确 SHA 验证正常 PR CI 不覆盖的受影响构建，再人工 Squash。轻量检查不代表构建或真机验收。
+- 应保护 `main`：要求 PR、适用的 UMI CI 检查和人工审查，不给机器人绕过权限。托管 App 仅授权本仓库，遵守下列工作流约束。
+- 本地和 CI 用 `python -B tools/verify/renovate_policy.py` 离线检查分工与白名单。修改配置另用官方 `renovate-config-validator --strict --no-global renovate.json` 校验（在 CI 外准备工具）。
 
 ## 工作流约束
 

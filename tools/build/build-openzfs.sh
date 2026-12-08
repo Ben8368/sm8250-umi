@@ -6,22 +6,21 @@ linux=$(realpath -e -- "${1:?Linux source}")
 obj=$(realpath -e -- "${2:?kernel build}")
 module_root=$(realpath -e -- "${3:?staged modules root}")
 work=$(realpath -m -- "${4:?new work directory}")
+source_archive=$(realpath -e -- "${UMI_ZFS_ARCHIVE:?set to the staged OpenZFS source archive}")
+lock=$(dirname -- "${BASH_SOURCE[0]}")/../source/archive_lock.py
+metadata=$(python3 -B "$lock" openzfs version archive)
+IFS=$'\t' read -r version archive <<< "$metadata"
+lock=$(realpath -e -- "$lock")
 mkdir -- "$work"
 cd "$work"
 release=$(< "$obj/include/config/kernel.release")
 [[ $release =~ ^6\.18\.[0-9]+(-csot(60|90)-sm8250)$ ]]
 export LOCALVERSION=${BASH_REMATCH[1]} ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
-# Match the pinned native ARM64 donor's openzfs-zfsutils 2.4.1-1.
-archive=zfs-2.4.1.tar.gz
-digest=c17b69770f0023154f578eb8c7536a70f07d6a3bb0bd38f04fa0e8811c3c1390
-if [[ -n ${UMI_ZFS_ARCHIVE:-} ]]; then
-    cp -- "$UMI_ZFS_ARCHIVE" "$archive"
-else
-    curl --fail --location --retry 3 -o "$archive" "https://github.com/openzfs/zfs/releases/download/zfs-2.4.1/$archive"
-fi
-printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+# Keep the locked source compatible with the native ARM64 donor's ZFS userspace.
+cp -- "$source_archive" "$archive"
+python3 -B "$lock" openzfs --archive "$archive"
 tar -xzf "$archive"
-cd zfs-2.4.1
+cd "$version"
 ./configure --host="${CROSS_COMPILE%-}" --build="$(gcc -dumpmachine)" --with-config=kernel --with-linux="$linux" --with-linux-obj="$obj"
 make -j"${JOBS:-$(nproc)}"
 target="$module_root/lib/modules/$release/extra/openzfs"

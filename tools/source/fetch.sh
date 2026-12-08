@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$repo/platforms/qualcomm/sm8250/kernel/source.sh"
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    echo "Usage: $0 {linux|edk2|boot-donor|fnos} NEW_PATH"
+    echo "Usage: $0 {linux|edk2|boot-donor|fnos|openzfs|ffmpeg} NEW_PATH"
     exit 0
 fi
 [[ $# == 2 && ! -e $2 && ! -L $2 ]] || { echo 'Select a source and a new destination.' >&2; exit 2; }
@@ -23,5 +23,13 @@ case $1 in
         printf '%s  %s\n' "$umi_boot_donor_sha256" "$tmp" | sha256sum -c -
         ln -T -- "$tmp" "$2" ;;
     fnos) exec bash "$repo/distributions/fnos/fnos.sh" download "$2" ;;
+    openzfs|ffmpeg)
+        lock=$repo/tools/source/archive_lock.py
+        url=$(python3 -B "$lock" "$1" url)
+        tmp=$(mktemp -- "$2.part.XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        curl --fail --location --retry 4 --output "$tmp" "$url"
+        python3 -B "$lock" "$1" --archive "$tmp"
+        ln -T -- "$tmp" "$2" ;;
     *) echo 'Unknown source; see --help.' >&2; exit 2 ;;
 esac

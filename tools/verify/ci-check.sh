@@ -23,7 +23,7 @@ if bash tools/device/info.sh rockchip || bash tools/build/image.sh --board rockc
     exit 1
 fi
 python3 -B tools/verify/check-repository.py
-python3 -B tools/verify/docs_governance.py
+python3 -B tools/verify/renovate_policy.py
 python3 -B -m unittest discover -v -s tools/verify/tests
 python3 -B -m unittest discover -v -s platforms/qualcomm/sm8250/kernel/tests
 python3 -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
