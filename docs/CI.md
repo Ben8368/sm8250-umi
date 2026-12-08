@@ -10,7 +10,7 @@ python -B -m unittest discover -v -s tools/verify/tests
 bash tools/verify/ci-check.sh
 ```
 
-`check-repository.py` 包含文档与源码行数检查；跨平台 Repository 作业也单独执行两项检查。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
+`check-repository.py` 包含文档与源码行数检查；跨平台 Repository 作业也单独执行两项检查。`ci-check.sh` 需要 Bash、`dtc`、`python3-yaml` 与 `patch`；缺依赖时记为 BLOCKED，不记 PASS。Linux Stable 选源及补丁应用回归通过临时 Git 仓库和本地 mock 运行，不下载内核。检查器只读、离线、仅用标准库（`check-repository.py` 另需 `yaml`）。
 
 ## 检查内容
 
