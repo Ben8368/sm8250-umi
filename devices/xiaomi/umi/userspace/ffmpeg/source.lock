@@ -1,4 +1,4 @@
-version = "n8.1"
+version = "n9.1"
 upstream = "FFmpeg/FFmpeg"
 reviewed_tag = "n8.1"
 revision = "9047fa1b084f76b1b4d065af2d743df1b40dfb56"
