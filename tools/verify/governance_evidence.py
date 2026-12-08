@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Check explicit evidence records without asserting real-world results."""
+from datetime import date
 import re
 
 
 RESULTS = ("PASS", "FAIL", "BLOCKED", "NOT RUN", "NOT APPLICABLE", "UNKNOWN")
+DIGESTS = {"source_sha": 40, "linux_sha": 40, "firmware_sha": 40, "artifact_sha256": 64}
+# A positive decimal ID/attempt, bounded to signed 64/32 bits respectively.
+CI_NUMBERS = {"ci_run_id": 2**63 - 1, "ci_attempt": 2**31 - 1}
+NON_DEVICE = re.compile(r"\b(?:qemu\w*|emulat\w*|simulat\w*|wsl\d*|host[- ]only|"
+                        r"host[- ](?:test|fixture|regression)\w*)\b|模拟器|主机(?:测试|回归)", re.I)
 EVIDENCE_FIELDS = (
     "level", "claim", "result", "date", "environment", "origin", "repository", "branch", "source_sha",
     "linux_sha", "firmware_sha", "profile", "toolchain", "config", "device", "variant", "authorization",
@@ -36,7 +42,7 @@ def check_evidence(root, files, errors):
                     continue
                 match = re.fullmatch(r"([a-z0-9_]+): (.+)", line)
                 if not match or match.group(1) not in EVIDENCE_FIELDS:
-                    errors.append(f"{where}: unrecognized line '{line}'")
+                    errors.append(f"{where}: unrecognized line")
                 elif match.group(1) in record:
                     errors.append(f"{where}: duplicate field {match.group(1)}")
                 else:
@@ -45,7 +51,40 @@ def check_evidence(root, files, errors):
 
 
 def na(value):
-    return value.startswith("NOT APPLICABLE")
+    match = re.fullmatch(r"NOT APPLICABLE: (.+)", value)
+    return bool(match and meaningful(match[1]))
+
+
+def meaningful(value):
+    value = value.strip().upper()
+    return value not in {"", "UNKNOWN", "N/A", "NA", "NONE", "TBD", "-"} and not value.startswith("NOT APPLICABLE")
+
+
+def digest(key, value):
+    return bool(re.fullmatch(rf"[0-9a-f]{{{DIGESTS[key]}}}", value) and value.strip("0"))
+
+
+def check_exit(where, result, value, errors):
+    if not re.fullmatch(r"-?[0-9]+", value):
+        if not na(value):
+            errors.append(f"{where}: exit must be an integer or NOT APPLICABLE: <reason>")
+    elif result in {"NOT RUN", "NOT APPLICABLE"}:
+        errors.append(f"{where}: {result} requires NOT APPLICABLE: <reason> for exit")
+    elif result == "PASS" and value.lstrip("-").strip("0"):
+        errors.append(f"{where}: PASS requires exit 0 or NOT APPLICABLE: <reason>")
+
+
+def check_ci(where, record, errors):
+    origin = record.get("origin")
+    if origin is not None and origin not in {"ci", "local"}:
+        errors.append(f"{where}: origin must be 'ci' or 'local'")
+    for key, limit in CI_NUMBERS.items():
+        if origin == "ci":
+            value = record.get(key, "")
+            if not re.fullmatch(rf"[1-9][0-9]{{0,{len(str(limit)) - 1}}}", value) or int(value) > limit:
+                errors.append(f"{where}: CI origin requires positive decimal {key} <= {limit}")
+        elif key in record:
+            errors.append(f"{where}: {key} requires CI origin")
 
 
 def check_record(where, record, errors):
@@ -53,31 +92,33 @@ def check_record(where, record, errors):
     if level not in EVIDENCE_PASS:
         errors.append(f"{where}: level must be L0-L3")
         return
-    missing = [k for k in EVIDENCE_COMMON if k not in record]
+    missing = [k for k in EVIDENCE_COMMON if not record.get(k, "").strip()]
     if missing:
         errors.append(f"{where}: missing {', '.join(missing)}")
-    if record.get("result") not in RESULTS:
-        errors.append(f"{where}: invalid result '{record.get('result')}'")
-    if "date" in record and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", record["date"]):
-        errors.append(f"{where}: invalid date")
-    if "exit" in record and not (re.fullmatch(r"-?\d+", record["exit"]) or na(record["exit"])):
-        errors.append(f"{where}: exit must be an integer or NOT APPLICABLE")
-    if level == "L3" and re.search(r"qemu|emulat", record.get("environment", ""), re.I):
-        errors.append(f"{where}: an emulator run cannot be L3")
-    if record.get("result") != "PASS":
+    result = record.get("result")
+    if result not in RESULTS:
+        errors.append(f"{where}: invalid result")
+    if "date" in record:
+        try:
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", record["date"]):
+                raise ValueError
+            date.fromisoformat(record["date"])
+        except ValueError:
+            errors.append(f"{where}: invalid date")
+    if "exit" in record:
+        check_exit(where, result, record["exit"], errors)
+    check_ci(where, record, errors)
+    if level == "L3" and any(NON_DEVICE.search(record.get(k, "")) for k in ("environment", "device")):
+        errors.append(f"{where}: an emulator run or host-only test cannot be L3")
+    for key in DIGESTS.keys() & record.keys():
+        value = record[key]
+        if not (digest(key, value) or na(value) or (result != "PASS" and value == "UNKNOWN")):
+            errors.append(f"{where}: {key} must be a full lowercase hex digest or NOT APPLICABLE: <reason>")
+    if result != "PASS":
         return
     for key in EVIDENCE_PASS[level]:
-        if key not in record:
+        valid = digest(key, record.get(key, "")) if key in DIGESTS else meaningful(record.get(key, ""))
+        if not valid:
             errors.append(f"{where}: PASS at {level} requires {key}")
-    for key, pattern in (("source_sha", r"[0-9a-f]{40}"), ("linux_sha", r"[0-9a-f]{40}"),
-                         ("firmware_sha", r"[0-9a-f]{40}"), ("artifact_sha256", r"[0-9a-f]{64}")):
-        if key in record and not (re.fullmatch(pattern, record[key]) or na(record[key])):
-            errors.append(f"{where}: {key} must be a full lowercase hex digest or NOT APPLICABLE")
-    if level in ("L2", "L3") and "linux_sha" not in record and "firmware_sha" not in record:
-        errors.append(f"{where}: PASS at {level} requires linux_sha or firmware_sha")
-    if record.get("origin") == "ci":
-        for key in ("ci_run_id", "ci_attempt"):
-            if not re.fullmatch(r"\d+", record.get(key, "")):
-                errors.append(f"{where}: CI origin requires integer {key}")
-    elif "origin" in record and record["origin"] != "local":
-        errors.append(f"{where}: origin must be 'ci' or 'local'")
+    if level in ("L2", "L3") and not any(digest(key, record.get(key, "")) for key in ("linux_sha", "firmware_sha")):
+        errors.append(f"{where}: PASS at {level} requires linux_sha or firmware_sha as a full SHA")

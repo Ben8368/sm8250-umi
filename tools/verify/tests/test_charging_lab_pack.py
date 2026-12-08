@@ -134,8 +134,12 @@ for name, part in zip(('kernel', 'ramdisk', 'dtb'), parts):
         if profile == 'observe':
             enabled.add('UMI_RX_DIAGNOSTIC')
         symbols = (*FLAGS, 'UMI_RX_DIAGNOSTIC')
-        config = ''.join(f'CONFIG_{key}=y\n' if key in enabled
-                         else f'# CONFIG_{key} is not set\n' for key in symbols)
+        # Model olddefconfig: dependency-hidden symbols are absent; visible
+        # disabled symbols can still be explicitly unset.
+        visible_unset = dict(off='CHARGER_UMI_RX1619', observe='UMI_RX_LINK', link='UMI_RX_EPP', epp='UMI_RX_BUCK')
+        config = ''.join(f'CONFIG_{key}=y\n' for key in symbols if key in enabled)
+        if profile in visible_unset:
+            config += f'# CONFIG_{visible_unset[profile]} is not set\n'
         self.kernel_file('.config', config)
         write(self.kout, 'wireless-rx-profile', profile + '\n')
         write(self.evidence, 'wireless-rx-profile', profile + '\n')
@@ -198,18 +202,21 @@ for name, part in zip(('kernel', 'ramdisk', 'dtb'), parts):
         self.seal_metadata()
         self.rejected('CONFIG_UMI_RX_DIAGNOSTIC')
 
-    def test_missing_or_duplicate_effective_config_symbols_are_rejected(self):
-        self.kernel_file('.config', '')
-        self.seal_metadata()
-        self.rejected('CONFIG_CHARGER_UMI_RX1619')
-        self.kernel_file('.config', '# CONFIG_CHARGER_UMI_RX1619 is not set\n'
-                                    '# CONFIG_UMI_RX_LINK is not set\n'
-                                    '# CONFIG_UMI_RX_LINK is not set\n'
-                                    '# CONFIG_UMI_RX_EPP is not set\n'
-                                    '# CONFIG_UMI_RX_BUCK is not set\n'
-                                    '# CONFIG_UMI_RX_DIAGNOSTIC is not set\n')
-        self.seal_metadata()
-        self.rejected('CONFIG_UMI_RX_LINK')
+    def test_missing_or_invalid_enabled_symbols_are_rejected(self):
+        self.select('buck')
+        for receiver in ('', 'CONFIG_CHARGER_UMI_RX1619=m\n', '# CONFIG_CHARGER_UMI_RX1619 is not set\n'):
+            with self.subTest(receiver=receiver):
+                self.kernel_file('.config', receiver + 'CONFIG_UMI_RX_LINK=y\n'
+                                            'CONFIG_UMI_RX_EPP=y\nCONFIG_UMI_RX_BUCK=y\n')
+                self.seal_metadata()
+                self.rejected('CONFIG_CHARGER_UMI_RX1619')
+
+    def test_duplicate_or_enabled_disabled_symbols_are_rejected(self):
+        for link in ('# CONFIG_UMI_RX_LINK is not set\n' * 2, 'CONFIG_UMI_RX_LINK=y\n'):
+            with self.subTest(link=link):
+                self.kernel_file('.config', '# CONFIG_CHARGER_UMI_RX1619 is not set\n' + link)
+                self.seal_metadata()
+                self.rejected('CONFIG_UMI_RX_LINK')
 
     def test_build_log_is_required_and_included_in_final_bundle(self):
         (self.evidence / 'build.log').unlink()

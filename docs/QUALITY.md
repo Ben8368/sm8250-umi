@@ -22,7 +22,7 @@ QEMU 结果单独标明环境、固件、输入、覆盖与限制，不自动算
 
 ## 证据记录
 
-宣称完成的验收用 `umi-evidence` 代码块记录，字段与适用性见[模板](templates/evidence-record.md)。不适用字段写 `NOT APPLICABLE: 原因`，不得填造。CI 来源记录仓库、Run ID、Attempt。
+宣称完成的验收用 `umi-evidence` 代码块记录，字段与适用性见[模板](templates/evidence-record.md)。不适用字段写 `NOT APPLICABLE: 原因`，不得填造。L1–L3 的 PASS 须绑定准确源码，L2–L3 还须绑定产物及适用的 Linux 或固件源码；L3 另需设备、硬件变体及授权，主机测试不算 L3。PASS 的实测退出码只能为 0；未取得独立退出码时须说明原因及判定依据。
 
 ## 灯色
 

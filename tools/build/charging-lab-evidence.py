@@ -79,8 +79,9 @@ def verify_config(config, rx):
             if (key or disabled) in values:
                 values[key or disabled].append(value if key else "n")
     for key, actual in values.items():
-        expected = ["y"] if key in enabled else ["n"]
-        if actual != expected:
+        # olddefconfig omits invisible symbols instead of writing an unset line.
+        allowed = (["y"],) if key in enabled else ([], ["n"])
+        if actual not in allowed:
             raise ValueError(f"RX profile {rx} disagrees with effective .config: CONFIG_{key}")
 
 
