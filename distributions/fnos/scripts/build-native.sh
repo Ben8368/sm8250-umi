@@ -59,8 +59,9 @@ fi
 case ${FNOS_OFFLINE:-0} in
     0) ;;
     1)
-        if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]]; then
-            echo 'FNOS_OFFLINE requires a local kernel package, official base archive and local DTBO with active index.' >&2
+        if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
+            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} ]]; then
+            echo 'FNOS_OFFLINE requires a local kernel package, official base archive, local DTBO with active index, and cached RAID glibc and BlueZ archives.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;

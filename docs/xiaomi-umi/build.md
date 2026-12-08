@@ -63,7 +63,7 @@ unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
 
 字节对照还需锁定构建目录、工具版本及并行度。`pahole` 1.25 的并行 BTF 编码对同一 ELF 可产生不同字节，导致 `Image`、模块和 Boot 镜像摘要变化；需要排除该变量时，两侧均设 `JOBS=1`，不要据配置或模块清单相同判定二进制相同。
 
-内核打包及 lab 构建要求同一干净的源码提交。有未提交改动时，使用默认关闭打包的内核开发构建输出进行主机对比。原生镜像可用 `FNOS_OFFLINE=1` 强制选择本地内核包、官方底包归档和指定索引的本地 DTBO，配合 `native-local-debug` 和已校验的固件归档使用。
+内核打包及 lab 构建要求同一干净的源码提交。有未提交改动时，使用默认关闭打包的内核开发构建输出进行主机对比。原生镜像可用 `FNOS_OFFLINE=1` 强制选择本地内核包、官方底包归档、指定索引的本地 DTBO，以及通过 `UMI_RAID_GLIBC_DEB` 和 `UMI_BLUEZ_DEB` 提供的 RAID glibc 与 BlueZ 缓存归档；两者均须预先存在。配合 `native-local-debug` 和已校验的固件归档使用。
 
 ## 充电实验镜像
 
