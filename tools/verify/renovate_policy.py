@@ -12,6 +12,8 @@ SOURCES = {
     "devices/xiaomi/umi/userspace/ffmpeg/source.lock": ("FFmpeg/FFmpeg", r"/^n\d+\.\d+(?:\.\d+)?$/"),
 }
 MANAGERS = ["github-actions", "custom.regex"]
+SOURCE_PR_NOTE = ("This PR proposes a source tag. Review the upstream release and update the "
+                  "remaining source lock fields before merging. The `checks` job rejects version-only updates.")
 
 
 def without_description(rule):
@@ -52,11 +54,16 @@ def check_policy(root=ROOT):
          "matchPackageNames": ACTIONS, "enabled": True, "pinDigests": True},
         {"matchManagers": ["github-actions"], "matchUpdateTypes": ["major"],
          "dependencyDashboardApproval": True},
+        {"matchManagers": ["custom.regex"], "commitMessageExtra": "to {{{newValue}}}",
+         "prBodyNotes": [SOURCE_PR_NOTE]},
     ]
     for path, (upstream, versions) in SOURCES.items():
-        rules.append({"matchManagers": ["custom.regex"], "matchFileNames": [path],
-                      "matchPackageNames": [upstream], "allowedVersions": versions,
-                      "enabled": True, "dependencyDashboardApproval": True})
+        rule = {"matchManagers": ["custom.regex"], "matchFileNames": [path],
+                "matchPackageNames": [upstream], "allowedVersions": versions,
+                "enabled": True, "dependencyDashboardApproval": True}
+        if upstream == "openzfs/zfs":
+            rule.update(overrideDatasource="github-releases", ignoreUnstable=True)
+        rules.append(rule)
     if [without_description(rule) for rule in config["packageRules"]] != rules:
         raise ValueError("Renovate packageRules must preserve the ordered allowlist and approval gates")
     managers = config["customManagers"]

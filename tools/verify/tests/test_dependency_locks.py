@@ -4,7 +4,6 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 import unittest
@@ -15,17 +14,39 @@ import archive_lock  # noqa: E402
 import renovate_policy  # noqa: E402
 
 
+FIXTURE_REVISION = "1" * 40
+REVIEWED_LOCKS = {
+    "openzfs": f'''version = "zfs-99.0.0"
+upstream = "openzfs/zfs"
+reviewed_tag = "zfs-99.0.0"
+revision = "{FIXTURE_REVISION}"
+archive = "zfs-99.0.0.tar.gz"
+url = "https://github.com/openzfs/zfs/releases/download/zfs-99.0.0/zfs-99.0.0.tar.gz"
+sha256 = "{'2' * 64}"
+''',
+    "ffmpeg": f'''version = "n99.0"
+upstream = "FFmpeg/FFmpeg"
+reviewed_tag = "n99.0"
+revision = "{FIXTURE_REVISION}"
+archive = "FFmpeg-{FIXTURE_REVISION}.tar.gz"
+url = "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/{FIXTURE_REVISION}"
+sha256 = "{'2' * 64}"
+''',
+}
+
+
 class DependencyLockTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        for name in ("renovate.json", *archive_lock.LOCKS.values()):
-            dest = self.root / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(archive_lock.ROOT / name, dest)
+        for component, relative in archive_lock.LOCKS.items():
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(REVIEWED_LOCKS[component], encoding="utf-8")
         self.config_path = self.root / "renovate.json"
-        self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.config = json.loads((renovate_policy.ROOT / "renovate.json").read_text(encoding="utf-8"))
+        self.write_config(self.config)
 
     def write_config(self, config):
         self.config_path.write_text(json.dumps(config), encoding="utf-8")
@@ -37,7 +58,7 @@ class DependencyLockTests(unittest.TestCase):
                                   for line in lines) + "\n", encoding="utf-8")
 
     def test_repository_bot_policy(self):
-        renovate_policy.check_policy(self.root)
+        renovate_policy.check_policy()
 
     def test_renovate_cannot_claim_security_updates_or_automerge(self):
         for key, value in [("automerge", True), ("vulnerabilityAlerts", {"enabled": True})]:
@@ -58,7 +79,12 @@ class DependencyLockTests(unittest.TestCase):
             renovate_policy.check_policy(self.root)
 
     def test_block_broadened_action_scope_and_missing_review(self):
-        for index, key, value in [(1, "matchPackageNames", ["*"]), (3, "dependencyDashboardApproval", False)]:
+        for index, key, value in [
+            (1, "matchPackageNames", ["*"]),
+            (4, "dependencyDashboardApproval", False),
+            (4, "overrideDatasource", "github-tags"),
+            (4, "ignoreUnstable", False),
+        ]:
             with self.subTest(index=index, key=key):
                 config = copy.deepcopy(self.config)
                 config["packageRules"][index][key] = value
@@ -82,8 +108,8 @@ class DependencyLockTests(unittest.TestCase):
             ("openzfs", "url", "https://example.org/source.tar.gz"),
         ]:
             with self.subTest(component=component, field=field):
-                relative = archive_lock.LOCKS[component]
-                shutil.copyfile(archive_lock.ROOT / relative, self.root / relative)
+                path = self.root / archive_lock.LOCKS[component]
+                path.write_text(REVIEWED_LOCKS[component], encoding="utf-8")
                 self.change_lock(component, field, value)
                 with self.assertRaisesRegex(ValueError, "disagrees"):
                     archive_lock.read_lock(component, self.root)
