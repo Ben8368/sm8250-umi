@@ -25,6 +25,7 @@ fi
 python3 -B tools/verify/check-repository.py
 python3 -B tools/verify/docs_governance.py
 python3 -B -m unittest discover -v -s tools/verify/tests
+python3 -B -m unittest discover -v -s platforms/qualcomm/sm8250/kernel/tests
 python3 -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
 python3 -B -m unittest discover -v -s devices/xiaomi/umi/kernel/csot/tests
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_kernel_release.py
