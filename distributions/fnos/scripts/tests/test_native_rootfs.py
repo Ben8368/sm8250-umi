@@ -80,6 +80,7 @@ class NativeRootfsTests(unittest.TestCase):
                 unit = root / path
                 unit.write_text(f"[Service]\nExecStart={command}\nEnvironmentFile=-/etc/nut/nut.conf\n")
                 unit.chmod(0o755)
+            (root / services.FILE_MONITOR_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/trim_file_monitor\n")
             for name, modules in services.DONOR_MODULE_REQUESTS.items():
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,6 +163,7 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertIn("[Unit]\nPartOf=nfs-server.service\n", nfs_tracker.read_text())
             self.assertIn("LogRateLimitBurst=200\n", nfs_tracker.read_text())
             self.assertEqual((root / services.EXIM_TMPFILES).read_text(), services.EXIM_LOG_POLICY)
+            self.assertEqual((root / services.FILE_MONITOR_DBUS).read_text(), services.FILE_MONITOR_POLICY)
             self.assertEqual(zram.read_text(), "zram\n")
             self.assertEqual((root / "etc/modules-load.d/modules.conf").readlink(), Path("../modules"))
             for name, modules in services.DONOR_MODULE_REQUESTS.items():

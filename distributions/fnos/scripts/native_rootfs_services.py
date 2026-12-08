@@ -87,6 +87,37 @@ NATIVE_SERVICE_POLICY = {
         f"ExecStart=/{RAID_GLIBC_DIR}/ld-linux-aarch64.so.1 --inhibit-cache "
         f"--library-path /{RAID_GLIBC_DIR} /usr/trim/bin/check_raid456_resync_status\n"),
 }
+FILE_MONITOR_UNIT = "etc/systemd/system/trim_file_monitor.service"
+FILE_MONITOR_DBUS = "etc/dbus-1/system.d/90-umi-trim-file-monitor.conf"
+# Only permit the donor's root service to own its exact name. Do not grant
+# permission to call the service or override the system bus' default policy.
+FILE_MONITOR_POLICY = (
+    '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" '
+    '"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">\n'
+    "<busconfig>\n"
+    '  <policy user="root">\n'
+    '    <allow own="trim.file_monitor"/>\n'
+    "  </policy>\n"
+    "</busconfig>\n"
+)
+
+
+def install_file_monitor_policy(root):
+    unit = inside(root, FILE_MONITOR_UNIT)
+    if unit.is_symlink() or not unit.is_file():
+        raise ValueError(f"Expected a donor service at {FILE_MONITOR_UNIT}")
+    directives = [line.strip() for line in unit.read_text(encoding="utf-8").splitlines()]
+    starts = [line for line in directives if line.partition("=")[0].strip() == "ExecStart"]
+    user = [line for line in directives if line.partition("=")[0].strip() == "User"]
+    if starts != ["ExecStart=/usr/trim/bin/trim_file_monitor"] or user not in ([], ["User=root"]):
+        raise ValueError(f"Donor file-monitor service changed: {FILE_MONITOR_UNIT}")
+    target = inside(root, FILE_MONITOR_DBUS)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write(FILE_MONITOR_POLICY)
+    target.chmod(0o644)
+
+
 EXIM_TMPFILES = "etc/tmpfiles.d/90-umi-exim.conf"
 # Debian exim4-base.postinst creates this directory; the donor archive omits it.
 EXIM_LOG_POLICY = "d /var/log/exim4 2750 Debian-exim adm -\n"
@@ -137,6 +168,7 @@ def apply_native_service_policy(root):
     with tmpfiles.open("x", encoding="utf-8") as stream:
         stream.write(EXIM_LOG_POLICY)
     tmpfiles.chmod(0o644)
+    install_file_monitor_policy(root)
 
 
 def fix_donor_boot_services(root, system):
