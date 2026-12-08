@@ -46,7 +46,7 @@ Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，
 
 - 标签、Release、PR 与运行记录以托管平台为准。本地可用 `gh` 只读查询，CI 不查询托管状态或使用凭据。
 - [Renovate 配置](../renovate.json)是更新白名单：三个外部 Action 保留完整 SHA 和版本注释，OpenZFS 只从 GitHub 正式 Release 提候选，FFmpeg 从上游镜像的发行 tag 提候选，PR 标题显示准确 tag。更新分支在北京时间周末创建。Dependabot 只开 Alerts，不开版本或安全更新 PR；Renovate 不处理告警，不自动合并。
-- Action 主版本和源码候选先在 Dependency Dashboard 批准开 PR。合并需单独审核。维护者补齐[来源锁](architecture/source-locks.md#reviewed-archive-lock-format)、审查上游与兼容性，并对 PR 的准确 SHA 验证正常 PR CI 不覆盖的受影响构建，再人工 Squash。仅改 `version` 的候选会被 Linux `checks` 的来源锁检查拦截。主机通过轻量检查后，仍需分别记录构建和真机验收结果。
+- Action 主版本和源码候选先在 Dependency Dashboard 批准开 PR。合并需单独审核。OpenZFS / FFmpeg 来源锁 PR 的合入门禁是：审查上游 tag 与许可、补齐[来源锁](architecture/source-locks.md#reviewed-archive-lock-format)全部字段，且 Linux `checks`（含 `archive_lock`）通过后人工 Squash。仅改 `version` 的候选会被拦截。合入前不要求完整内核包、OpenZFS 模块、fnOS 镜像或 FFmpeg 全量交叉编译；L2 构建随下一次常规内核/媒体打包验证，L3 真机验收仍须单独授权与记录。major 升级提高审核深度，不恢复「合入前必完整构建」。
 - 应保护 `main`：要求 PR、适用的 UMI CI 检查和人工审查，不给机器人绕过权限。托管 App 仅授权本仓库，遵守下列工作流约束。
 - 本地和 CI 用 `python -B tools/verify/renovate_policy.py` 离线检查分工与白名单。修改配置另用官方 `renovate-config-validator --strict --no-global renovate.json` 校验（在 CI 外准备工具）。
 

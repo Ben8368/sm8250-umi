@@ -9,3 +9,4 @@
   2. 失败运行与成功运行并列保留，成功不覆盖失败。
   3. QEMU、主机回归和编译成功单独标注环境，不记为真机；详见 [QUALITY](../QUALITY.md)。
   4. 历史包的验收不证明新构建，必须绑定准确源码、Linux SHA 与包摘要。
+  5. 来源锁合入（OpenZFS / FFmpeg 补齐 `reviewed_tag` 与归档摘要并过 `checks`）只证明候选 tag 已审核锁定，不等于模块、镜像或媒体库已编译，也不等于真机可用；L2/L3 随常规打包或授权验收另记，见 [来源锁](../architecture/source-locks.md) 与 [CI](../CI.md)。
