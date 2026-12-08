@@ -15,3 +15,4 @@
 # Unified-diff context preserves source indentation inside this patch artifact.
 devices/xiaomi/umi/kernel/csot/rx1619-telemetry-epoch.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0076-dma-qcom-gpi-add-sm8250-wrap1.patch whitespace=-space-before-tab
+devices/xiaomi/umi/kernel/csot/csot-panel-brightness.patch whitespace=-space-before-tab

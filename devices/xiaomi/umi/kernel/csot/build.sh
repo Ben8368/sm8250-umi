@@ -103,12 +103,12 @@ git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
     | LC_ALL=C sort | sed 's/^/# removed: /' >> "$out/staged-source.sha256"
 {
     sha256sum -- main-boot/dtb main-boot/kernel.config
-    for fragment in "${fragments[@]}"; do
-        digest=$(sha256sum < "$fragment")
-        name=$fragment
-        case "$fragment" in
-            "$here/"*) name=csot/${fragment##*/} ;;
-            "$fnos_kernel/"*) name=fnos/${fragment##*/} ;;
+    for input in "$here/csot-panel-brightness.patch" "${fragments[@]}"; do
+        digest=$(sha256sum < "$input")
+        name=$input
+        case "$input" in
+            "$here/"*) name=csot/${input##*/} ;;
+            "$fnos_kernel/"*) name=fnos/${input##*/} ;;
         esac
         printf '%s  %s\n' "${digest%% *}" "$name"
     done

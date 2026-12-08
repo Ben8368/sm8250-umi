@@ -37,14 +37,9 @@ copy2(source / 'kernel/umi-csot.dts', board)
 subprocess.run([sys.executable, source / 'tools/apply_display_port.py',
                 '--source', linux, '--native', '--expected-revision', linux_rev], check=True)
 
-# The CSOT vendor DTS specifies MSB first for the two-byte DCS brightness.
-panel = linux / 'drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c'
-driver = panel.read_bytes()
-old_brightness = b'mipi_dsi_dcs_set_display_brightness(c->dsi, backlight_get_brightness(bl))'
-new_brightness = b'mipi_dsi_dcs_set_display_brightness_large(c->dsi, backlight_get_brightness(bl))'
-if driver.count(old_brightness) != 1:
-    raise ValueError('Unexpected CSOT brightness call')
-panel.write_bytes(driver.replace(old_brightness, new_brightness))
+# The panel exists only after the selected display snapshot is imported.
+subprocess.run(['git', '-c', 'core.autocrlf=false', '-C', linux, 'apply', '--whitespace=error', '--',
+                here / 'csot-panel-brightness.patch'], check=True)
 
 if not lab:
     # The generic board lacks the shipped WiFi PMU, Venus/GPU OPPs and ramoops.

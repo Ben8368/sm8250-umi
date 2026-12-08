@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-only
+Subject: [PATCH] drm: panel: xiaomi-umi-csot: Send DCS brightness MSB first
+
+The CSOT vendor DTS describes an MSB-first, two-byte backlight command.
+Use the DCS helper that writes the high byte first. This preserves the
+existing Umi staging fix from 823044c38aa865b5abf53b75dd7084a31c9a6d25
+(devices/xiaomi/umi/kernel/csot/60-display.py).
+
+Apply after importing the panel from either display snapshot in
+platforms/qualcomm/sm8250/sources/display-source-revisions.txt. Lab
+builds also select their panel from those display snapshots.
+
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c b/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c
+@@ -138,5 +138,5 @@
+ 	mutex_lock(&c->lock);
+ 	if (c->prepared) {
+-		ret = mipi_dsi_dcs_set_display_brightness(c->dsi, backlight_get_brightness(bl));
++		ret = mipi_dsi_dcs_set_display_brightness_large(c->dsi, backlight_get_brightness(bl));
+ 		dev_info(&c->dsi->dev, "CSOT brightness=%u transfer_rc=%d\n",
+ 			 backlight_get_brightness(bl), ret);
