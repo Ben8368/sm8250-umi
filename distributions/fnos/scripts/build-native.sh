@@ -66,6 +66,10 @@ case ${FNOS_OFFLINE:-0} in
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
 esac
+if [[ -n ${UMI_MEDIASRV_FFMPEG_ARCHIVE:-} ]]; then
+    echo 'UMI_MEDIASRV_FFMPEG_ARCHIVE requested a legacy preload incompatible with the pinned donor. Use UMI_FFMPEG_ARCHIVE for standalone FFmpeg.' >&2
+    exit 2
+fi
 parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
 scratch=$(mktemp -d -- "$parent/.umi-native.XXXXXX")
@@ -138,28 +142,15 @@ fi
 if [[ -n ${UMI_BLUEZ_DEB:-} ]]; then
     native_packages+=(--bluez-deb "$(realpath -e -- "$UMI_BLUEZ_DEB")")
 fi
-media_venus_sha=
-if [[ -n ${UMI_MEDIASRV_FFMPEG_ARCHIVE:-} ]]; then
-    media_venus_archive=$(realpath -e -- "$UMI_MEDIASRV_FFMPEG_ARCHIVE")
-    [[ -f $media_venus_archive ]] || { echo 'UMI_MEDIASRV_FFMPEG_ARCHIVE must be a file.' >&2; exit 2; }
-    media_dir=$staged/usr/local/lib/umi-media-venus
-    install -d -m755 "$media_dir"
-    media_build_log=$scratch/mediasrv-venus-build.log
-    bash "$repo/devices/xiaomi/umi/userspace/ffmpeg/build-mediasrv-venus.sh" \
-        "$media_venus_archive" "$media_dir/mediasrv-venus.so" | tee "$media_build_log"
-    chmod 755 "$media_dir/mediasrv-venus.so"
-    media_venus_sha=$(sha256sum "$media_dir/mediasrv-venus.so" | cut -d' ' -f1)
-    install -d -m755 "$staged/etc/systemd/system/mediasrv.service.d"
-    printf '[Service]\nEnvironment=LD_PRELOAD=/usr/local/lib/umi-media-venus/mediasrv-venus.so\n' \
-        > "$staged/etc/systemd/system/mediasrv.service.d/90-umi-venus-h264.conf"
-    chmod 644 "$staged/etc/systemd/system/mediasrv.service.d/90-umi-venus-h264.conf"
-fi
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
-if [[ -n $media_venus_sha ]]; then
-    install -d -m755 "$staged/etc/umi-build"
-    media_source=$("$FNOS_PYTHON" -B "$repo/tools/source/archive_lock.py" ffmpeg sha256 revision)
-    IFS=$'\t' read -r media_source_sha media_revision <<< "$media_source"
-    printf '{\n  "artifact": "mediasrv-venus.so",\n  "sha256": "%s",\n  "source_archive_sha256": "%s",\n  "ffmpeg_revision": "%s",\n  "runtime": "mediasrv.service LD_PRELOAD (ABI-gated by compatibility library)"\n}\n' "$media_venus_sha" "$media_source_sha" "$media_revision" > "$staged/etc/umi-build/mediasrv-venus.json"
+ffmpeg_verify=()
+if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
+    ffmpeg_verify=(--require-ffmpeg)
+    ffmpeg_dir=$staged/usr/local/libexec/umi-ffmpeg
+    install -d -m755 -- "$(dirname -- "$ffmpeg_dir")"
+    bash "$repo/devices/xiaomi/umi/userspace/ffmpeg/build-venus-tools.sh" \
+        "$(realpath -e -- "$UMI_FFMPEG_ARCHIVE")" "$ffmpeg_dir" | tee "$scratch/ffmpeg-venus-build.log"
+    install -m644 "$ffmpeg_dir/ffmpeg-venus.json" "$staged/etc/umi-build/ffmpeg-venus.json"
 fi
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
@@ -185,7 +176,7 @@ fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
 bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
 UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" | tee "$result/rootfs-verify.log"
+"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else
@@ -201,9 +192,9 @@ cp -- "$staged/etc/umi-build/"*.json "$result/"
 mv -- "$report" "$result/base-audit"
 checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh check-umi-usb.py
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
-if [[ -n $media_venus_sha ]]; then
-    cp -- "$media_build_log" "$result/mediasrv-venus-build.log"
-    checksum_files+=(mediasrv-venus-build.log mediasrv-venus.json)
+if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
+    cp -- "$scratch/ffmpeg-venus-build.log" "$result/"
+    checksum_files+=(ffmpeg-venus-build.log ffmpeg-venus.json)
 fi
 if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(stock-dtbo.txt); fi
 (cd "$result"; sha256sum "${checksum_files[@]}" > SHA256SUMS)

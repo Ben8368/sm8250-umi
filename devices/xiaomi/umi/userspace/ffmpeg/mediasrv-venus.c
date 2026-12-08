@@ -10,6 +10,11 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/opt.h>
 
+/* This legacy interposer uses the exact 62.28 layout, not FFmpeg 9.x. */
+#if LIBAVCODEC_VERSION_MAJOR != 62 || LIBAVCODEC_VERSION_MINOR != 28
+#error "standalone FFmpeg tools use build-venus-tools.sh; this interposer needs libavcodec 62.28"
+#endif
+
 #define FNAS_CODEC_VERSION AV_VERSION_INT(62, 28, 101)
 #define MAX_HEADER 4096
 

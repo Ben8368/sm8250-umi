@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 
 from base_image import digest, mounted, open_disk, inventory
+from native_rootfs_ffmpeg import verify_ffmpeg
 from native_rootfs_firmware import (
     AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
     UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS,
@@ -287,7 +288,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
 
-def verify(image, kernel, uuid):
+def verify(image, kernel, uuid, *, ffmpeg_required=False):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     local_build = kernel / "local-build.json"
     profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
@@ -302,6 +303,7 @@ def verify(image, kernel, uuid):
             if guest.blkid(disk).get("UUID") != uuid:
                 raise ValueError("RootFS filesystem UUID mismatch")
             with mounted(guest, part):
+                verify_ffmpeg(guest, required=ffmpeg_required)
                 if guest.btrfs_subvolume_get_default("/") != 5 or guest.btrfs_subvolume_list("/"):
                     raise ValueError("Unexpected target Btrfs subvolume layout")
                 address = f"/{BLUETOOTH_ADDRESS_FILE}"
@@ -452,6 +454,7 @@ if __name__ == "__main__":
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
     check.add_argument("uuid")
+    check.add_argument("--require-ffmpeg", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
         parser.error("expected a lowercase UUID")
@@ -463,6 +466,6 @@ if __name__ == "__main__":
             prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid,
                     args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
         else:
-            verify(args.image, args.kernel, args.uuid)
+            verify(args.image, args.kernel, args.uuid, ffmpeg_required=args.require_ffmpeg)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.exit(1, f"Native fnOS RootFS: {error}\n")

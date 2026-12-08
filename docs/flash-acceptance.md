@@ -109,7 +109,5 @@ Docker 在升级前一次启动成功，随后管理器记录 `No data root, sto
 2026-12-01 的真机短时跟踪确认，厂商 ARM64 `multiple-downloads` 用旧 `faccessat` 传入 fnOS 权限查询选择器 `-0x5452` 和 `MAY_READ`，原内核在文件描述符解析阶段返回 `EBADF`。发布档位单独接入这个选择器，转发给 `faccessat2` 使用的同一 ACL 检查器，保留调用者权限、路径及组参数校验；不拦截其他 fd，不移植其他私有操作，也无需修改卷 ACL。在隔离的 ARM64 虚拟机上挂载测试用 Btrfs (`-o trimacl`)，以 root 运行 `scripts/tests/probe_umi_legacy_trim_access.py /run/volume`，验证允许、拒绝、非法参数、非特权用户不能代查与普通访问。该测试不能代替设备网页下载。
 
 
-后续原生 fnOS 镜像可在构建时设置 `UMI_MEDIASRV_FFMPEG_ARCHIVE`，将同一兼容库及
-仅作用于 `mediasrv.service` 的 systemd drop-in 持久化进镜像。镜像内构建清单记录
-兼容库 SHA-256；镜像外 `SHA256SUMS` 覆盖构建日志。当前设备上的临时 `/run` 配置
-不会被自动采集或持久化，且长片、进度拖动及完整 360p 验收仍未完成。
+历史测试机的临时 `/run` 媒体配置不随新镜像安装。当前原生镜像的独立
+FFmpeg 工具及 ABI 限制见 [RootFS 文件层](rootfs-overlays.md)，不等同于本节的媒体服务修复。
