@@ -157,6 +157,10 @@ class NativeRootfsTests(unittest.TestCase):
                 self.assertIn(f"ExecStart={command}\n", unit.read_text())
                 self.assertEqual(unit.stat().st_mode & 0o111, 0)
                 self.assertEqual((root / services.service_dropin(path)).read_text(), dropin)
+            tfa = root / services.service_dropin("etc/systemd/system/trim_tfa.service")
+            self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
+            self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
+                          "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n", tfa.read_text())
             ftp = root / services.service_dropin("etc/systemd/system/smbftpd.service")
             self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
             nfs_tracker = root / services.service_dropin("usr/lib/systemd/system/nfsdcld.service")

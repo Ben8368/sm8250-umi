@@ -33,7 +33,12 @@ NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + RPC_BROKER_READY),
     "etc/systemd/system/multiple-downloads.service": (
         "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
-    "etc/systemd/system/trim_tfa.service": ("/usr/trim/bin/trim_tfa", "[Unit]\n" + RPC_BROKER_READY),
+    # Type=simple also precedes network RPC registration. On a cold boot the
+    # network socket can take longer to appear than the broker socket.
+    "etc/systemd/system/trim_tfa.service": (
+        "/usr/trim/bin/trim_tfa", "[Unit]\nWants=network_service.service\nAfter=network_service.service\n"
+        + RPC_BROKER_READY + "ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
+        "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n"),
     # With no running containers the vendor invokes `docker stop` without
     # arguments, making an otherwise healthy Docker shutdown fail.
     "etc/systemd/system/docker.service": (
