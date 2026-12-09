@@ -19,6 +19,8 @@ fastboot -s "$SERIAL" getvar max-download-size
 
 ## 写入并启动（不做 RAM 探针）
 
+用户要求全量刷入验收时，目标就是把已构建的完整镜像写入设备并重启；RAM 探针不能代替这项验收。先在主机准备完整镜像、校验清单和匹配 DTB 的原厂 DTBO 预检结果。上述物料未就绪前，不请求用户把设备切到 Fastboot 或保持连接等待。
+
 完整包的默认安装顺序为 `dtbo → userdata → boot → reboot`，每一步完整成功后才继续。安装使用**随包 DTBO**，不以读回旧 DTBO、旧摘要或旧活动索引为前置条件。不要刷 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。没有覆盖授权就不执行这条流程；不支持读回也不等于 DTBO 缺失。
 
 `rootfs.img` 通常远大于 fastboot 的 `max-download-size`。**不要直接用 `-S` 刷 raw 镜像**：当镜像小于目标分区时，fastboot 会在分片前执行 AVB footer 拷贝，把整个 raw 镜像读入内存；多 GiB 镜像会以 `fastboot: error: Failed reading from userdata` 失败，`-S` 的大小不影响这一步。先把 raw 镜像转成 Android sparse 镜像（`img2simg`，Debian/Ubuntu 包 `android-sdk-libsparse-utils`；macOS 可在 Linux VM 中执行，或使用仓库脚本）：
