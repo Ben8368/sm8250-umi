@@ -23,6 +23,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-09 | [fnOS UEFI ISO 用户态全量刷写与串口验收](../xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md) | 首次启动因挂载点缺失冻结；修正版刷入后到达用户态，但 SSH、TLS 依赖服务和 Docker 验收失败 |
 | 2026-11-26 | [Btrfs P0 RAM 验收](../xiaomi-umi/evidence/btrfs-p0/README.md) | Linux 6.18.60 的 Btrfs 内核支持与 RAM 启动 |
 | 2026-12-02 | [OTA 观察](../xiaomi-umi/evidence/ota-20261202/README.md) | 原生 fnOS 混合包 OTA 的单次观察 |
 | 2026-12-04 | [UEFI 入口探针](../xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md) | 实验性 EDK2 的入口探测 |
