@@ -68,6 +68,7 @@ NATIVE_SUPPORT_FILES = {
     "etc/udev/rules.d/90-umi-ufs-protect.rules": 0o644,
     "usr/local/libexec/umi-share-tls": 0o755,
     "usr/lib/systemd/system/umi-share-tls.service": 0o644,
+    "usr/lib/systemd/system/umi-ssh-hostkeys.service": 0o644,
 }
 PSTORE_LINK = Path("etc/systemd/system/sysinit.target.wants/systemd-pstore.service")
 PSTORE_UNIT = "/lib/systemd/system/systemd-pstore.service"

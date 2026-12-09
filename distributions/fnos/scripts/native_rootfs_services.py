@@ -43,9 +43,20 @@ NATIVE_SERVICE_POLICY = {
     # arguments, making an otherwise healthy Docker shutdown fail.
     "etc/systemd/system/docker.service": (
         "/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock",
-        "[Service]\nExecStop=\n"
+        # The data-root preparation exits 1 until the user selects storage.
+        # ExecCondition turns that expected state into a clean skip instead
+        # of a failed unit that retries into docker.socket's start limit.
+        "[Service]\nExecStartPre=\n"
+        "ExecStartPre=-/usr/trim/bin/wait_resolv_nameserver.sh\n"
+        "ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n"
+        "ExecStop=\n"
         "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
         "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),
+    # The ISO rootfs has no SSH host keys. Generate them on first start so
+    # sshd's own ExecStartPre check runs only after device-local keys exist.
+    "usr/lib/systemd/system/ssh.service": (
+        "/usr/sbin/sshd -D $SSHD_OPTS",
+        "[Unit]\nRequires=umi-ssh-hostkeys.service\nAfter=umi-ssh-hostkeys.service\n"),
     # Keep the daemon as the main PID so that Type=notify can accept READY=1.
     "etc/systemd/system/nmbd.service": (
         "/usr/sbin/nmbd -D $NMBDOPTIONS", "[Service]\nExecStart=\n"
