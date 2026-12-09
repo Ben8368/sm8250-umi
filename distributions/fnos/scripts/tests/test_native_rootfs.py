@@ -91,6 +91,9 @@ class NativeRootfsTests(unittest.TestCase):
             donor_getty_want = root / services.DONOR_GETTY_WANT
             donor_getty_want.parent.mkdir(parents=True, exist_ok=True)
             donor_getty_want.symlink_to("/lib/systemd/system/serial-getty@.service")
+            docker_socket_want = root / services.DOCKER_SOCKET_ENABLEMENT
+            docker_socket_want.parent.mkdir(parents=True, exist_ok=True)
+            docker_socket_want.symlink_to(services.DOCKER_SOCKET_TARGET)
             for path, (command, _) in services.NATIVE_SERVICE_POLICY.items():
                 unit = root / path
                 unit.write_text(f"[Service]\nExecStart={command}\nEnvironmentFile=-/etc/nut/nut.conf\n")
@@ -167,6 +170,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual((root / native.USB_GETTY_MASK).readlink(), Path("/dev/null"))
             self.assertFalse(legacy_rule.exists())
             self.assertFalse(donor_getty_want.is_symlink())
+            self.assertFalse(docker_socket_want.exists())
+            self.assertFalse(docker_socket_want.is_symlink())
             self.assertEqual((root / "etc/systemd/system" / services.DONOR_GETTY).readlink(), Path("/dev/null"))
             self.assertEqual((root / services.WSD_DROPIN).read_text(), services.WSD_CONFIG)
             for path, (command, dropin) in services.NATIVE_SERVICE_POLICY.items():
@@ -178,6 +183,9 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
             self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
                           "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n", tfa.read_text())
+            docker = root / services.service_dropin("etc/systemd/system/docker.service")
+            self.assertIn("ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n", docker.read_text())
+            self.assertNotIn("wait_resolv_nameserver.sh", docker.read_text())
             ftp = root / services.service_dropin("etc/systemd/system/smbftpd.service")
             self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
             nfs_tracker = root / services.service_dropin("usr/lib/systemd/system/nfsdcld.service")
@@ -199,6 +207,15 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual(pstore_link.readlink(), Path("/lib/systemd/system/systemd-pstore.service"))
             self.assertEqual((root / "etc/initramfs-tools/update-initramfs.conf").read_text(), "update_initramfs=no\n")
             self.assertTrue((root / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn").is_file())
+
+    def test_docker_socket_enablement_rejects_an_unreviewed_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            want = root / services.DOCKER_SOCKET_ENABLEMENT
+            want.parent.mkdir(parents=True)
+            want.symlink_to("/etc/systemd/system/docker.socket")
+            with self.assertRaisesRegex(ValueError, "Docker socket enablement changed"):
+                services.remove_docker_socket_autoactivation(root)
 
     @unittest.skipUnless(os.geteuid() == 0, "module policy checks root-owned files")
     def test_post_ota_reconciliation_preserves_unknown_configuration(self):

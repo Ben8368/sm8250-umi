@@ -4,24 +4,26 @@
 
 ## 2026-12-09 UEFI ISO 用户态首次启动
 
-新实验的完整失败与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。项目源码现已加入待重新构建和真机验证的适配：SSH 服务启动前为设备生成 host keys；TLS helper 遇到权限过宽的 ISO donor 私钥时，换成保存在设备本地状态目录的独立身份，不放宽该私钥权限；Docker 数据根准备命令在未配置存储时作为 systemd 条件运行，让 Docker 单元跳过而不进入失败重试。它们还没有进入修正版镜像，也没有真机复验。
+第三次刷写的完整结果见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。源码提交 `1d9b458` 已包含首次 host key 生成、受控 TLS 身份及未配置存储时跳过 Docker 的适配，并已在 Umi 真机全量刷写。host keys 与 TLS helper 均通过启动检查；Docker daemon/API 可用。新发现的启动限流与 WebDAV RPC 时序问题，以及后续修复状态如下。
 
-- SSH 首启时报 `no hostkeys available`，TCP 22 主动拒绝。首次 host key 生成已在源码实现，镜像与真机状态仍 UNKNOWN。
-- `umi-share-tls.service` 因 ISO 自带的 `/usr/trim/etc/ssl.key/ca.key` 对其他用户可读而退出，连带 WebDAV/FTPS 服务失败。源码已增加生成并安装设备本地 TLS 身份的替换路径，镜像与端到端状态仍 UNKNOWN。
-- Docker 启动前置命令 `dockermgr --prepare-docker-config` 在首次启动时以状态 1 退出；ISO 中该命令负责校验/准备 daemon 数据根，该时点尚未在 UI 选择存储空间。源码现将它作为 systemd `ExecCondition`，未配置时会跳过 Docker，而不触发失败重试和 socket 启动限流。之后存储空间挂载并手动开启时，UI 显示服务开启、空闲且错误筛选为 0 项；因 SSH 不可达，daemon、API 与容器仍 UNKNOWN，源码改动也尚未真机验证。
+- SSH 首启时报 `no hostkeys available`，TCP 22 主动拒绝。提交 `1d9b458` 的 `umi-ssh-hostkeys.service` 已在真机生成密钥，SSH 登录成功。
+- `umi-share-tls.service` 因 ISO 自带的 `/usr/trim/etc/ssl.key/ca.key` 权限过宽而退出的问题已解决：重构包的本地 TLS 身份准备服务成功。但 WebDAV 启动时 TrimRPC 只注册了 2/3 个请求服务，发生 `not all services ready, request:3, received:2` panic 并退出；当前仍未完成 WebDAV/FTPS 端到端验证。
+- `dockermgr --prepare-docker-config` 作为 `ExecCondition` 可在数据根尚未选择时跳过 Docker。真机随后确认 `docker.service` active，`docker info` 成功，数据根 `/vol1/docker` 位于已挂载 Btrfs 上；同时 `docker.socket` 因开机自动激活过早、反复触发上述跳过而达到 `service-start-limit-hit`。Docker DNS 等待前置脚本也因 Umi USB 网络不下发 DNS，等待 60 秒后报错；该步骤被忽略，dockerd 随后仍启动。当前源码移除该 socket 开机启用链接和无效 DNS 前置等待，主机适配测试通过；新镜像构建与真机复验仍待完成。当前没有镜像/容器，本次未拉取或运行容器。
 - `/boot/board.json` 缺失导致 LED/GPIO 单元跳过和风扇脚本报错；没有核实适用于 Umi 的正确板级配置，风扇/热管理仍 UNKNOWN。
 
-## 2026-12-07 当前状态
+## 2026-12-09 WebDAV / FTP 当前状态
 
-下方 WebDAV / FTP 记录保留 2026-11-27 的原始观察，“后续方向（未实施）”一节已过期。当前代码已提供受控方案：`umi-share-tls.service` 与 `umi-share-tls` 供应本地 TLS 身份，`native-rootfs.py` 让 `webdav.service`、`smbftpd.service` 依赖它，主机测试见 `distributions/fnos/scripts/tests/test_share_tls.py`。该修复尚无任何镜像上的真机端到端结果，状态为“已实现待验证”，见[能力表](xiaomi-umi/capabilities.md)与 [R-002](RISK_REGISTER.md)。
+下方 WebDAV / FTP 记录保留 2026-11-27 的 TLS 路径原始观察；本次 `umi-share-tls.service` 真机成功，但 WebDAV 新启动因 TrimRPC 服务注册时序失败。主机测试见 `distributions/fnos/scripts/tests/test_share_tls.py`；当前状态与边界见[能力表](xiaomi-umi/capabilities.md)与 [R-002](RISK_REGISTER.md)。
 
-## WebDAV / FTP 不可用：TLS 证书门禁
+## 历史：WebDAV / FTP 不可用：TLS 证书门禁（2026-11-27）
+
+以下日志记录的是 2026-11-27 的原始故障。2026-12-09 的重构包已成功准备设备本地 TLS 身份；当前 WebDAV 启动问题是 TrimRPC 服务注册时序，见本文件顶部。
 
 - 发现日期：2026-11-27
 - 镜像：source `bc01c8b`，Linux `6.18.65`，profile `csot-90`，RootFS UUID `233f7317-1679-43a1-89f8-da0f85f11aa6`
 - 现象：在 fnOS WebUI 开启 WebDAV 和 FTP，两项均报错；对应的 systemd 服务实际被跳过。
 - 影响：WebDAV、FTP 不可用；Samba `smbd` 正常。
-- 状态：已知问题，未修复。与同期内核改动（音频、PCIe）无关，属于用户态/原生镜像适配。
+- 状态：TLS 路径为历史问题，已在 2026-12-09 私有包真机验证 helper 成功；WebDAV/FTPS 端到端仍未通过。与同期内核改动（音频、PCIe）无关，属于用户态/原生镜像适配。
 
 ### journal 证据
 
@@ -48,7 +50,7 @@
 
 `distributions/fnos/scripts/native-rootfs.py` 中的 `TLS_CERT` 和 `NATIVE_SERVICE_POLICY` 为 `webdav.service`、`smbftpd.service` 生成上述条件；原生镜像没有提供 fnOS 的 TLS 证书/密钥目录，因此两个服务被 systemd 跳过。WebUI 的开启动作仍会尝试启动/重载服务，表现为报错。
 
-### 后续方向（未实施）
+### 当时的后续方向（已由本地 TLS 身份方案替代）
 
 - 在原生镜像中补受控的 `ssl.crt` / `ssl.key` 目录，或
 - 为 WebDAV / FTP 提供不依赖 `ca.crt` 的受控服务适配；两种方案都需要单独验收，不并入内核改动。

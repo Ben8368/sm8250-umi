@@ -13,6 +13,8 @@ WSD_DROPIN = Path(f"{WSD_UNIT}.d/90-umi-donor-path.conf")
 WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/sbin/wsdd2 -4\n"
 
 RAID_GLIBC_DIR = "usr/lib/umi-raid456-glibc"
+DOCKER_SOCKET_ENABLEMENT = Path("etc/systemd/system/sockets.target.wants/docker.socket")
+DOCKER_SOCKET_TARGET = Path("/lib/systemd/system/docker.socket")
 
 DONOR_MODULE_REQUESTS = {
     "etc/modules": ("msr",),
@@ -44,10 +46,10 @@ NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/docker.service": (
         "/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock",
         # The data-root preparation exits 1 until the user selects storage.
-        # ExecCondition turns that expected state into a clean skip instead
-        # of a failed unit that retries into docker.socket's start limit.
+        # ExecCondition turns that expected state into a clean service skip.
+        # dockerd does not need DNS to start; the donor wait script delays boot
+        # and emits an error on Umi's intentionally DNS-free USB network.
         "[Service]\nExecStartPre=\n"
-        "ExecStartPre=-/usr/trim/bin/wait_resolv_nameserver.sh\n"
         "ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n"
         "ExecStop=\n"
         "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
@@ -185,6 +187,17 @@ def apply_native_service_policy(root):
         stream.write(EXIM_LOG_POLICY)
     tmpfiles.chmod(0o644)
     install_file_monitor_policy(root)
+    remove_docker_socket_autoactivation(root)
+
+
+def remove_docker_socket_autoactivation(root):
+    want = inside(root, DOCKER_SOCKET_ENABLEMENT.parent) / DOCKER_SOCKET_ENABLEMENT.name
+    if not want.is_symlink() or want.readlink() != DOCKER_SOCKET_TARGET:
+        raise ValueError("Donor Docker socket enablement changed; review Docker startup policy")
+    # dockerd binds /run/docker.sock itself when dockermgr starts the service
+    # after storage is selected. The eager socket repeatedly activates a
+    # service whose data-root ExecCondition is expected to skip on first boot.
+    want.unlink()
 
 
 def fix_donor_boot_services(root, system):

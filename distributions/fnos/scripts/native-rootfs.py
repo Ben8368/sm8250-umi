@@ -23,7 +23,8 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_services import (
-    DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS, EXIM_LOG_POLICY, EXIM_TMPFILES,
+    DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
+    EXIM_LOG_POLICY, EXIM_TMPFILES,
     FILE_MONITOR_DBUS, FILE_MONITOR_POLICY,
     NATIVE_SERVICE_POLICY, RAID_GLIBC_DIR, WSD_CONFIG, WSD_DAEMON, WSD_DROPIN,
     apply_native_service_policy, fix_donor_boot_services, remove_donor_module_requests, service_dropin,
@@ -409,6 +410,9 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                             or guest.statns(dropin)["st_mode"] & 0o7777 != 0o644
                             or guest.statns(f"/{path}")["st_mode"] & 0o111):
                         raise ValueError(f"Umi service compatibility policy missing: {path}")
+                docker_socket_want = f"/{DOCKER_SOCKET_ENABLEMENT}"
+                if guest.is_symlink(docker_socket_want) or guest.exists(docker_socket_want):
+                    raise ValueError("Docker socket remains enabled before its data root is selected")
                 if (guest.is_symlink(f"/{EXIM_TMPFILES}") or guest.cat(f"/{EXIM_TMPFILES}") != EXIM_LOG_POLICY
                         or guest.statns(f"/{EXIM_TMPFILES}")["st_mode"] & 0o7777 != 0o644):
                     raise ValueError("Exim log directory policy was not preserved")
