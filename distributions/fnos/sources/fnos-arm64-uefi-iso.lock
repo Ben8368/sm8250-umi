@@ -9,3 +9,7 @@ official_md5 = "1e2073528f7ffee774012a6a9646bd98"
 sha256 = "11b5fb1948e3bcf35944cf447badaad01f589038ad652b8d230c74904fe8d31b"
 audit_date = "2026-12-03"
 inspection = "read-only ISO mount; not a Umi compatibility result"
+trimfs_archive = "trimfs.tgz"
+trimfs_bytes = 2043786507
+trimfs_sha256 = "a4b69d44356f024bb60bbc951f65ba7999f81bf329ee1c0c25ed6626dfdc8390"
+trimfs_audit_date = "2026-12-09"

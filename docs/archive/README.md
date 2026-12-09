@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-09 | [fnOS ARM UEFI ISO 用户态素材盘点](research/2026-12-09-fnos-uefi-iso-userland.md) | 已锁定安装 ISO 中 `trimfs.tgz` 的只读用户态与敏感状态清点 |
 | 2026-12-07 | [文档治理审计](reviews/2026-12-07-docs-governance-audit.md) | 全仓文档与代码、CI、托管状态的一致性 |
 | 2026-12-07 | [小米 10 基线能力矩阵](research/2026-12-07-umi-baseline-capability-matrix.md) | 治理前设备 README 的能力表原文，含外部 Debian 基线 |
 
