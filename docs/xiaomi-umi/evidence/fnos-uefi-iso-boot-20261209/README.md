@@ -1,9 +1,9 @@
 日期：2026-12-09
-范围：Umi CSOT 上项目内核与 fnOS 1.2.1011 UEFI ISO 用户态的两次全量刷写；第二次启动进入用户态，但首启服务验收失败。
+范围：Umi CSOT 上项目内核与 fnOS 1.2.1011 UEFI ISO 用户态的三次全量刷写。前两次及第三次重构包分别记录；第三次进入用户态，SSH 与 Docker API 可用，但仍有失败单元，完整服务验收未通过。
 
 # fnOS UEFI ISO 用户态全量刷写与串口验收
 
-2026-12-09 在 Umi CSOT 真机上先后全量刷入项目源码内核与 fnOS 1.2.1011 ARM64 UEFI ISO 的 `trimfs.tgz` 用户态。第一次因 `/proc` 和 `/sys` 挂载点缺失而冻结。修正镜像并再次完整刷入后，设备挂载根文件系统、进入 `multi-user.target`，USB NCM/ACM 和 WebUI HTTP 入口可用；但 SSH、TLS 依赖服务及 Docker 等首启服务有明确失败，整体验收仍为 FAIL。两次尝试分开记录，原始 Fastboot 与串口日志只保存在本地忽略目录。
+2026-12-09 在 Umi CSOT 真机上全量刷入项目源码内核与 fnOS 1.2.1011 ARM64 UEFI ISO 的 `trimfs.tgz` 用户态。第一次因 `/proc` 和 `/sys` 挂载点缺失而冻结。第二次修正挂载点后进入用户态，但首启 SSH、TLS 和 Docker 检查失败。第三次使用源码提交 `1d9b4580d335bc22f70133d253d02c73bdefb82a` 重构的私有包：完整刷写和用户态启动成功；SSH 主机密钥自动生成并可登录；Docker daemon/API 可用，但 `docker.socket` 仍失败且启动时没有 DNS；WebDAV 因 TrimRPC 服务未就绪退出。完整首启服务验收仍为 FAIL。原始 Fastboot、ACM 与 SSH 收集的完整启动报告只保存在本地忽略目录。
 
 ```umi-evidence
 level: L3
@@ -88,11 +88,11 @@ not_covered: SSH 账号认证、完整 collect-boot-evidence 报告、网页登�
 
 设备原屏照片、Fastboot 写入日志、首次完整包和修正版完整包均保存在本地忽略目录 `out/fnos-iso-private-1.2.1011/`，不纳入 Git 或分发。
 
-## 存储空间挂载并手动启用 Docker 后的 UI 观察
+## 重刷前旧镜像的 Docker UI 观察（历史）
 
-2026-12-09 在 fnOS Docker 概览页，界面显示 Docker 服务开关已开启、存储位置为「存储空间 1 Basic」、开机自动开启已勾选；状态为「空闲」，没有项目、镜像或容器。fnOS「日志」应用切到错误等级后显示 0 项。该结果说明当前 UI 没有展示 Docker 事件错误，但不能证明 `dockerd` 健康或 API 可用。浏览器控制台仍有压缩前端输出的通用 `Object` 错误，无法归因到 Docker。
+该观察发生在第三次全量重刷之前。在 fnOS Docker 概览页，界面显示 Docker 服务开关已开启、存储位置为「存储空间 1 Basic」、开机自动开启已勾选；状态为「空闲」，没有项目、镜像或容器。fnOS「日志」应用切到错误等级后显示 0 项。该结果只说明旧镜像 UI 没有展示 Docker 事件错误，不能作为当前重构包的状态证据。浏览器控制台仍有压缩前端输出的通用 `Object` 错误，无法归因到 Docker。
 
-主机再次连接设备 TCP 22 仍收到拒绝，故没有尝试 SSH 登录，未能运行 `systemctl`、`journalctl`、`docker info` 或 `docker ps`。因此上文启动期 Docker 失败属于历史日志；存储挂载并手动启用后的 daemon 状态仍为 UNKNOWN。此观察没有操作 Docker 开关、容器、镜像或存储配置。
+当时主机连接设备 TCP 22 收到拒绝，未能运行 `systemctl`、`journalctl`、`docker info` 或 `docker ps`。存储挂载并手动启用后的 daemon 状态在那次观察中为 UNKNOWN。此观察没有操作 Docker 开关、容器、镜像或存储配置。
 
 ```umi-evidence
 level: L3
@@ -115,5 +115,48 @@ artifact_sha256: b4dd88c16cba0730f8d6890b9ade7b47956935f82cfe4e3550738d4174df984
 commands: 浏览器只读观察 Docker 概览和 fnOS 日志应用的错误等级筛选；Windows TCP 22 连通性探测
 exit: NOT APPLICABLE: UI 状态观察没有独立进程退出码；错误筛选显示 0 项，SSH TCP 22 主动拒绝
 scope: UI 报告 Docker 开关开启、存储空间 1 Basic、自动启动开启、无项目/镜像/容器；fnOS UI 错误事件筛选 0 项
-not_covered: dockerd 进程与 systemd 状态、Docker API、journal、容器运行、镜像拉取、重启恢复；未通过 SSH 执行 Docker CLI
+not_covered: dockerd 进程与 systemd 状态、Docker API、journal、容器运行、镜像拉取、重启恢复；当时 SSH 不可达，未通过 SSH 执行 Docker CLI
+```
+
+## 第三次全量刷写：重构包当前验收
+
+在上述历史观察后，使用私有包 `out/fnos-iso-private-1.2.1011/umi-flash-1d9b4580d335bc22f70133d253d02c73bdefb82a/` 完整写入 `dtbo`、`userdata` 和 `boot` 并重启。Fastboot 预检确认唯一设备 `product=umi`、`unlocked=yes`；三个分区写入和重启都返回 `OKAY`。随包 `dtbo.img`、`rootfs.simg`、`boot.img` SHA-256 分别为 `47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9`、`03a02fe9bcd43d7e598c923efb0378336b2eabeb264b7ac8bb012af677003858`、`8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d`。运行时摘要报告活动 DTBO index 11，但 `dtbo_sha256=unavailable`；未将其当成读回校验。
+
+ACM 摘要报告内核 `6.18.67-csot90-sm8250`、Btrfs 根文件系统、面板 ID `0B`，以及 `umi-usb-acm`、`umi-usb-network`、`trim_init`、`trim_nginx`、`usersrv` 为 active。主机 NCM 地址为 `172.16.42.2/24`，WebUI HTTP 入口返回 200。随后 SSH 可达，用户提供的账号验证成功。通过仓库 `tools/verify/collect-boot-evidence.sh 0` 收集的完整报告以 `COLLECTION END (status=0)` 结束，包含当前启动的完整 kernel/system journal、失败单元、只读 GPT、块设备和 Btrfs 信息。设备时钟落后于主机日期，日志按启动单调时间对照。完整报告和原始日志留在本地忽略目录，不随本次文档提交。
+
+### Docker 现场
+
+- `docker.service` 为 `active/running`、`Result=success`。`sudo docker info` 成功，Docker 28.2.2、`overlay2`、数据根目录 `/vol1/docker`；`docker ps -a` 和镜像列表均为空。
+- `/vol1` 已挂载为读写 Btrfs（163 GiB，采样时已用约 6.1 MiB）。当前没有容器或镜像，因此本次未覆盖容器运行、镜像拉取或重启恢复。
+- 当前失败单元只有 `docker.socket`，状态 `failed`、结果 `service-start-limit-hit`。早期多次启动遇到 `dockermgr` 的 `ExecCondition`，socket 随后触发限流。约 429 秒时 Docker 的 DNS 等待脚本 6 次未找到 nameserver 并退出 1；该 `ExecStartPre` 配置 `ignore_errors=yes`，所以 `dockerd` 随后仍成功启动，Docker API 现在可响应。没有重启服务或清除失败状态。
+- 当前查看的是 SSH/journal 与 Docker CLI/API，没有登录 WebUI 重查错误筛选；第三次重刷前 UI 的“错误 0 项”仅属于旧镜像。
+
+### 同次启动的其他服务结果
+
+`umi-ssh-hostkeys.service` 成功生成主机密钥，`ssh.service` 正常监听并接受登录，修正了前次的 SSH 无 hostkeys 故障。`umi-share-tls.service` 成功退出；但 `webdav.service` 在 TrimRPC 初始化时报告 `not all services ready, request:3, received:2` 并以状态 2 退出。`smbftpd.service` 为 active。故 Docker daemon/API 与 SSH 已通过窄范围现场检查，但完整服务验收仍为 FAIL。
+
+当前私有证据文件：`fastboot-session.log` SHA-256 `5fb1057b5c9dc5a8079cc30fab6182ac0c2c82ec9a4db8efcc8889756b659ca0`；ACM 摘要 SHA-256 `122b79008861a6b489179d8b291e5529d994be3cd5d0fae8696daa1684583424`；SSH 完整启动报告 SHA-256 `df1c81ac3d09f9768d5db7d51225664bec99c1a5b82c8f775fcdfe57f62b18c5`。设备序列号、登录口令与原始报告不写入 Git。
+
+```umi-evidence
+level: L3
+claim: Umi 上完整刷入源码提交 1d9b458 重构的 fnOS 1.2.1011 用户态镜像，并检查启动、SSH 与 Docker API
+result: FAIL
+date: 2026-12-09
+environment: Windows 主机、Android platform-tools Fastboot、USB NCM/ACM、fnOS 首启用户态、SSH
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: 1d9b4580d335bc22f70133d253d02c73bdefb82a
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS 1.2.1011 UEFI ISO trimfs.tgz；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；boot.img 8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d；dtbo.img 47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9；rootfs.simg 03a02fe9bcd43d7e598c923efb0378336b2eabeb264b7ac8bb012af677003858
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 本次对话中用户明确授权对该 Umi 全量写入 dtbo、userdata、boot
+artifact_sha256: 03a02fe9bcd43d7e598c923efb0378336b2eabeb264b7ac8bb012af677003858
+commands: 私有包 flash-local.ps1 全量写入并重启；capture-usb-console.py 采集启动摘要；collect-boot-evidence.sh 0 收集完整只读启动证据；SSH systemctl、journalctl 与 Docker CLI/API 查询
+exit: FAIL：Fastboot 三分区写入与重启成功，启动摘要及 SSH 成功；docker.service 和 Docker API 正常，但 docker.socket 留在 service-start-limit-hit，且 WebDAV 在 TrimRPC 初始化时退出
+scope: 内核、Btrfs 用户态、NCM/ACM、WebUI HTTP 入口、SSH 登录和 Docker API；完整启动报告 status=0；Docker 0 镜像/容器，/vol1 Btrfs 已挂载
+not_covered: WebUI 登录与事件筛选、容器运行/镜像拉取、Docker 重启恢复、WebDAV 端到端、Wi-Fi 关联、USB Host、OTA、长期稳定性
 ```
