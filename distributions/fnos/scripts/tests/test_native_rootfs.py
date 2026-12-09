@@ -25,6 +25,21 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_early_api_mountpoints_are_created_and_not_replaced_by_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native.ensure_early_api_mountpoints(root)
+            for name in native.EARLY_API_MOUNTPOINTS:
+                path = root / name
+                self.assertTrue(path.is_dir())
+                self.assertFalse(path.is_symlink())
+                self.assertEqual(path.stat().st_mode & 0o777, 0o555)
+
+            (root / "proc").rmdir()
+            (root / "proc").symlink_to("tmp", target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "Invalid early API filesystem mountpoint: /proc"):
+                native.ensure_early_api_mountpoints(root)
+
     def test_prepare_rejects_device_bluetooth_address_file_or_dangling_link(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -124,6 +139,8 @@ class NativeRootfsTests(unittest.TestCase):
             with patch.object(native, "install_bluez", return_value={}), patch.object(native, "install_raid_glibc") as glibc:
                 native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             glibc.assert_called_once_with(root, None)
+            for name in native.EARLY_API_MOUNTPOINTS:
+                self.assertEqual((root / name).stat().st_mode & 0o777, 0o555)
             ota_tool = root / native.OTA_TOOL
             self.assertEqual(ota_tool.stat().st_mode & 0o777, 0o755)
             self.assertEqual(ota_tool.read_bytes(), (scripts / "umi-ota.py").read_bytes())

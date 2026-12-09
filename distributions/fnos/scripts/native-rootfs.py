@@ -76,6 +76,7 @@ DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-up
                "etc/initramfs/post-update.d/zz-update-uinitrd")
 OTA_TOOL = "usr/local/sbin/umi-ota"
 STAGING_MODES = {"/": 0o755, "/etc": 0o755, "/usr": 0o755, "/root": 0o700}
+EARLY_API_MOUNTPOINTS = ("proc", "sys")
 
 BLUETOOTH_ADDRESS_FILE = "etc/umi-bluetooth-address"
 BLUEZ_VERSION = "5.66-1+deb12u2"
@@ -100,6 +101,15 @@ RAID_GLIBC_FILES = {
         "usr/share/doc/umi-raid456-glibc/copyright", 0o644,
         "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d"),
 }
+
+
+def ensure_early_api_mountpoints(root):
+    for name in EARLY_API_MOUNTPOINTS:
+        path = inside(root, name)
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError(f"Invalid early API filesystem mountpoint: /{name}")
+        path.mkdir(mode=0o555, exist_ok=True)
+        path.chmod(0o555)
 
 # These are Umi adaptations of the pinned donor. Keep its enablement and
 # adjust only the hardware or runtime prerequisite that was found missing.
@@ -182,6 +192,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         ["/dev/mmcblk0p2", "/", "btrfs"], ["/dev/mmcblk0p1", "/boot", "ext4"], ["tmpfs", "/tmp", "tmpfs"]
     ] or any(len(entry) != 6 or "subvol" in entry[3] for entry in mounts):
         raise ValueError("Donor fstab changed; review the layout rather than guessing")
+    ensure_early_api_mountpoints(root)
     mode_changes = {}
     for relative, mode in STAGING_MODES.items():
         path = inside(root, relative.lstrip("/"))
@@ -306,6 +317,10 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
             with mounted(guest, part):
                 verify_ffmpeg(guest, required=ffmpeg_required)
                 verify_layout(guest)
+                for name in EARLY_API_MOUNTPOINTS:
+                    path = f"/{name}"
+                    if guest.is_symlink(path) or not guest.is_dir(path):
+                        raise ValueError(f"Missing early API filesystem mountpoint: {path}")
                 address = f"/{BLUETOOTH_ADDRESS_FILE}"
                 if guest.is_symlink(address) or guest.exists(address):
                     raise ValueError("Device-specific Bluetooth address file is present in the output image")
