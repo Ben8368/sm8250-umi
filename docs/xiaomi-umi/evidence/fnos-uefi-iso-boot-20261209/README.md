@@ -128,7 +128,7 @@ ACM 摘要报告内核 `6.18.67-csot90-sm8250`、Btrfs 根文件系统、面板 
 
 - `docker.service` 为 `active/running`、`Result=success`。`sudo docker info` 成功，Docker 28.2.2、`overlay2`、数据根目录 `/vol1/docker`；`docker ps -a` 和镜像列表均为空。
 - `/vol1` 已挂载为读写 Btrfs（163 GiB，采样时已用约 6.1 MiB）。当前没有容器或镜像，因此本次未覆盖容器运行、镜像拉取或重启恢复。
-- 当前失败单元只有 `docker.socket`，状态 `failed`、结果 `service-start-limit-hit`。早期多次启动遇到 `dockermgr` 的 `ExecCondition`，socket 随后触发限流。约 429 秒时 Docker 的 DNS 等待脚本 6 次未找到 nameserver 并退出 1；该 `ExecStartPre` 配置 `ignore_errors=yes`，所以 `dockerd` 随后仍成功启动，Docker API 现在可响应。没有重启服务或清除失败状态。
+- 当前失败单元只有 `docker.socket`，状态 `failed`、结果 `service-start-limit-hit`。早期多次启动遇到 `dockermgr` 的 `ExecCondition`，socket 随后触发限流。约 429 秒时 Docker 的 DNS 等待脚本 6 次未找到 nameserver 并退出 1；该 `ExecStartPre` 配置 `ignore_errors=yes`，所以 `dockerd` 随后仍成功启动。`docker info` 成功，说明采样时 daemon/API 可用；遗留问题是 socket 激活单元失败和启动期 DNS 检查，不是当前 Docker API 不可达。没有重启服务或清除失败状态。
 - 当前查看的是 SSH/journal 与 Docker CLI/API，没有登录 WebUI 重查错误筛选；第三次重刷前 UI 的“错误 0 项”仅属于旧镜像。
 
 ### 同次启动的其他服务结果
