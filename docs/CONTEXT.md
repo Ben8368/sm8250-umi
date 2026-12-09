@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-09](implementation-plan.md)：用当前项目源码的 `csot-90` 内核和 UEFI ISO `trimfs.tgz` 用户态，构建完整私有镜像并做真机刷入验收；不做 RAM 启动。物料完成并预检前不得请求用户进入 Fastboot。
+1. [WP-10](implementation-plan.md)：修复 UEFI ISO 用户态首启 SSH/TLS 问题，重新构建完整私有镜像，并用 SSH 验证存储配置后的 Docker daemon/API；物料完成并预检前不得请求用户进入 Fastboot。RAM 启动不算验收。
 2. [WP-02](implementation-plan.md)：WebDAV/FTP TLS 修复的指定真机端到端验收。
 3. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。

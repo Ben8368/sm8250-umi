@@ -13,6 +13,7 @@
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
 | WP-08 | 将稳定的 CSOT 源码改写逐项迁为补丁系列，偿还 TD-006 | 离线固定迁移前后的 Linux SHA、来源快照、配置和工具链 | 各批次提交脚本与补丁的对应关系、来源与验证记录；适合的改动准备上游系列，产品专用差异注明保留下游的原因 |
 | WP-09 | 当前项目 `csot-90` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | 先构建并审计完整镜像，再进行 `dtbo → userdata → boot` 写入和重启；分别记录内核与用户态。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
+| WP-10 | 修复 UEFI ISO 用户态首启 SSH/TLS 问题，复建并诊断 Docker | [WP-09 失败记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 构建和校验新镜像后再安排全量刷入；核对 SSH host keys、WebDAV/FTPS TLS 身份，选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
 
 ## WP-08 迁移边界
 

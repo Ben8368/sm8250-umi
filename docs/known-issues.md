@@ -2,6 +2,15 @@
 
 本文件记录在真机上确认、尚未修复的原生镜像问题。记录只用于存档和排期，不代表已修复或已验收；原始 journal 留在本地，不随本文件提交。
 
+## 2026-12-09 UEFI ISO 用户态首次启动
+
+新实验的完整失败与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。项目源码现已加入待重新构建和真机验证的适配：SSH 服务启动前为设备生成 host keys；TLS helper 遇到权限过宽的 ISO donor 私钥时，换成保存在设备本地状态目录的独立身份，不放宽该私钥权限；Docker 数据根准备命令在未配置存储时作为 systemd 条件运行，让 Docker 单元跳过而不进入失败重试。它们还没有进入修正版镜像，也没有真机复验。
+
+- SSH 首启时报 `no hostkeys available`，TCP 22 主动拒绝。首次 host key 生成已在源码实现，镜像与真机状态仍 UNKNOWN。
+- `umi-share-tls.service` 因 ISO 自带的 `/usr/trim/etc/ssl.key/ca.key` 对其他用户可读而退出，连带 WebDAV/FTPS 服务失败。源码已增加生成并安装设备本地 TLS 身份的替换路径，镜像与端到端状态仍 UNKNOWN。
+- Docker 启动前置命令 `dockermgr --prepare-docker-config` 在首次启动时以状态 1 退出；ISO 中该命令负责校验/准备 daemon 数据根，该时点尚未在 UI 选择存储空间。源码现将它作为 systemd `ExecCondition`，未配置时会跳过 Docker，而不触发失败重试和 socket 启动限流。之后存储空间挂载并手动开启时，UI 显示服务开启、空闲且错误筛选为 0 项；因 SSH 不可达，daemon、API 与容器仍 UNKNOWN，源码改动也尚未真机验证。
+- `/boot/board.json` 缺失导致 LED/GPIO 单元跳过和风扇脚本报错；没有核实适用于 Umi 的正确板级配置，风扇/热管理仍 UNKNOWN。
+
 ## 2026-12-07 当前状态
 
 下方 WebDAV / FTP 记录保留 2026-11-27 的原始观察，“后续方向（未实施）”一节已过期。当前代码已提供受控方案：`umi-share-tls.service` 与 `umi-share-tls` 供应本地 TLS 身份，`native-rootfs.py` 让 `webdav.service`、`smbftpd.service` 依赖它，主机测试见 `distributions/fnos/scripts/tests/test_share_tls.py`。该修复尚无任何镜像上的真机端到端结果，状态为“已实现待验证”，见[能力表](xiaomi-umi/capabilities.md)与 [R-002](RISK_REGISTER.md)。
