@@ -1,11 +1,11 @@
-日期：2026-12-09
-范围：Umi CSOT 上项目内核与 fnOS 1.2.1011 UEFI ISO 用户态的三次全量刷写。前两次及第三次重构包分别记录；第三次进入用户态，SSH 与 Docker API 可用，但仍有失败单元，完整服务验收未通过。
+日期：2026-12-09 至 2026-12-10
+范围：Umi CSOT 上项目内核与 fnOS 1.2.1011 UEFI ISO 用户态的多次全量刷写。历史失败按当时输入保留；最新 `d64d056` 全量刷写后完成限定范围的启动、SSH home、WebDAV 服务与 TLS 检查。fnOS WebUI 激活、认证文件访问、FTPS、Docker 存储配置及整版服务仍未完整验收。
 
 # fnOS UEFI ISO 用户态全量刷写与串口验收
 
 2026-12-09 在 Umi CSOT 真机上全量刷入项目源码内核与 fnOS 1.2.1011 ARM64 UEFI ISO 的 `trimfs.tgz` 用户态。第一次因 `/proc` 和 `/sys` 挂载点缺失而冻结。第二次修正挂载点后进入用户态，但首启 SSH、TLS 和 Docker 检查失败。第三次使用源码提交 `1d9b4580d335bc22f70133d253d02c73bdefb82a` 重构的私有包：完整刷写和用户态启动成功；SSH 主机密钥自动生成并可登录；Docker daemon/API 可用，但 `docker.socket` 仍失败且启动时没有 DNS；WebDAV 因 TrimRPC 服务未就绪退出。完整首启服务验收仍为 FAIL。原始 Fastboot、ACM 与 SSH 收集的完整启动报告只保存在本地忽略目录。
 
-当前实机基线见本文末尾的 2026-12-10 补充记录：源码 `18a4575` 包已全量刷写，SSH 与 Docker API 正常；Docker socket 启动限流已不再出现。WebDAV 的 TrimRPC 启动故障仍在，USB boot-summary 另有 `blockdev` 参数告警，因此整体服务集仍未通过。
+最新实机基线见本文末尾的 2026-12-10 记录：源码 `d64d056` 包已全量刷写并启动。WebDAV donor 自动启动链接已移除，冷启动没有 TrimRPC panic；手动服务稳定、HTTP/HTTPS 认证挑战和 HTTPS 证书身份检查通过。WebUI 管理开关、认证文件操作和 FTPS 仍未验证。
 
 ```umi-evidence
 level: L3
@@ -297,4 +297,40 @@ commands: RootFS Btrfs/readback 与模块审计；verify-release.sh；img2simg�
 exit: 0
 scope: 本地候选包哈希、RootFS、内核绑定、模块、DTBO 预检和 sparse 格式
 not_covered: 新包 Fastboot 写入、重启、WebDAV/FTPS 协议端到端、SSH 首登 home 实际创建、外设和长期稳定性
+```
+
+## 2026-12-10 `d64d056` 全量刷写与 WebDAV/SSH 复验
+
+私有候选包 `umi-flash-d64d05689e4de60531f83da0e9b24cd7cc2674e8` 在完成离线校验、RootFS/Btrfs 检查、600 个模块 vermagic 审计及原厂 DTBO index 11 对精确候选 DTB 的 `--protect-live` 预检后，按 `dtbo → userdata → boot → reboot` 写入授权的 Umi。唯一 Fastboot 设备报告 `product=umi`、`unlocked=yes`；dtbo、userdata 七个 sparse 分片、boot 和 reboot 均返回 `OKAY`，刷写脚本退出码为 0。
+
+设备启动项目内核 `6.18.67-csot90-sm8250` 并挂载 Btrfs，NCM/ACM、WebUI 和 SSH 可用。ACM 连续两帧报告 DTBO index 11、panel `0B`，串口读到的 DTBO SHA-256 与候选 `dtbo.img` 一致；`trim_init`、`trim_nginx` 与 `usersrv` active，USB/storage/display kernel warning 计数均为 0。用户完成 NAS 首次设置并启用 SSH；首次登录自动创建 `/home/xiaoluo`，权限为 `0700`，确认 PAM home 修复生效。
+
+重构移除了 donor 的 `multi-user.target.wants/webdav.service` 链接。首次设置后的设备状态为 `share_service.service` active、WebDAV inactive/disabled、端口 5005/5006 无监听，systemd 没有 failed unit；share_service journal 有 `Not found service webdav.service` 与 `webdav: no process found`，但没有 WebDAV ExecStart、TrimRPC panic 或重启记录。临时手动启动 WebDAV 后，服务 active 超过 4 分钟、`NRestarts=0`，端口 5005/5006 均监听；HTTP 与 HTTPS 的 OPTIONS、PROPFIND 请求均返回 `401 Unauthorized` 和 Basic challenge。HTTP 5005 未重定向到 HTTPS；本次没有向明文端口发送凭据。HTTPS 使用 TLS 1.3，服务端证书 SHA-256 与设备 `/usr/trim/etc/ssl.crt/ca.crt` 一致，SAN 包含 `umi` 与 `172.16.42.1`。证书身份匹配不等于客户端已信任该私有叶证书。验证后停止 WebDAV，回到 inactive/disabled、无监听状态，`share_service` 仍 active，`systemctl --failed` 为 0。
+
+Fastboot 原始日志 SHA-256：`e3e4fef12c21f760d98272dc95f7fb4dff79ba53d748510975c8f7130c55c9e7`；ACM 原始日志 SHA-256：`cfe2dd2affdb781ce0fa58bfbfdfd692d02925255646b90665463ff7a1dad371`；精选 SSH/HTTP 观察记录 SHA-256：`bf89ee7a4b5b9613c8769d0233ed8d282d7048b09b34a392f04f47e3ab36725f`。原始与精选记录、镜像、证书及其他私有物料均留在本地忽略目录，没有加入仓库。
+
+本次结果只判定全量刷写与启动、SSH 首登 home、WebDAV 冷启动不再自动触发竞态、手动服务稳定性、未认证 HTTP/HTTPS challenge 及 HTTPS 证书身份检查通过。没有验证 fnOS WebUI 的 WebDAV 开关是否能启动服务、认证后的 PROPFIND/文件读写、FTPS、配置存储后的 Docker、OTA、外设及长期稳定性；这些未覆盖项不被视为功能通过。
+
+```umi-evidence
+level: L3
+claim: 在 Umi 上全量刷入源码 d64d056 的 fnOS 1.2.1011 用户态包并复验启动、SSH home、WebDAV 冷启动与 TLS listener
+result: PASS
+date: 2026-12-10
+environment: Windows 主机、Android platform-tools Fastboot、USB NCM/ACM、fnOS 1.2.1011、SSH、直接 NCM HTTP/HTTPS
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: d64d05689e4de60531f83da0e9b24cd7cc2674e8
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS ARM UEFI ISO 1.2.1011 trimfs.tgz SHA-256 a4b69d44356f024bb60bbc951f65ba7999f81bf329ee1c0c25ed6626dfdc8390；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；boot.img SHA-256 8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d；dtbo.img SHA-256 47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9；rootfs.simg SHA-256 f9f0ab5a71825bdf5f507ebb1b1aa63553a867ba9194d781260a373b8c83ea3a
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 用户明确授权该 Umi 的 dtbo、userdata、boot 全量写入并要求真机验收
+artifact_sha256: f9f0ab5a71825bdf5f507ebb1b1aa63553a867ba9194d781260a373b8c83ea3a
+commands: verify-package.ps1；flash-local.ps1；ACM 摘要采集；SSH id/stat/systemctl/journalctl/ss 检查；直接 USB NCM curl OPTIONS 与 PROPFIND；TLS 证书摘要比对
+exit: NOT APPLICABLE: 多步真机验收没有单一总退出码；Fastboot 刷写脚本退出码为 0，所有分区和 reboot 返回 OKAY，独立启动/SSH/WebDAV/TLS 判据均符合本记录的限定范围
+scope: 完整 dtbo/userdata/boot 刷写与启动；项目内核、Btrfs、NCM/ACM/WebUI；SSH home 首登创建；WebDAV 不再冷启动自动竞态，手动运行超过四分钟；HTTP/HTTPS Basic challenge 与 HTTPS 证书匹配
+not_covered: fnOS WebUI 管理的 WebDAV 开关；认证 PROPFIND 与文件读写；客户端对私有 TLS 证书的信任；HTTP 5005 认证行为；FTPS；配置存储后的 Docker；OTA、外设和长期稳定性
 ```

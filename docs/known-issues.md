@@ -1,6 +1,6 @@
 # Umi 原生镜像已知问题
 
-本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源代码修复在新镜像完成全量刷写和复验前，不计为真机通过。原始 journal 留在本地，不随本文件提交。
+本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源码修复只在对应新镜像完成全量刷写并按明确范围复验后，计入该范围的真机结果，不外推到未测试功能。原始设备日志留在本地，不随本文件提交。
 
 ## 2026-12-10 USB boot-summary 的 blockdev 参数错误（2eb66a4 L3 运行时修复确认）
 
@@ -8,15 +8,15 @@
 
 `2eb66a4` 于 2026-12-10 完整刷入后，journal 未再出现 `blockdev: Unknown command: --`。设备上只读运行 `blockdev --getsize64 /dev/disk/by-partlabel/dtbo` 得到 33,554,432 字节，随后读回 DTBO SHA-256 与本次随包 `dtbo.img` 一致。故此参数错误已在该镜像的真机运行时确认修复；这项手工读回证据不等同于声称启动摘要字段本身已成功采到。期间另有 `/dev/sde: Can't open blockdev`，属于不同日志，不与已修复参数错误混为一谈。
 
-## 2026-12-10 WebDAV TrimRPC 注册时序（2eb66a4 L3 失败；7d635d2 修复待验）
+## 2026-12-10 WebDAV TrimRPC 注册时序（2eb66a4 L3 失败；d64d056 L3 限定范围复验）
 
 源码 `18a4575` 与后续 `2eb66a4` 全量刷写后都观察到 `webdav.service` 在 TrimRPC 只注册 2/3 个权限服务时 panic（`request:3, received:2`）；2eb 启动时 `umi-share-tls.service`、`smbftpd.service`、`share_service.service` 正常。journal 显示 panic 所需服务为 `com.trim.main`、`com.trim.usersrv`、`com.trim.sysinfo`。2eb 启动期失败后，系统稳定时手动启动 WebDAV 成功，确认与启动竞态相符。运行时 `/run/trim_app_cgi/trim`、`usersrv`、`sysinfo` 分别对应三个 RPC socket。
 
-2eb 的 drop-in 已排序相关服务并等待四个 socket，但真机证明 socket 出现仍早于 TrimRPC 注册完成。源码提交 `7d635d2` 在 socket gate 后增加 15 秒缓冲；厂商单元原有 `Restart=always` 保留。该提交已通过 PR CI，新完整 RootFS、模块、sparse、Windows 离线包校验及 DTBO 预检均通过，尚无新包 L3；WebDAV/FTPS 端到端仍未验证。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+2eb 的 drop-in 已排序相关服务并等待四个 socket，但真机证明 socket 出现仍早于 TrimRPC 注册完成。`7d635d2` 增加 15 秒缓冲；后续 `d64d056` 又移除了 donor `multi-user.target.wants/webdav.service` 自动启动链接，让 fnOS `share_service` 管理启停。d64 候选已通过 L2、DTBO 预检并完成全量刷写：冷启动没有 WebDAV ExecStart、TrimRPC panic 或 restart；首次设置后服务 inactive/disabled，share_service 记录 `webdav: no process found`。手动启动后稳定超过 4 分钟，5005/5006 监听，`NRestarts=0`，随后停止并还原状态。HTTP/HTTPS 未认证请求返回 Basic challenge，HTTPS 证书与设备 `ca.crt` 一致。HTTP 5005 未重定向到 HTTPS；明文 Basic 认证有凭据泄露风险，本次未发送凭据，不要在 5005 上认证。fnOS WebUI 开关、认证后的 PROPFIND/文件操作及 FTPS 仍未验证（R-002）；这次不将它们判为通过。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
 
-## 2026-12-10 SSH 登录账户 home 缺失（7d635d2 修复待验）
+## 2026-12-10 SSH 登录账户 home 缺失（d64d056 L3 已复验）
 
-`2eb66a4` 上 `xiaoluo` 的 passwd home 字段为 `/home/xiaoluo`，该目录不存在；SSH 登录成功但提示无法切换工作目录。`/etc/pam.d/common-session` 没有 `pam_mkhomedir`，ARM64 模块存在。源码 `7d635d2` 将 `session required pam_mkhomedir.so skel=/etc/skel umask=0077` 插入 `pam_unix` 后、`pam_systemd` 前，并对 donor 文件和模块执行 fail-closed 检查；CI、RootFS 主机审计及离线包校验已通过，首次 SSH 重新登录自动建 home 的真机验证待完成。
+`2eb66a4` 上 `xiaoluo` 的 passwd home 字段为 `/home/xiaoluo`，该目录不存在；SSH 登录成功但提示无法切换工作目录。`/etc/pam.d/common-session` 没有 `pam_mkhomedir`，ARM64 模块存在。源码 `7d635d2` 将 `session required pam_mkhomedir.so skel=/etc/skel umask=0077` 插入 `pam_unix` 后、`pam_systemd` 前，并对 donor 文件和模块执行 fail-closed 检查。`d64d056` 全量刷写后，用户完成首次 NAS 配置并启用 SSH；首次 SSH 登录自动创建 `/home/xiaoluo`，mode 为 `0700`，修复在该镜像和账户上通过真机复验。
 
 ## 2026-12-10 NUT 与主机防火墙观察
 
