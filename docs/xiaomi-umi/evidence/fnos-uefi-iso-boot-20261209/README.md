@@ -5,6 +5,8 @@
 
 2026-12-09 在 Umi CSOT 真机上全量刷入项目源码内核与 fnOS 1.2.1011 ARM64 UEFI ISO 的 `trimfs.tgz` 用户态。第一次因 `/proc` 和 `/sys` 挂载点缺失而冻结。第二次修正挂载点后进入用户态，但首启 SSH、TLS 和 Docker 检查失败。第三次使用源码提交 `1d9b4580d335bc22f70133d253d02c73bdefb82a` 重构的私有包：完整刷写和用户态启动成功；SSH 主机密钥自动生成并可登录；Docker daemon/API 可用，但 `docker.socket` 仍失败且启动时没有 DNS；WebDAV 因 TrimRPC 服务未就绪退出。完整首启服务验收仍为 FAIL。原始 Fastboot、ACM 与 SSH 收集的完整启动报告只保存在本地忽略目录。
 
+当前实机基线见本文末尾的 2026-12-10 补充记录：源码 `18a4575` 包已全量刷写，SSH 与 Docker API 正常；Docker socket 启动限流已不再出现。WebDAV 的 TrimRPC 启动故障仍在，USB boot-summary 另有 `blockdev` 参数告警，因此整体服务集仍未通过。
+
 ```umi-evidence
 level: L3
 claim: 项目 6.18.67 csot-90 内核与 fnOS 1.2.1011 UEFI ISO 用户态的全量刷写及首启
@@ -159,4 +161,73 @@ commands: 私有包 flash-local.ps1 全量写入并重启；capture-usb-console.
 exit: FAIL：Fastboot 三分区写入与重启成功，启动摘要及 SSH 成功；docker.service 和 Docker API 正常，但 docker.socket 留在 service-start-limit-hit，且 WebDAV 在 TrimRPC 初始化时退出
 scope: 内核、Btrfs 用户态、NCM/ACM、WebUI HTTP 入口、SSH 登录和 Docker API；完整启动报告 status=0；Docker 0 镜像/容器，/vol1 Btrfs 已挂载
 not_covered: WebUI 登录与事件筛选、容器运行/镜像拉取、Docker 重启恢复、WebDAV 端到端、Wi-Fi 关联、USB Host、OTA、长期稳定性
+```
+
+## 2026-12-10 第四次全量刷写与安全更新卡验收
+
+使用源码提交 `18a45752420dffe82f6a30b4b5e8c7ea81f30180` 的私有包 `out/fnos-iso-private-1.2.1011/umi-flash-18a45752420dffe82f6a30b4b5e8c7ea81f30180/`，按 `dtbo → userdata → boot → reboot` 完成全量写入。Fastboot 预检为唯一 `product=umi`、`unlocked=yes`，分区容量通过；dtbo、userdata 七个 sparse 分片、boot 和 reboot 均返回 `OKAY`。该次不是 RAM 启动。包中 `boot.img`、`dtbo.img`、`rootfs.simg` 的 SHA-256 分别为 `8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d`、`47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9`、`af7e45e3b5e672b0231d55d80ed99b126aa942a04ca1d561c07147b71c80ec3b`。
+
+本次运行内核为 `6.18.67-csot90-sm8250`，rootfs 为 Btrfs，DTBO 活动索引 11、面板 ID `0B`。NCM/WebUI 可达，SSH 登录成功。ACM 周期摘要持续报告 `umi-usb-acm`、`umi-usb-network`、`trim_init`、`trim_nginx`、`usersrv` 为 active，最近 120 条内核 warning 分类为 `usb=0 storage=0 display=0`；摘要的 `dtbo_sha256=unavailable` 不是分区读回验证。
+
+### fnOS 安全与稳定性更新
+
+在「更新和还原」中点击的是单独的「飞牛 fnOS 11月安全与稳定更新」卡片，不是上方 `fnOS 1.2.1202` 的整版「立即更新」。卡片随后显示禁用按钮「已安装」，并显示「自动更新已关闭，暂无可用更新」。安装后设备继续提供 WebUI/SSH；`/var/run/reboot-required` 不存在，未发生重启。基础 `trim` 包仍为 `1.2.1011`，运行项目内核仍为 `6.18.67-csot90-sm8250`；整版 `1.2.1202` 更新仍单独待处理，没有点击。故本项 L3 结果只覆盖该更新卡的安装状态与安装后系统可用性，不代表整版升级或安全补丁内容的独立验证。
+
+该更新卡的安装状态验收：PASS。整版系统服务验收：FAIL，原因见下方 WebDAV 与 boot-summary 记录。
+
+### Docker、UPS、防火墙和其他后台状态
+
+- Docker 28.2.2 的 `docker.service` 为 `active/running`、`Result=success`、`NRestarts=0`；`docker info` 成功，数据根为 `/vol1/docker`，驱动 `overlay2`。没有容器或镜像。`docker.socket` 为 inactive，符合本次源码移除 eager socket activation 的策略；当前 `systemctl --failed` 为 0。早期的 `dockermgr --prepare-docker-config` 曾在配置未就绪时跳过，用户手动启用后检查成功，未留下失败单元。
+- NUT 找不到已配置 UPS：`/etc/nut/ups.conf` 没有设备配置，`nut-driver-enumerator` 记录 “nothing left after normalization”，`nut-server` 与 `nut-monitor` 按 `ExecCondition` 跳过。无 UPS 硬件/配置时属于条件跳过；未验收 UPS 读数或断电动作。
+- 没有独立运行中的 firewalld 或 iptables 服务；`nftables.service` 为 inactive/disabled。检查到的 nft/iptables 规则是 Docker 创建的链，iptables `INPUT`/`OUTPUT` 默认策略为 ACCEPT，未观察到 fnOS 主机防火墙规则或防火墙服务错误。因此本次没有通过流量用例验收防火墙功能。
+- `umi-share-tls.service`、`smbftpd.service` 与 `share_service.service` active，但 `webdav.service` 在启动时因 TrimRPC `request:3, received:2` panic 退出并变为 inactive。此启动故障仍在，完整服务验收为 FAIL。
+- SSH 登录提示账户 home directory 不存在；登录仍成功。`umi-usb-bootlog` 周期重复 `blockdev: Unknown command: --`，源脚本在 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 中将 `--` 作为 `blockdev` 的选项终止符；此调用失败导致 `dtbo_sha256=unavailable`，但其余摘要帧与用户态服务状态仍可读取。`trim` 还记录缺少 `/var/trim/templates/` 并跳过模板目录；未观察到其导致服务失败。
+
+Fastboot 日志 SHA-256 为 `d52e5740dcc630c9280a59e7af31d483eb0f6f574419bf1323fae76375e3ce85`；ACM 原始日志 SHA-256 为 `857d453a00c92f034e98cf58adc86d2a720ec618363df47a24725c9710636ccb`。两份原始日志、镜像和更新后的私有摘要仅保存在本地忽略目录，未加入 Git。
+
+```umi-evidence
+level: L3
+claim: 在源码 18a4575 的 Umi fnOS 真机上安装单独的 2026-11 安全与稳定性更新卡
+result: PASS
+date: 2026-12-10
+environment: Xiaomi 10 Umi CSOT、fnOS WebUI，经 USB NCM
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: 18a45752420dffe82f6a30b4b5e8c7ea81f30180
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+config: 已全量刷入项目 6.18.67 内核与 fnOS 1.2.1011 UEFI ISO 用户态
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 用户明确要求点击安装该更新卡并完成真机验收
+artifact_sha256: af7e45e3b5e672b0231d55d80ed99b126aa942a04ca1d561c07147b71c80ec3b
+commands: WebUI 点击指定的安全与稳定性更新卡并检查安装后页面、SSH、运行内核与 reboot-required 状态
+exit: NOT APPLICABLE: UI 操作没有宿主进程退出码；页面状态明确转为“已安装”，且设备继续提供 WebUI/SSH、无 reboot-required
+scope: 指定更新卡从待安装到已安装；fnOS 1.2.1011 继续运行
+not_covered: fnOS 1.2.1202 整版更新、补丁内容/CVE 效果、重启后的新版内核行为
+```
+
+```umi-evidence
+level: L3
+claim: 源码 18a4575 全量刷入后安装 fnOS 单独的 2026-11 安全与稳定性更新卡，并检查设备启动、SSH、Docker、UPS 与防火墙后台状态
+result: FAIL
+date: 2026-12-10
+environment: Windows 主机、Android platform-tools Fastboot、USB NCM/ACM、Xiaomi 10 Umi CSOT、fnOS 1.2.1011 用户态、SSH/WebUI
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: 18a45752420dffe82f6a30b4b5e8c7ea81f30180
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS 1.2.1011 UEFI ISO trimfs.tgz；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；boot.img SHA-256 8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d；dtbo.img SHA-256 47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9；rootfs.simg SHA-256 af7e45e3b5e672b0231d55d80ed99b126aa942a04ca1d561c07147b71c80ec3b
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 本次对话中用户明确授权 Umi 全量写入 dtbo、userdata、boot，并要求安装该安全与稳定性更新卡
+artifact_sha256: af7e45e3b5e672b0231d55d80ed99b126aa942a04ca1d561c07147b71c80ec3b
+commands: 私有包 flash-local.ps1 全量刷写并重启；ACM 摘要采集；WebUI 安装指定更新卡；SSH 查询 Docker CLI/API、systemd 状态、UPS/firewall/共享服务 journal 与包版本
+exit: FAIL：刷写脚本各分区与重启均 OKAY；更新卡 UI 显示“已安装”；Docker API 成功且无 failed units；但 WebDAV 在 TrimRPC 注册 2/3 服务时 panic，USB boot-summary 的 blockdev 摘要调用持续报错
+scope: 全量物理刷写；项目内核启动、Btrfs、NCM/WebUI、SSH、指定更新卡 UI 状态、Docker 服务/API、UPS NUT 条件跳过、防火墙服务与规则、共享服务状态
+not_covered: fnOS 1.2.1202 整版升级、补丁 CVE/安全效果独立验证、UPS 设备通信和断电动作、主机防火墙流量规则、容器创建/镜像拉取、WebDAV 端到端、Wi-Fi、USB Host、OTA、长期稳定性
 ```

@@ -2,13 +2,25 @@
 
 本文件记录在真机上确认、尚未修复的原生镜像问题。记录只用于存档和排期，不代表已修复或已验收；原始 journal 留在本地，不随本文件提交。
 
+## 2026-12-10 USB boot-summary 的 blockdev 参数错误
+
+源码 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 的 `dtbo_digest()` 执行 `blockdev --getsize64 -- "$part"`。Umi 真机的 util-linux `blockdev` 将独立的 `--` 解析成未知命令，journal 每约 10 秒记录 `blockdev: Unknown command: --`，`dtbo_sha256` 因此保持 `unavailable`。周期摘要仍输出，其余服务字段可读；本次启动摘要的内核 warning 分类为 USB、storage、display 均为 0。该问题未阻止启动，但使 DTBO 运行时摘要不可用，当前未修复。
+
+## 2026-12-10 WebDAV TrimRPC 注册时序仍失败
+
+源码 `18a4575` 的第四次全量刷写后，`umi-share-tls.service`、`smbftpd.service`、`share_service.service` 为 active；`webdav.service` 在 TrimRPC 只注册 2/3 个权限服务时 panic（`request:3, received:2`），最终 inactive。此次现象与 2026-12-09 的 WebDAV 问题相同，仍未完成端到端验收。详见[最新刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+
+## 2026-12-10 NUT 与主机防火墙观察
+
+NUT 的 `/etc/nut/ups.conf` 未定义 UPS，`nut-driver-enumerator` 报无设备配置，`nut-server`/`nut-monitor` 按条件跳过；没有 UPS 硬件配置时不据此判定 UPS 读数或断电行为。`firewalld`/`iptables` 服务不存在，`nftables.service` inactive/disabled；可见规则仅为 Docker 创建，主机 `INPUT`/`OUTPUT` 默认 ACCEPT。本次没有观察到独立防火墙服务报错，也没有通过流量用例验证防火墙。
+
 ## 2026-12-09 UEFI ISO 用户态首次启动
 
 第三次刷写的完整结果见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。源码提交 `1d9b458` 已包含首次 host key 生成、受控 TLS 身份及未配置存储时跳过 Docker 的适配，并已在 Umi 真机全量刷写。host keys 与 TLS helper 均通过启动检查；Docker daemon/API 可用。新发现的启动限流与 WebDAV RPC 时序问题，以及后续修复状态如下。
 
 - SSH 首启时报 `no hostkeys available`，TCP 22 主动拒绝。提交 `1d9b458` 的 `umi-ssh-hostkeys.service` 已在真机生成密钥，SSH 登录成功。
 - `umi-share-tls.service` 因 ISO 自带的 `/usr/trim/etc/ssl.key/ca.key` 权限过宽而退出的问题已解决：重构包的本地 TLS 身份准备服务成功。但 WebDAV 启动时 TrimRPC 只注册了 2/3 个请求服务，发生 `not all services ready, request:3, received:2` panic 并退出；当前仍未完成 WebDAV/FTPS 端到端验证。
-- `dockermgr --prepare-docker-config` 作为 `ExecCondition` 可在数据根尚未选择时跳过 Docker。真机随后确认 `docker.service` active，`docker info` 成功，数据根 `/vol1/docker` 位于已挂载 Btrfs 上；同时 `docker.socket` 因开机自动激活过早、反复触发上述跳过而达到 `service-start-limit-hit`。Docker DNS 等待前置脚本也因 Umi USB 网络不下发 DNS，等待 60 秒后报错；该步骤被忽略，dockerd 随后仍启动。当前源码移除该 socket 开机启用链接和无效 DNS 前置等待，主机适配测试通过；新镜像构建与真机复验仍待完成。当前没有镜像/容器，本次未拉取或运行容器。
+- `dockermgr --prepare-docker-config` 作为 `ExecCondition` 可在数据根尚未选择时跳过 Docker。首次实机记录中，`docker.socket` 因开机自动激活过早达到 `service-start-limit-hit`，DNS 等待前置脚本也因 Umi USB 网络不下发 DNS 而超时；dockerd 随后仍启动。源码 `18a4575` 移除该 socket 开机启用链接和无效 DNS 前置等待；2026-12-10 新包构建与真机复验结果见下方：Docker daemon/API 通过、socket 未失败、DNS 前置等待未出现。历史记录保留；当前包仍未验证容器创建、镜像拉取或重启恢复。
 - `/boot/board.json` 缺失导致 LED/GPIO 单元跳过和风扇脚本报错；没有核实适用于 Umi 的正确板级配置，风扇/热管理仍 UNKNOWN。
 
 ## 2026-12-09 WebDAV / FTP 当前状态
