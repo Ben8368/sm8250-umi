@@ -179,6 +179,11 @@ class NativeRootfsTests(unittest.TestCase):
                 self.assertIn(f"ExecStart={command}\n", unit.read_text())
                 self.assertEqual(unit.stat().st_mode & 0o111, 0)
                 self.assertEqual((root / services.service_dropin(path)).read_text(), dropin)
+            webdav = (root / services.service_dropin("etc/systemd/system/webdav.service")).read_text()
+            self.assertIn("Wants=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
+            self.assertIn("After=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
+            for socket in services.WEB_DAV_RPC_SOCKETS:
+                self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", webdav)
             tfa = root / services.service_dropin("etc/systemd/system/trim_tfa.service")
             self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
             self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "

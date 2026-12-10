@@ -24,15 +24,25 @@ DONOR_MODULE_REQUESTS = {
 }
 SHARE_TLS = "umi-share-tls.service"
 SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
+WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
+WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
+WEB_DAV_RPC_READY = (
+    "[Unit]\nWants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "[Service]\nExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
+    "'until " + " && ".join(
+        f"[ -S /run/trim_app_cgi/{socket} ]" for socket in WEB_DAV_RPC_SOCKETS
+    ) + "; do sleep 0.2; done'\n"
+)
 RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
                     "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
                     "'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n")
 NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/trim_init.service": (
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
-    # Type=simple does not wait for the socket. These clients exit if their
-    # initial connection races rpc_broker at startup.
-    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + RPC_BROKER_READY),
+    # Type=simple marks RPC clients started before their endpoints register.
+    # WebDAV needs all three permission services, not only rpc_broker's socket.
+    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_READY),
     "etc/systemd/system/multiple-downloads.service": (
         "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
     # Type=simple also precedes network RPC registration. On a cold boot the
