@@ -5,7 +5,7 @@
 | ID | 风险 | 影响 | 关闭条件 |
 | --- | --- | --- | --- |
 | R-001 | 6.18.67 `csot-90` 包没有真机验收 | 无法声称新内核可用 | 授权后有绑定该包摘要的 L3 记录（[WP-01](implementation-plan.md)） |
-| R-002 | WebDAV 的 fnOS 管理开关、认证文件访问及 FTPS 尚无真机端到端结果；HTTP 5005 提供明文 Basic challenge | 共享服务可用性和凭据传输保护未知 | WebDAV 开关、TLS 认证文件访问、HTTP 端口被禁用/安全重定向、FTPS TLS/访问记录（WP-02/WP-10） |
+| R-002 | WebDAV UI 开启动作曾报错但刷新后状态为开；报错原因、认证文件访问及 FTPS 尚无真机端到端结果；HTTP 5005 提供明文 Basic challenge | 共享服务可用性和凭据传输保护未知 | WebDAV 开关状态与无误提示一致、TLS 认证文件访问、HTTP 端口被禁用/安全重定向、FTPS TLS/访问记录（WP-02/WP-10） |
 | R-003 | UEFI 到 Linux 的交接未测；FDT 审计仅覆盖 IPC SHM 与 BOOT INFO，不含 REUSE、CMA、MEMRSV | 交接可能破坏未审计的保留内存 | 保留区核对补全，再有 `ExitBootServices()` 与内核接管记录（WP-04） |
 | R-004 | GPU 默认 OPP 上限与热管理未从最终 DTB 核实 | 长时间运行的功耗与温度风险未知 | 最终 DTB 解析结果写入能力表（WP-03） |
 | R-005 | 原生镜像是否安装并启用电量上限服务未知 | 长期插电的电池保护未知 | 镜像审计或真机记录确认（WP-03） |

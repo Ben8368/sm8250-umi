@@ -334,3 +334,35 @@ exit: NOT APPLICABLE: 多步真机验收没有单一总退出码；Fastboot 刷�
 scope: 完整 dtbo/userdata/boot 刷写与启动；项目内核、Btrfs、NCM/ACM/WebUI；SSH home 首登创建；WebDAV 不再冷启动自动竞态，手动运行超过四分钟；HTTP/HTTPS Basic challenge 与 HTTPS 证书匹配
 not_covered: fnOS WebUI 管理的 WebDAV 开关；认证 PROPFIND 与文件读写；客户端对私有 TLS 证书的信任；HTTP 5005 认证行为；FTPS；配置存储后的 Docker；OTA、外设和长期稳定性
 ```
+
+## 2026-12-10 WebDAV WebUI 开启状态复验
+
+用户报告 WebDAV 开关点击后提示错误。助手首次读取页面时开关为关；刷新并重新打开“文件共享协议 → WebDAV”后，页面开关显示为开。SSH 只读检查确认 `webdav.service` 为 `enabled/active/running`、`Result=success`、`NRestarts=0`；5005 与 5006 均监听，`systemctl --failed` 为 0。用户选择的开启状态保持启用，未由助手停止服务。
+
+设备 journal 在 17:59:06、17:59:07 记录 `share_service: Not found service webdav.service`；systemd 于 17:59:07 开始启动，并于 17:59:22 报告启动完成。两端口的匿名 `PROPFIND Depth: 0` 均返回 `401 Unauthorized` 与 Basic challenge，curl 退出码为 0；本次没有发送认证凭据。点击时的弹窗文本未采集，当前证据只能确认服务最终启用且页面刷新后与后台状态一致，不能确认提示错误的准确原因。
+
+本次范围为 fnOS WebUI 开启后的最终持久状态、systemd 运行状态和未认证 WebDAV listener 响应。明文 HTTP 5005 的认证传输安全、HTTPS 证书客户端信任、认证文件操作及 FTPS 仍未覆盖。精选现场记录 SHA-256：`db522b069d3001da1c2fcbc9c0c1412ed2012363d36f899dd5e20f1a7a47a556`，原始系统日志仍留在本地忽略目录。
+
+```umi-evidence
+level: L3
+claim: 在 d64d056 Umi fnOS 镜像上复验 WebDAV WebUI 开启后的持久状态与服务运行
+result: PASS
+date: 2026-12-10
+environment: Xiaomi 10 Umi CSOT、fnOS 1.2.1011 WebUI、SSH、USB NCM
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: d64d05689e4de60531f83da0e9b24cd7cc2674e8
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS ARM UEFI ISO 1.2.1011 trimfs.tgz SHA-256 a4b69d44356f024bb60bbc951f65ba7999f81bf329ee1c0c25ed6626dfdc8390；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；boot.img SHA-256 8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d；dtbo.img SHA-256 47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9；rootfs.simg SHA-256 f9f0ab5a71825bdf5f507ebb1b1aa63553a867ba9194d781260a373b8c83ea3a
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 用户本人通过 fnOS WebUI 操作 WebDAV 开关；助手只读检查设备状态
+artifact_sha256: f9f0ab5a71825bdf5f507ebb1b1aa63553a867ba9194d781260a373b8c83ea3a
+commands: WebUI 刷新后检查开关；SSH systemctl/journalctl/ss 检查；USB NCM curl 匿名 PROPFIND
+exit: NOT APPLICABLE: WebUI 与多条 SSH 检查没有单一总退出码；systemd 显示 enabled/active、无重启，两个匿名 PROPFIND 请求返回 401 且 curl 退出码均为 0
+scope: WebUI 开启状态刷新后显示为开；webdav.service enabled/active、5005/5006 监听、无 failed units；匿名 HTTP/HTTPS PROPFIND 返回 Basic challenge
+not_covered: 点击时错误弹窗的确切文本和原因；认证 PROPFIND 与文件读写；HTTP 5005 明文认证安全；HTTPS 客户端证书信任；FTPS；Docker、OTA、外设和长期稳定性
+```

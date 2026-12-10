@@ -17,7 +17,7 @@
 
 ## WP-09/WP-10 当前进度（2026-12-10）
 
-私有候选包 `umi-flash-d64d05689e4de60531f83da0e9b24cd7cc2674e8` 已完成 `dtbo → userdata → boot → reboot` 全量刷写，项目内核 `6.18.67-csot90-sm8250` 启动并挂载 Btrfs；NCM/ACM、WebUI 与 SSH 可用，首次 SSH 登录创建 `/home/xiaoluo`（0700）。WebDAV 的 donor 自动启动链接已移除，首启没有 TrimRPC panic；手动启动稳定超过 4 分钟，HTTP/HTTPS 端口与设备 TLS 证书身份检查通过。fnOS WebUI 激活、认证文件访问、FTPS 及配置存储后的 Docker 尚未验收，WP-10 继续开放。源码 `d64d056` 已推送 PR #18；当前 head 的 6 项 CI 全绿。完整记录与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+私有候选包 `umi-flash-d64d05689e4de60531f83da0e9b24cd7cc2674e8` 已完成 `dtbo → userdata → boot → reboot` 全量刷写，项目内核 `6.18.67-csot90-sm8250` 启动并挂载 Btrfs；NCM/ACM、WebUI 与 SSH 可用，首次 SSH 登录创建 `/home/xiaoluo`（0700）。WebDAV 手动运行稳定超过 4 分钟；用户从 WebUI 开启时报告错误，重载后开关为开、服务为 enabled/active，端口可访问。`share_service` 在启动前记录 `Not found service`，弹窗具体原因仍待查；认证文件访问、FTPS 及配置存储后的 Docker 尚未验收，WP-10 继续开放。源码 `d64d056` 已推送 PR #18；当前 head 的 6 项 CI 全绿。完整记录与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
 
 ## WP-08 迁移边界
 
