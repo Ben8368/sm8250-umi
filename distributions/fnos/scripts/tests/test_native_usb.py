@@ -19,6 +19,11 @@ spec.loader.exec_module(capture)
 
 
 class NativeUsbTests(unittest.TestCase):
+    def test_dtbo_size_uses_blockdev_compatible_arguments(self):
+        script = (overlay / "usr/local/sbin/umi-usb-bootlog").read_text()
+        self.assertIn('blockdev --getsize64 "$part"', script)
+        self.assertNotIn("blockdev --getsize64 --", script)
+
     def test_new_console_never_accepts_input(self):
         for pid in (0x0103, 0x0104):
             with self.subTest(pid=pid):
