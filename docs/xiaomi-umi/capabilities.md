@@ -2,7 +2,7 @@
 
 本表是设备能力与状态的唯一权威位置；证据口径见 [QUALITY](../QUALITY.md)，内核与镜像的当前阶段见 [CONTEXT](../CONTEXT.md)。
 
-核对日期：2026-12-09。状态用语：已规划、实验性、已实现待验证、已验证（限定环境）、不支持、已退役。
+核对日期：2026-12-10。状态用语：已规划、实验性、已实现待验证、已验证（限定环境）、不支持、已退役。
 
 - “已验证（限定环境）”只覆盖所列构建、面板与镜像，不外推到其他内核版本、profile、面板或固件。
 - 无法从最终 DTB、配置或已验证产物确认的默认值写 UNKNOWN，不用上游历史参数补。
@@ -15,7 +15,7 @@
 | abl-linux-boot | ABL → Android Boot v2 → Linux、initramfs、Umi DTB | 已验证（限定环境） | [Btrfs P0](evidence/btrfs-p0/README.md)、[RAM 探针](ram-probe.md)、[历史 Release](release.md)、[6.18.67 fnOS 启动](evidence/fnos-uefi-iso-boot-20261209/README.md) | CSOT 面板；历史构建 6.18.60/65/66，另在 2026-12-09 的私有 fnOS ISO 用户态包中真机启动 6.18.67；只覆盖该 Umi 与本次输入，不外推到其他镜像或硬件；每个新构建需原厂 DTBO 预检与独立验收 |
 | kernel-stable-6-18 | 自动选最高正式 6.18.y 的完整构建（6.18.67 `csot-90`） | 已实现待验证 | [Actions 运行 47749536037](https://github.com/Ben8368/sm8250-umi/actions/runs/47749536037)、[6.18.67 fnOS 启动](evidence/fnos-uefi-iso-boot-20261209/README.md) | L2：Actions 构建、NAS 模块包与 Recovery 测试通过；L3：6.18.67 `csot-90` 随私有 fnOS ISO 用户态包在一台 Umi 启动并挂载 Btrfs；完整原生镜像、外设回归和 OTA 未验收 |
 | fnos-native-image | 原生 fnOS ARM64 镜像（官方包离线组装，Btrfs） | 已验证（限定环境） | [真机验收](../flash-acceptance.md)、[存储布局](../umi-storage-layout.md) | 2026-11-27 历史镜像（Linux 6.18.65、`csot-90`）的刷写、WebUI、存储与重启恢复；新构建未验证 |
-| fnos-iso-userland-umi | 项目 CSOT 内核 + fnOS ARM UEFI ISO 1.2.1011 `trimfs.tgz` 用户态（私有实验） | 实验性 | [全量刷写、串口、SSH 与更新卡验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | 2026-12-10 源码 `18a4575` 全量刷写；项目内核、Btrfs、NCM/ACM、WebUI、SSH 和 Docker API 可用，Docker socket 启动限流已消失；fnOS 单独安全更新卡显示已安装，整版 1.2.1202 未安装。WebDAV TrimRPC panic 与 boot-summary 的 `blockdev --` 错误仍在。UPS 开关开但无外接 UPS/NUT 配置；防火墙开且 XDP 程序已挂载，但规则默认放行、未测试拦截；完整服务集 FAIL。不代表 ISO 全面兼容、OTA 支持或可发布 |
+| fnos-iso-userland-umi | 项目 CSOT 内核 + fnOS ARM UEFI ISO 1.2.1011 `trimfs.tgz` 用户态（私有实验） | 实验性 | [全量刷写、串口、SSH 与更新卡验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | 2026-12-10 源码 `18a4575` 全量刷写；项目内核、Btrfs、NCM/ACM、WebUI、SSH 和 Docker API 可用，Docker socket 启动限流已消失；fnOS 单独安全更新卡显示已安装，整版 1.2.1202 未安装。WebDAV 三项 TrimRPC readiness 与 boot-summary `blockdev --` 源码修复已有针对性主机回归通过，尚未重建、刷机复验；此前镜像整体结果仍为 FAIL。UPS 开关开但无外接 UPS/NUT 配置；防火墙开且 XDP 程序已挂载，但规则默认放行、未测试拦截。不代表 ISO 全面兼容、OTA 支持或可发布 |
 | fnos-ota | 原生 fnOS OTA | 实验性 | [方案](native-ota.md)、[实测摘要](evidence/ota-20261202/README.md) | 仅一台设备、`csot-90`、1.1.31 → 1.2.1202 混合包，启动仍用 Umi 内核；存储重新配置后 Docker 曾启动，硬件转码失败；非空数据卷、容器持久性与其他升级组合未验证 |
 | display-csot-60 | CSOT 1080×2340 @ 60 Hz 原生显示 | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[RAM 探针](ram-probe.md) | RAM 启动可见横屏控制台；DRM 回调采样超时；物理扫描频率未测 |
 | display-csot-90 | CSOT 1080×2340 @ 90 Hz 原生显示（默认 profile） | 已验证（限定环境） | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md)、[Btrfs P0](evidence/btrfs-p0/README.md) | RAM 启动可见控制台，91 次回调均值 89.801 Hz；物理扫描频率未测；2026-11-25 旧 fnOS 镜像曾黑屏 |
@@ -26,7 +26,7 @@
 | gpu-adreno650 | Adreno 650 渲染（Turnip） | 已实现待验证 | [RAM 探针](ram-probe.md) | RAM 探针可查 GPU 芯片 ID；默认 OPP 上限与热管理 UNKNOWN（R-004） |
 | venus-codec | Venus 视频编解码 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[overlay](../rootfs-overlays.md) | 发行版集成可选；OTA 后硬件转码失败；完整回归未通过 |
 | docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md)、[刷写验收](../flash-acceptance.md) | 2026-12-10 源码 `18a4575` 真机：`docker.service` active/running、Docker 28.2.2 API 可用、数据根 `/vol1/docker`、`overlay2`，0 镜像/容器；`docker.socket` inactive 符合不启用 eager activation 的策略，systemd 无 failed units。未运行容器、拉取镜像或验证重启恢复 |
-| webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | 新重构包上 TLS 准备服务成功；WebDAV 真机启动因 TrimRPC 依赖未就绪 panic 并退出；FTPS 与端到端访问未验证（R-002） |
+| webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | TLS 准备服务真机成功；WebDAV TrimRPC 启动源码已增加依赖排序与三 socket readiness 门禁，主机回归通过，尚未新包真机复验；FTPS 与端到端访问未验证（R-002） |
 | samba | Samba `smbd` | 已验证（限定环境） | [已知问题](../known-issues.md) | 仅 2026-11-27 一次记录：服务运行；未覆盖共享访问与 ACL |
 | charge-limit | 电量上限服务 | 已实现待验证 | [验收步骤](../flash-acceptance.md) | 脚本默认 75/70，主机测试通过；原生镜像是否安装 UNKNOWN（R-005） |
 | charging-pd-pps | 有线固定 PD、BQ25970 PPS | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `lab-90` 的 `off` RAM 镜像缺少绑定当前源码的可复核离线验收记录；真机 NOT RUN |
