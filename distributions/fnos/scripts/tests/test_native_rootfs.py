@@ -73,7 +73,8 @@ class NativeRootfsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             root = work / "staging"
-            for name in ("etc/systemd/system", "etc/initramfs-tools", "etc/apt", "usr/lib/systemd/system",
+            for name in ("etc/systemd/system", "etc/initramfs-tools", "etc/apt", "etc/pam.d",
+                         "usr/lib/systemd/system", "usr/lib/aarch64-linux-gnu/security",
                          "usr/lib/modules/old",
                          "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
@@ -108,6 +109,9 @@ class NativeRootfsTests(unittest.TestCase):
             (root / "etc/modules-load.d/modules.conf").symlink_to("../modules")
             (root / "etc/passwd").write_text("Debian-exim:x:106:117::/var/spool/exim4:/usr/sbin/nologin\n")
             (root / "etc/group").write_text("adm:x:4:\n")
+            (root / services.PAM_COMMON_SESSION).write_text(
+                "session required pam_unix.so\nsession optional pam_systemd.so\n")
+            (root / services.PAM_MKHOMEDIR_MODULE).touch()
             wsdd2 = root / services.WSD_DAEMON
             wsdd2.touch(mode=0o755)
             (root / services.WSD_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/wsdd2 -4\n")
@@ -184,6 +188,11 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertIn("After=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
             for socket in services.WEB_DAV_RPC_SOCKETS:
                 self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", webdav)
+            self.assertIn(f"done; sleep {services.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
+            pam_session = (root / services.PAM_COMMON_SESSION).read_text()
+            self.assertIn(services.PAM_MKHOMEDIR_LINE, pam_session)
+            self.assertLess(pam_session.index(services.PAM_MKHOMEDIR_LINE),
+                            pam_session.index("pam_systemd.so"))
             tfa = root / services.service_dropin("etc/systemd/system/trim_tfa.service")
             self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
             self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "

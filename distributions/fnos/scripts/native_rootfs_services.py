@@ -26,13 +26,17 @@ SHARE_TLS = "umi-share-tls.service"
 SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
 WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
 WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
-WEB_DAV_RPC_READY = (
+WEB_DAV_RPC_STARTUP_GRACE_SECONDS = 15
+# These sockets exist before every TrimRPC client has registered. The device
+# panic was at 0.6 s after the last provider unit became active; wait briefly
+# after the socket gate to avoid racing those registrations on cold boot.
+WEB_DAV_RPC_STARTUP = (
     "[Unit]\nWants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
     "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
     "[Service]\nExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
     "'until " + " && ".join(
         f"[ -S /run/trim_app_cgi/{socket} ]" for socket in WEB_DAV_RPC_SOCKETS
-    ) + "; do sleep 0.2; done'\n"
+    ) + f"; do sleep 0.2; done; sleep {WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n"
 )
 RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
                     "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
@@ -42,7 +46,7 @@ NATIVE_SERVICE_POLICY = {
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
     # Type=simple marks RPC clients started before their endpoints register.
     # WebDAV needs all three permission services, not only rpc_broker's socket.
-    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_READY),
+    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_STARTUP),
     "etc/systemd/system/multiple-downloads.service": (
         "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
     # Type=simple also precedes network RPC registration. On a cold boot the
@@ -198,6 +202,38 @@ def apply_native_service_policy(root):
     tmpfiles.chmod(0o644)
     install_file_monitor_policy(root)
     remove_docker_socket_autoactivation(root)
+    install_pam_mkhomedir(root)
+
+
+PAM_COMMON_SESSION = "etc/pam.d/common-session"
+PAM_MKHOMEDIR_MODULE = "usr/lib/aarch64-linux-gnu/security/pam_mkhomedir.so"
+PAM_MKHOMEDIR_LINE = "session required pam_mkhomedir.so skel=/etc/skel umask=0077"
+
+
+def install_pam_mkhomedir(root):
+    session = inside(root, PAM_COMMON_SESSION)
+    module = inside(root, PAM_MKHOMEDIR_MODULE)
+    if session.is_symlink() or not session.is_file():
+        raise ValueError(f"Expected a donor PAM session stack at {PAM_COMMON_SESSION}")
+    if module.is_symlink() or not module.is_file():
+        raise ValueError(f"Missing ARM64 PAM home creation module: {PAM_MKHOMEDIR_MODULE}")
+
+    lines = session.read_text(encoding="utf-8").splitlines(keepends=True)
+    existing = [line.strip() for line in lines if "pam_mkhomedir.so" in line]
+    if existing:
+        if existing != [PAM_MKHOMEDIR_LINE]:
+            raise ValueError(f"Unexpected PAM home creation policy in {PAM_COMMON_SESSION}")
+        return
+
+    insertion = next((index + 1 for index, line in enumerate(lines)
+                      if line.split()[:2] == ["session", "required"] and
+                      "pam_unix.so" in line.split()), None)
+    if insertion is None:
+        raise ValueError(f"Donor PAM session stack changed: {PAM_COMMON_SESSION}")
+    lines.insert(insertion, PAM_MKHOMEDIR_LINE + "\n")
+    mode = session.stat().st_mode & 0o777
+    replace_file(session, "".join(lines))
+    session.chmod(mode)
 
 
 def remove_docker_socket_autoactivation(root):
