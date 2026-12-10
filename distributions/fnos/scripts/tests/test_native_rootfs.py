@@ -95,6 +95,9 @@ class NativeRootfsTests(unittest.TestCase):
             docker_socket_want = root / services.DOCKER_SOCKET_ENABLEMENT
             docker_socket_want.parent.mkdir(parents=True, exist_ok=True)
             docker_socket_want.symlink_to(services.DOCKER_SOCKET_TARGET)
+            webdav_want = root / services.WEB_DAV_AUTOSTART
+            webdav_want.parent.mkdir(parents=True, exist_ok=True)
+            webdav_want.symlink_to(services.WEB_DAV_AUTOSTART_TARGET)
             for path, (command, _) in services.NATIVE_SERVICE_POLICY.items():
                 unit = root / path
                 unit.write_text(f"[Service]\nExecStart={command}\nEnvironmentFile=-/etc/nut/nut.conf\n")
@@ -176,6 +179,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertFalse(donor_getty_want.is_symlink())
             self.assertFalse(docker_socket_want.exists())
             self.assertFalse(docker_socket_want.is_symlink())
+            self.assertFalse(webdav_want.exists())
+            self.assertFalse(webdav_want.is_symlink())
             self.assertEqual((root / "etc/systemd/system" / services.DONOR_GETTY).readlink(), Path("/dev/null"))
             self.assertEqual((root / services.WSD_DROPIN).read_text(), services.WSD_CONFIG)
             for path, (command, dropin) in services.NATIVE_SERVICE_POLICY.items():

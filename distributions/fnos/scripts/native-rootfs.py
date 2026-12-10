@@ -27,6 +27,7 @@ from native_rootfs_services import (
     EXIM_LOG_POLICY, EXIM_TMPFILES,
     FILE_MONITOR_DBUS, FILE_MONITOR_POLICY,
     NATIVE_SERVICE_POLICY, RAID_GLIBC_DIR, WSD_CONFIG, WSD_DAEMON, WSD_DROPIN,
+    WEB_DAV_AUTOSTART,
     apply_native_service_policy, fix_donor_boot_services, remove_donor_module_requests, service_dropin,
 )
 
@@ -391,6 +392,9 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 usb_want = f"/{NATIVE_WANTS}/{USB_ACM_UNIT}"
                 if guest.is_symlink(usb_want) or guest.exists(usb_want):
                     raise ValueError("Umi USB gadget must be started by the UDC event")
+                webdav_want = f"/{WEB_DAV_AUTOSTART}"
+                if guest.is_symlink(webdav_want) or guest.exists(webdav_want):
+                    raise ValueError("fnOS share_service must control WebDAV activation")
                 if guest.readlink(f"/{NATIVE_WANTS}/{ROOT_GROW_UNIT}") != f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}":
                     raise ValueError(f"Umi service is not enabled: {ROOT_GROW_UNIT}")
                 if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):

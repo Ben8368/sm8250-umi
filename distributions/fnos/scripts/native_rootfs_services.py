@@ -27,6 +27,8 @@ SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
 WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
 WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
 WEB_DAV_RPC_STARTUP_GRACE_SECONDS = 15
+WEB_DAV_AUTOSTART = Path("etc/systemd/system/multi-user.target.wants/webdav.service")
+WEB_DAV_AUTOSTART_TARGET = Path("/etc/systemd/system/webdav.service")
 # These sockets exist before every TrimRPC client has registered. The device
 # panic was at 0.6 s after the last provider unit became active; wait briefly
 # after the socket gate to avoid racing those registrations on cold boot.
@@ -202,6 +204,7 @@ def apply_native_service_policy(root):
     tmpfiles.chmod(0o644)
     install_file_monitor_policy(root)
     remove_docker_socket_autoactivation(root)
+    remove_webdav_autoactivation(root)
     install_pam_mkhomedir(root)
 
 
@@ -243,6 +246,15 @@ def remove_docker_socket_autoactivation(root):
     # dockerd binds /run/docker.sock itself when dockermgr starts the service
     # after storage is selected. The eager socket repeatedly activates a
     # service whose data-root ExecCondition is expected to skip on first boot.
+    want.unlink()
+
+
+def remove_webdav_autoactivation(root):
+    want = inside(root, WEB_DAV_AUTOSTART.parent) / WEB_DAV_AUTOSTART.name
+    if not want.is_symlink() or want.readlink() != WEB_DAV_AUTOSTART_TARGET:
+        raise ValueError("Donor WebDAV autostart changed; review service ownership before adapting")
+    # fnOS share_service owns WebDAV enablement. An eager donor target link
+    # races its first-boot protocol-state reconciliation and cancels ExecStartPre.
     want.unlink()
 
 
