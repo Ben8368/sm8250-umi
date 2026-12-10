@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-02](implementation-plan.md)：重建并全量刷写包含 WebDAV TrimRPC readiness 修复的镜像，完成 WebDAV/FTPS 真机端到端验收；完整物料与预检未就绪前不请求 Fastboot。RAM 启动不算验收。
+1. [WP-09/WP-10](implementation-plan.md)：完整刷写已构建并通过 L2 镜像、RootFS 与 DTBO 预检的 `2eb66a4` 私有候选包，复验 WebDAV/FTPS、USB 启动摘要和已知服务问题；未刷入前不记 L3，RAM 启动不算验收。
 2. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。
 3. [WP-04](implementation-plan.md)：补全 UEFI 保留区核对，再分阶段验证 Linux EFI Stub 与 `ExitBootServices()`。

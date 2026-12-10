@@ -15,6 +15,10 @@
 | WP-09 | 当前项目 `csot-90` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | 先构建并审计完整镜像，再进行 `dtbo → userdata → boot` 写入和重启；分别记录内核与用户态。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
 | WP-10 | 修复 UEFI ISO 用户态首启 SSH/TLS 问题，复建并诊断 Docker | [WP-09 失败记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 构建和校验新镜像后再安排全量刷入；核对 SSH host keys、WebDAV/FTPS TLS 身份，选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
 
+## WP-09/WP-10 当前进度（2026-12-10）
+
+私有候选包 `umi-flash-2eb66a4` 已由源码 `2eb66a42cb179b1567b8d7ab552dc60757fa9d9e` 构建，RootFS Btrfs 检查、boot/kernel/UUID 绑定、600 个模块与 vermagic、WebDAV/USB 修复、sparse 展开、Windows 离线包校验均通过；原厂 DTBO index 11 对候选 boot DTB 的 `--protect-live` 预检通过。完整刷写和新镜像 L3 尚未执行；旧 `18a4575` 的失败仍按原始证据保留。下一步只做已授权的 `dtbo → userdata → boot → reboot` 全量安装验收，不用 RAM 启动。
+
 ## WP-08 迁移边界
 
 - 先试迁稳定且范围小的变更，例如触摸配置用的 GPI DMA 匹配项；按子系统拆分功能补丁与 DTS、绑定和构建接线。板级差异归设备层，可复用 SoC 修复归平台层。Python 继续负责按 profile 选择补丁、检查和输入相关的生成，不把 donor 内容固化进补丁。

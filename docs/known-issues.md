@@ -2,17 +2,17 @@
 
 本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源代码修复在新镜像完成全量刷写和复验前，不计为真机通过。原始 journal 留在本地，不随本文件提交。
 
-## 2026-12-10 USB boot-summary 的 blockdev 参数错误（源码已修复，待刷机复验）
+## 2026-12-10 USB boot-summary 的 blockdev 参数错误（候选包 L2 通过，待刷机复验）
 
 源码 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 的 `dtbo_digest()` 原先执行 `blockdev --getsize64 -- "$part"`。Umi 真机的 util-linux `blockdev` 将独立的 `--` 解析成未知命令，journal 每约 10 秒记录 `blockdev: Unknown command: --`，`dtbo_sha256` 因此保持 `unavailable`。周期摘要仍输出，其余服务字段可读；本次启动摘要的内核 warning 分类为 USB、storage、display 均为 0。
 
-当前源码已改为 `blockdev --getsize64 "$part"`，并增加参数回归检查。`test_native_usb.py` 在 WSL 运行通过。现有 18a4575 镜像仍包含旧命令；该修复尚未进入新包，也未在真机复验，运行时摘要是否能读出 DTBO 大小仍待 L3 确认。
+当前源码已改为 `blockdev --getsize64 "$part"`，并增加参数回归检查。私有候选包 `umi-flash-2eb66a4` 已包含此修复；RootFS 审计、模块审计、sparse 扩展和 Windows 离线包校验通过。旧 `18a4575` 安装镜像仍包含旧命令；新候选尚未刷入，运行时摘要能否读出 DTBO 大小仍待 L3 确认。
 
-## 2026-12-10 WebDAV TrimRPC 注册时序（源码已修复，待刷机复验）
+## 2026-12-10 WebDAV TrimRPC 注册时序（候选包 L2 通过，待刷机复验）
 
 源码 `18a4575` 的第四次全量刷写后，`umi-share-tls.service`、`smbftpd.service`、`share_service.service` 为 active；`webdav.service` 在 TrimRPC 只注册 2/3 个权限服务时 panic（`request:3, received:2`），最终 inactive。journal 显示 panic 所需服务为 `com.trim.main`、`com.trim.usersrv`、`com.trim.sysinfo`；启动时 WebDAV 先于这些服务完成注册。运行时 `/run/trim_app_cgi/trim`、`usersrv`、`sysinfo` 分别对应三个 RPC socket。
 
-当前源码为 WebDAV 显式排序并拉起 `trim_main.service`、`usersrv.service`、`sysinfo_service.service` 与 `rpc_broker.service`，并在启动前等待 broker 和三个服务 socket 均出现，最多等待 60 秒。`test_native_rootfs.py` 在 WSL 运行通过。现有 18a4575 镜像仍有该启动失败；源码修复尚未通过新包的真机复验，WebDAV/FTPS 端到端验收仍未完成。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+当前源码为 WebDAV 显式排序并拉起 `trim_main.service`、`usersrv.service`、`sysinfo_service.service` 与 `rpc_broker.service`，并在启动前等待 broker 和三个服务 socket 均出现，最多等待 60 秒。私有候选包 `umi-flash-2eb66a4` 的 RootFS 服务策略审计通过，包含上述 readiness drop-in；旧 `18a4575` 镜像仍有该启动失败，新候选尚未刷入。WebDAV/FTPS 端到端验收仍待 L3。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
 
 ## 2026-12-10 NUT 与主机防火墙观察
 
