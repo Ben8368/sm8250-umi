@@ -232,3 +232,69 @@ exit: NOT APPLICABLE: Fastboot、WebUI 与 SSH 检查由多条命令组成，没
 scope: 全量物理刷写；项目内核启动、Btrfs、NCM/WebUI、SSH、指定更新卡 UI 状态、Docker 服务/API、UPS NUT 条件跳过、防火墙服务与规则、共享服务状态
 not_covered: fnOS 1.2.1202 整版升级、补丁 CVE/安全效果独立验证、UPS 设备通信和断电动作、主机防火墙流量规则、容器创建/镜像拉取、WebDAV 端到端、Wi-Fi、USB Host、OTA、长期稳定性
 ```
+
+## 2026-12-10 `2eb66a4` 全量刷写与启动故障复核
+
+私有包 `umi-flash-2eb66a42cb179b1567b8d7ab552dc60757fa9d9e` 按 `dtbo → userdata → boot → reboot` 完成全量写入；唯一 Fastboot 设备为 `product=umi`、`unlocked=yes`，分区容量及下载上限通过，`dtbo`、`userdata` 七个 sparse 分片、`boot` 与重启均返回成功，刷写脚本退出码为 0。设备启动项目内核 `6.18.67-csot90-sm8250`，挂载 Btrfs，NCM/ACM、WebUI 和 SSH 可用。
+
+启动后 WebDAV 因 TrimRPC 权限服务仅注册 2/3 项而 panic（`request:3, received:2`）并处于 inactive。等服务稳定后手动 `systemctl start webdav.service` 成功；诊断结束后将其停止以还原采样前状态。SSH 登录成功，但显示无法切换到 `/home/xiaoluo`；passwd home 字段存在、目录缺失，PAM common-session 没有 `pam_mkhomedir`，对应 ARM64 模块存在。`systemctl --failed` 为 0，不覆盖 WebDAV journal 中的 panic。
+
+USB 摘要日志未再出现 `blockdev: Unknown command: --`。只读执行 `blockdev --getsize64 /dev/disk/by-partlabel/dtbo` 得到 33,554,432 字节，设备上该分区读回 SHA-256 与本包 `dtbo.img` 一致；不以此冒充串口摘要字段已成功回读。Docker 因新刷后的首次配置尚未选择存储空间，`dockermgr --prepare-docker-config` 退出 1 并跳过 daemon；本次未创建存储或改动其配置。
+
+本次是启动与服务复核，WebDAV/FTPS 协议端到端、SSH 首登 home 自动创建和已选存储后的 Docker 均未覆盖。WebDAV 的注册缓冲和 SSH PAM 修复已在后续源码 `7d635d2` 提交，须使用新完整包再次验收。
+
+```umi-evidence
+level: L3
+claim: 在 Umi 上完整刷入源码 2eb66a4 的 fnOS 1.2.1011 用户态包并复核首启、USB 与服务故障
+result: FAIL
+date: 2026-12-10
+environment: Windows 主机、Android platform-tools Fastboot、USB NCM/ACM、fnOS 1.2.1011 用户态、SSH
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: 2eb66a42cb179b1567b8d7ab552dc60757fa9d9e
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS ARM UEFI ISO 1.2.1011 trimfs.tgz；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；boot.img SHA-256 8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d；dtbo.img SHA-256 47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9；rootfs.simg SHA-256 7b484c55264e5267502ce39ad8f941171607618b3a8c1cab881ddffc87b243af
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 用户要求使用项目源码全量刷入验收，并授权覆盖该 Umi 的 dtbo、userdata、boot
+artifact_sha256: 7b484c55264e5267502ce39ad8f941171607618b3a8c1cab881ddffc87b243af
+commands: 私有包 flash-local.ps1 全量刷写并重启；SSH systemctl、journal 与只读块设备大小及摘要检查
+exit: NOT APPLICABLE: 物理验收跨 Fastboot、启动及 SSH 多条命令；刷写脚本退出码 0，但 WebDAV TrimRPC panic 构成独立 FAIL 判据
+scope: dtbo/userdata/boot 写入及重启；项目内核、Btrfs、NCM/ACM、WebUI、SSH 登录；USB blockdev 参数修复的运行时检查
+not_covered: WebDAV/FTPS 协议端到端；SSH home 自动创建；配置存储后的 Docker daemon/API；启动摘要 DTBO 摘要字段本身；Wi-Fi、USB Host、OTA、长期稳定性
+```
+
+## 2026-12-10 `7d635d2` 新候选包 L2
+
+源码提交 `7d635d2a26f06b22c7c1f266399deff7a6940524` 的私有候选包已基于锁定的 fnOS 1.2.1011 `trimfs.tgz` 与未改动的项目内核完整组装。RootFS Btrfs 只读检查无错误；boot/kernel/UUID 绑定通过；600 个模块与 `6.18.67-csot90-sm8250` vermagic 匹配。新增 WebDAV socket gate 后 15 秒注册缓冲与 PAM `pam_mkhomedir` 首登建 home 规则已在候选 RootFS 中回读确认。
+
+原厂 Umi DTBO index 11 对从本包 `boot.img` 提取的精确 DTB 通过 `--protect-live` 预检。Windows 离线包校验匹配 `SHA256SUMS` 三项，确认 Android sparse header 有效且展开长度为 9,803,137,024 字节。`boot.img` SHA-256 为 `8a1f052a8cd23814c590302f8b7a11716c759db9a292690ba99af6d90ee2fb6d`；`dtbo.img` 为 `47cd75d0f1564355ef85b24ba4b1d1ecfeac3e7a6b11be480685d46c4b9cf4b9`；`rootfs.simg` 为 `ed2c2eb12ad7de3472743a5104ab8bae45748331e67fc7de8d97129109e15aed`，raw RootFS 为 `0031158ecf044b351edac68309c50c6237653a57942d5297aa78229268c0a698`。
+
+构建时的主机侧 RootFS verifier 适配只移除 ISO 归档中本来就缺失的 Rockchip 模块请求；此适配不写入 fnOS 用户态。候选仍是私有实验包，本节只记录 L2 组装和预检；新包尚未 Fastboot 写入，WebDAV 启动竞态与 SSH 首登 home 修复仍待 L3 真机复验。
+
+```umi-evidence
+level: L2
+claim: 为源码 7d635d2 组装 fnOS 1.2.1011 用户态全量刷写候选包并完成本地审计
+result: PASS
+date: 2026-12-10
+environment: Windows 主机、Ubuntu WSL、Android sparse 工具、Umi 私有 ISO 提取物
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/fnos-uefi-iso-userland-material
+source_sha: 7d635d2a26f06b22c7c1f266399deff7a6940524
+linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
+profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
+config: fnOS ARM UEFI ISO 1.2.1011 trimfs.tgz；Btrfs UUID 5ebe566f-7ff0-400e-9003-18d79c18b911；600 个模块通过；原厂 DTBO index 11 `--protect-live` 通过
+device: Xiaomi 10 (Umi)
+variant: CSOT 面板
+authorization: 用户已授权后续在该 Umi 上执行 dtbo、userdata、boot 全量刷写验收；本 L2 阶段未连接 Fastboot 或写入设备
+artifact_sha256: ed2c2eb12ad7de3472743a5104ab8bae45748331e67fc7de8d97129109e15aed
+commands: RootFS Btrfs/readback 与模块审计；verify-release.sh；img2simg；DTBO `--protect-live` 检查；Windows verify-package.ps1
+exit: 0
+scope: 本地候选包哈希、RootFS、内核绑定、模块、DTBO 预检和 sparse 格式
+not_covered: 新包 Fastboot 写入、重启、WebDAV/FTPS 协议端到端、SSH 首登 home 实际创建、外设和长期稳定性
+```

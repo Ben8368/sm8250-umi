@@ -2,17 +2,21 @@
 
 本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源代码修复在新镜像完成全量刷写和复验前，不计为真机通过。原始 journal 留在本地，不随本文件提交。
 
-## 2026-12-10 USB boot-summary 的 blockdev 参数错误（候选包 L2 通过，待刷机复验）
+## 2026-12-10 USB boot-summary 的 blockdev 参数错误（2eb66a4 L3 运行时修复确认）
 
 源码 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 的 `dtbo_digest()` 原先执行 `blockdev --getsize64 -- "$part"`。Umi 真机的 util-linux `blockdev` 将独立的 `--` 解析成未知命令，journal 每约 10 秒记录 `blockdev: Unknown command: --`，`dtbo_sha256` 因此保持 `unavailable`。周期摘要仍输出，其余服务字段可读；本次启动摘要的内核 warning 分类为 USB、storage、display 均为 0。
 
-当前源码已改为 `blockdev --getsize64 "$part"`，并增加参数回归检查。私有候选包 `umi-flash-2eb66a4` 已包含此修复；RootFS 审计、模块审计、sparse 扩展和 Windows 离线包校验通过。旧 `18a4575` 安装镜像仍包含旧命令；新候选尚未刷入，运行时摘要能否读出 DTBO 大小仍待 L3 确认。
+`2eb66a4` 于 2026-12-10 完整刷入后，journal 未再出现 `blockdev: Unknown command: --`。设备上只读运行 `blockdev --getsize64 /dev/disk/by-partlabel/dtbo` 得到 33,554,432 字节，随后读回 DTBO SHA-256 与本次随包 `dtbo.img` 一致。故此参数错误已在该镜像的真机运行时确认修复；这项手工读回证据不等同于声称启动摘要字段本身已成功采到。期间另有 `/dev/sde: Can't open blockdev`，属于不同日志，不与已修复参数错误混为一谈。
 
-## 2026-12-10 WebDAV TrimRPC 注册时序（候选包 L2 通过，待刷机复验）
+## 2026-12-10 WebDAV TrimRPC 注册时序（2eb66a4 L3 失败；7d635d2 修复待验）
 
-源码 `18a4575` 的第四次全量刷写后，`umi-share-tls.service`、`smbftpd.service`、`share_service.service` 为 active；`webdav.service` 在 TrimRPC 只注册 2/3 个权限服务时 panic（`request:3, received:2`），最终 inactive。journal 显示 panic 所需服务为 `com.trim.main`、`com.trim.usersrv`、`com.trim.sysinfo`；启动时 WebDAV 先于这些服务完成注册。运行时 `/run/trim_app_cgi/trim`、`usersrv`、`sysinfo` 分别对应三个 RPC socket。
+源码 `18a4575` 与后续 `2eb66a4` 全量刷写后都观察到 `webdav.service` 在 TrimRPC 只注册 2/3 个权限服务时 panic（`request:3, received:2`）；2eb 启动时 `umi-share-tls.service`、`smbftpd.service`、`share_service.service` 正常。journal 显示 panic 所需服务为 `com.trim.main`、`com.trim.usersrv`、`com.trim.sysinfo`。2eb 启动期失败后，系统稳定时手动启动 WebDAV 成功，确认与启动竞态相符。运行时 `/run/trim_app_cgi/trim`、`usersrv`、`sysinfo` 分别对应三个 RPC socket。
 
-当前源码为 WebDAV 显式排序并拉起 `trim_main.service`、`usersrv.service`、`sysinfo_service.service` 与 `rpc_broker.service`，并在启动前等待 broker 和三个服务 socket 均出现，最多等待 60 秒。私有候选包 `umi-flash-2eb66a4` 的 RootFS 服务策略审计通过，包含上述 readiness drop-in；旧 `18a4575` 镜像仍有该启动失败，新候选尚未刷入。WebDAV/FTPS 端到端验收仍待 L3。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+2eb 的 drop-in 已排序相关服务并等待四个 socket，但真机证明 socket 出现仍早于 TrimRPC 注册完成。源码提交 `7d635d2` 在 socket gate 后增加 15 秒缓冲；厂商单元原有 `Restart=always` 保留。该提交已通过 PR CI，新完整 RootFS、模块、sparse、Windows 离线包校验及 DTBO 预检均通过，尚无新包 L3；WebDAV/FTPS 端到端仍未验证。详见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+
+## 2026-12-10 SSH 登录账户 home 缺失（7d635d2 修复待验）
+
+`2eb66a4` 上 `xiaoluo` 的 passwd home 字段为 `/home/xiaoluo`，该目录不存在；SSH 登录成功但提示无法切换工作目录。`/etc/pam.d/common-session` 没有 `pam_mkhomedir`，ARM64 模块存在。源码 `7d635d2` 将 `session required pam_mkhomedir.so skel=/etc/skel umask=0077` 插入 `pam_unix` 后、`pam_systemd` 前，并对 donor 文件和模块执行 fail-closed 检查；CI、RootFS 主机审计及离线包校验已通过，首次 SSH 重新登录自动建 home 的真机验证待完成。
 
 ## 2026-12-10 NUT 与主机防火墙观察
 

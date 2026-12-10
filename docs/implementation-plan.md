@@ -17,7 +17,7 @@
 
 ## WP-09/WP-10 当前进度（2026-12-10）
 
-私有候选包 `umi-flash-2eb66a4` 已由源码 `2eb66a42cb179b1567b8d7ab552dc60757fa9d9e` 构建，RootFS Btrfs 检查、boot/kernel/UUID 绑定、600 个模块与 vermagic、WebDAV/USB 修复、sparse 展开、Windows 离线包校验均通过；原厂 DTBO index 11 对候选 boot DTB 的 `--protect-live` 预检通过。完整刷写和新镜像 L3 尚未执行；旧 `18a4575` 的失败仍按原始证据保留。下一步只做已授权的 `dtbo → userdata → boot → reboot` 全量安装验收，不用 RAM 启动。
+私有候选包 `umi-flash-2eb66a4`（源码 `2eb66a42cb179b1567b8d7ab552dc60757fa9d9e`）已完成 `dtbo → userdata → boot → reboot` 全量刷写，项目内核 `6.18.67-csot90-sm8250` 启动并挂载 Btrfs。USB `blockdev --getsize64` 错误已消失，手工只读 DTBO 摘要与随包镜像一致；WebDAV 仍在 TrimRPC 只注册 2/3 项时 panic，系统稳定后手动启动成功，确认启动竞态；SSH 登录可用但 `/home/xiaoluo` 缺失。该次 L3 整体 FAIL；`systemctl --failed` 报告 0 个失败单元，但这不覆盖 WebDAV journal 故障。源码修复 `7d635d2` 加入 15 秒注册缓冲及 PAM 首登建 home，已推送 PR #18，六项 CI 全通过。新私有包已通过 RootFS、600 个模块、sparse 展开、Windows 离线包校验及匹配原厂 DTBO index 11 预检；新包 L3 待全量刷入复验。
 
 ## WP-08 迁移边界
 
