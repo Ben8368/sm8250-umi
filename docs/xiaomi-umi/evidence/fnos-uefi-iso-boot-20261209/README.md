@@ -178,8 +178,8 @@ not_covered: WebUI 登录与事件筛选、容器运行/镜像拉取、Docker �
 ### Docker、UPS、防火墙和其他后台状态
 
 - Docker 28.2.2 的 `docker.service` 为 `active/running`、`Result=success`、`NRestarts=0`；`docker info` 成功，数据根为 `/vol1/docker`，驱动 `overlay2`。没有容器或镜像。`docker.socket` 为 inactive，符合本次源码移除 eager socket activation 的策略；当前 `systemctl --failed` 为 0。早期的 `dockermgr --prepare-docker-config` 曾在配置未就绪时跳过，用户手动启用后检查成功，未留下失败单元。
-- NUT 找不到已配置 UPS：`/etc/nut/ups.conf` 没有设备配置，`nut-driver-enumerator` 记录 “nothing left after normalization”，`nut-server` 与 `nut-monitor` 按 `ExecCondition` 跳过。无 UPS 硬件/配置时属于条件跳过；未验收 UPS 读数或断电动作。
-- 没有独立运行中的 firewalld 或 iptables 服务；`nftables.service` 为 inactive/disabled。检查到的 nft/iptables 规则是 Docker 创建的链，iptables `INPUT`/`OUTPUT` 默认策略为 ACCEPT，未观察到 fnOS 主机防火墙规则或防火墙服务错误。因此本次没有通过流量用例验收防火墙功能。
+- UPS 页面开关显示开启、剩余电量 99%、市电供电。设备 sysfs 中的 `qcom-battery` 报告 99% 且正在充电，USB 充电源在线；但 `/etc/nut/ups.conf` 没有 UPS 设备，`nut-server` 与 `nut-monitor` 按 `ExecCondition` 跳过。因此页面反映的是支持开关及设备自身电池/充电状态，不能证明外接 UPS 已接入；未验收 UPS 遥测或断电动作。
+- 防火墙页面开关显示开启；高级设置为 Auto（优先 XDP native），并勾选“默认允许访问”。入站和出站当前展示的规则均为允许，未匹配规则也允许。`ip -j -d link show` 看到 XDP program ID 57 已挂到 `wlp1s0` 与 `umiusb0`，mode 字段为 2。虽然 `firewalld`/`iptables` unit 不存在、`nftables.service` inactive、iptables INPUT/OUTPUT 为 ACCEPT，但这些并不能否定 XDP 防火墙；上次据此判为“主机防火墙未启用”是错误的。设备没有 `bpftool`，本次未读取该程序指令或进行丢包测试，所以只确认 toggle 与 XDP attachment，不能确认实际拦截效果；当前规则策略是默认放行。
 - `umi-share-tls.service`、`smbftpd.service` 与 `share_service.service` active，但 `webdav.service` 在启动时因 TrimRPC `request:3, received:2` panic 退出并变为 inactive。此启动故障仍在，完整服务验收为 FAIL。
 - SSH 登录提示账户 home directory 不存在；登录仍成功。`umi-usb-bootlog` 周期重复 `blockdev: Unknown command: --`，源脚本在 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 中将 `--` 作为 `blockdev` 的选项终止符；此调用失败导致 `dtbo_sha256=unavailable`，但其余摘要帧与用户态服务状态仍可读取。`trim` 还记录缺少 `/var/trim/templates/` 并跳过模板目录；未观察到其导致服务失败。
 

@@ -12,7 +12,9 @@
 
 ## 2026-12-10 NUT 与主机防火墙观察
 
-NUT 的 `/etc/nut/ups.conf` 未定义 UPS，`nut-driver-enumerator` 报无设备配置，`nut-server`/`nut-monitor` 按条件跳过；没有 UPS 硬件配置时不据此判定 UPS 读数或断电行为。`firewalld`/`iptables` 服务不存在，`nftables.service` inactive/disabled；可见规则仅为 Docker 创建，主机 `INPUT`/`OUTPUT` 默认 ACCEPT。本次没有观察到独立防火墙服务报错，也没有通过流量用例验证防火墙。
+UPS 页面开关为开，页面显示 99% 和市电；设备的 `qcom-battery` 实际报告 99% 且正在充电，USB 充电源在线。另一方面 `/etc/nut/ups.conf` 无设备配置，`nut-server`/`nut-monitor` inactive。故 UI 值与 Umi 自带电池状态相符，但不能证明外接 UPS 已连接或 NUT 断电关机功能可用。
+
+防火墙页面开关为开，工作模式为 Auto（优先 XDP native），且“默认允许访问”勾选。页面当前入站/出站规则均为允许，未匹配时也允许。`ip -j -d link show` 报告 XDP program ID 57 已挂到 `wlp1s0` 与 `umiusb0`，mode 字段为 2；这纠正了此前仅看 `firewalld`/nftables/iptables 而判断“防火墙未启用”的结论。主机 `firewalld`/`iptables` unit 不存在、`nftables.service` inactive、iptables INPUT/OUTPUT 为 ACCEPT，并不能否定 XDP 程序。设备未安装 `bpftool`，本次无法检查程序指令/规则命中；也未做丢弃流量用例。因此可以确认开关与 XDP attachment 存在，但不能确认它实际阻断流量；当前页面策略是默认放行。
 
 ## 2026-12-09 UEFI ISO 用户态首次启动
 
