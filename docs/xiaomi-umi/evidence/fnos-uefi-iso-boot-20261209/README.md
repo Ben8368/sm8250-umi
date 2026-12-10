@@ -158,7 +158,7 @@ variant: CSOT 面板
 authorization: 本次对话中用户明确授权对该 Umi 全量写入 dtbo、userdata、boot
 artifact_sha256: 03a02fe9bcd43d7e598c923efb0378336b2eabeb264b7ac8bb012af677003858
 commands: 私有包 flash-local.ps1 全量写入并重启；capture-usb-console.py 采集启动摘要；collect-boot-evidence.sh 0 收集完整只读启动证据；SSH systemctl、journalctl 与 Docker CLI/API 查询
-exit: FAIL：Fastboot 三分区写入与重启成功，启动摘要及 SSH 成功；docker.service 和 Docker API 正常，但 docker.socket 留在 service-start-limit-hit，且 WebDAV 在 TrimRPC 初始化时退出
+exit: NOT APPLICABLE: Fastboot、启动与 SSH 验收由多条命令组成，没有单一总退出码；三分区写入与重启成功，但 docker.socket 限流且 WebDAV 在 TrimRPC 初始化时退出，整体结果为 FAIL
 scope: 内核、Btrfs 用户态、NCM/ACM、WebUI HTTP 入口、SSH 登录和 Docker API；完整启动报告 status=0；Docker 0 镜像/容器，/vol1 Btrfs 已挂载
 not_covered: WebUI 登录与事件筛选、容器运行/镜像拉取、Docker 重启恢复、WebDAV 端到端、Wi-Fi 关联、USB Host、OTA、长期稳定性
 ```
@@ -197,6 +197,7 @@ branch: codex/fnos-uefi-iso-userland-material
 source_sha: 18a45752420dffe82f6a30b4b5e8c7ea81f30180
 linux_sha: 18432203ad73e7a43af5a25973d8c8f0746a8121
 profile: csot-90
+toolchain: GCC 13.3.0、binutils 2.42、Make 4.3、DTC 1.7.0、pahole 1.25
 config: 已全量刷入项目 6.18.67 内核与 fnOS 1.2.1011 UEFI ISO 用户态
 device: Xiaomi 10 (Umi)
 variant: CSOT 面板
@@ -227,7 +228,7 @@ variant: CSOT 面板
 authorization: 本次对话中用户明确授权 Umi 全量写入 dtbo、userdata、boot，并要求安装该安全与稳定性更新卡
 artifact_sha256: af7e45e3b5e672b0231d55d80ed99b126aa942a04ca1d561c07147b71c80ec3b
 commands: 私有包 flash-local.ps1 全量刷写并重启；ACM 摘要采集；WebUI 安装指定更新卡；SSH 查询 Docker CLI/API、systemd 状态、UPS/firewall/共享服务 journal 与包版本
-exit: FAIL：刷写脚本各分区与重启均 OKAY；更新卡 UI 显示“已安装”；Docker API 成功且无 failed units；但 WebDAV 在 TrimRPC 注册 2/3 服务时 panic，USB boot-summary 的 blockdev 摘要调用持续报错
+exit: NOT APPLICABLE: Fastboot、WebUI 与 SSH 检查由多条命令组成，没有单一总退出码；分区写入与重启 OKAY，但 WebDAV 与 boot-summary 子项失败，整体结果为 FAIL
 scope: 全量物理刷写；项目内核启动、Btrfs、NCM/WebUI、SSH、指定更新卡 UI 状态、Docker 服务/API、UPS NUT 条件跳过、防火墙服务与规则、共享服务状态
 not_covered: fnOS 1.2.1202 整版升级、补丁 CVE/安全效果独立验证、UPS 设备通信和断电动作、主机防火墙流量规则、容器创建/镜像拉取、WebDAV 端到端、Wi-Fi、USB Host、OTA、长期稳定性
 ```
