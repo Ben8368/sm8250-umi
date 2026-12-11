@@ -24,13 +24,13 @@
 
 - 平台、设备、引导、发行版职责分开；不引入隐含目标。不单独适配 Debian/Ubuntu（fnOS ARM64 即 Debian 系路径）；U-Boot 未实现并验证前保持“已规划”。
 - 内核选源、补丁、原生 fnOS 与来源记录遵守 [PROVENANCE](PROVENANCE.md)。
-- 构建与审计离线；内核、fnOS 用户态、OTA 结果分开报告。保留 UEFI 证据，区分固件诊断与 Linux EFI 交接。
+- 构建与审计可联网或离线，联网物料按 [AGENTS](../AGENTS.md) 核验并记录实际依赖版本。内核、fnOS 用户态、OTA 结果分开报告。保留 UEFI 证据，区分固件诊断与 Linux EFI 交接。
 - 发布只经受控本地工具，绑定准确标签、源码与真机证据。
 
 ## Git 与提交
 
 - 沿用现有提交习惯：英文祈使句主题，正文写范围与限制；可加 `Linux-Stable:`、`Reviewed-Source:` 等来源尾注。不要求 Conventional Commits。
-- Agent 参与时加 `Assisted-by: <实际使用的 Agent 与模型>`；仅填写可核实的信息。Codex 对提交有实质共同贡献时，再加 `Co-authored-by: Codex <codex@openai.com>`。将尾注作为独立段落放在提交正文末尾，不虚构作者，不改 Git 全局配置，不重写历史。
+- Agent 对单个提交提供实质协助且身份与模型可核实时，加 `Assisted-by: <实际使用的 Agent 与模型>`。Codex 对提交有实质共同贡献时，再加 `Co-authored-by: Codex <codex@openai.com>`。将尾注作为独立段落放在提交正文末尾，不虚构作者，不改 Git 全局配置，不重写历史。
 - 署名按单个提交的实际贡献记录核实；不得从编辑器/IDE、PR 发起者、机器人身份、仓库模板、同一分支或相邻提交推断或沿用。`Assisted-by` 仅列实际提供实质协助且身份/模型可核实的 Agent；`Co-authored-by` 仅列对该提交有实质共同创作且身份与邮箱已核实的参与者。自动生成提交不自动构成 AI 参与。
 - 提交前及 Squash 前分别核对提交消息中的署名尾注；有疑问先向人类作者确认，否则省略。已发布提交的署名错误不通过重写历史修正，改用新的说明或更正记录。
 - 提交只含一个主题；功能变更、厂商快照导入、硬件证据分开。
