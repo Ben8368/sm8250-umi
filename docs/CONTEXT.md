@@ -1,6 +1,6 @@
 # 当前上下文
 
-核对日期：2026-12-07
+核对日期：2026-12-10
 
 本文只维护全局阶段与近期优先级；其余事实见 [GOVERNANCE](GOVERNANCE.md) 指向的权威位置。
 
@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-01](implementation-plan.md)：授权后对 6.18.67 `csot-90` 包做真机内核验收。
-2. [WP-02](implementation-plan.md)：WebDAV/FTP TLS 修复的指定真机端到端验收。
-3. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。
+1. [WP-09/WP-10](implementation-plan.md)：`d64d056` 已全量刷写；SSH home 与 WebDAV 运行/端口通过限定 L3。WebUI 开启后报错但刷新显示已开启，确切报错原因待查；认证文件访问、FTPS 和配置存储后的 Docker 未验。
+2. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。
+3. [WP-04](implementation-plan.md)：补全 UEFI 保留区核对，再分阶段验证 Linux EFI Stub 与 `ExitBootServices()`。

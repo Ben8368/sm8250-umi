@@ -19,7 +19,7 @@ safe_boot_fields() {
 dtbo_digest() {
 	local part=/dev/disk/by-partlabel/dtbo n sum
 	[[ -b $part ]] || return 1
-	n=$(blockdev --getsize64 -- "$part") && [[ $n == 33554432 ]] || return 1
+	n=$(blockdev --getsize64 "$part") && [[ $n == 33554432 ]] || return 1
 	sum=$(timeout -k 1 6 sha256sum < "$part") || return 1
 	[[ $sum =~ ^([a-f0-9]{64})[[:space:]]+-$ ]] || return 1
 	printf '%s\n' "${BASH_REMATCH[1]}"

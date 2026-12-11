@@ -12,6 +12,12 @@
 | WP-06 | 首个本仓库 Release | WP-01、WP-05；本地提升工具 | 标签、源码与真机证据齐备；更新 README 事实标记 |
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
 | WP-08 | 将稳定的 CSOT 源码改写逐项迁为补丁系列，偿还 TD-006 | 离线固定迁移前后的 Linux SHA、来源快照、配置和工具链 | 各批次提交脚本与补丁的对应关系、来源与验证记录；适合的改动准备上游系列，产品专用差异注明保留下游的原因 |
+| WP-09 | 当前项目 `csot-90` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | `dtbo → userdata → boot` 全量写入并重启；分别记录内核与用户态的实测范围。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
+| WP-10 | 完善 UEFI ISO 用户态首启 SSH/TLS/WebDAV，复建并诊断 Docker | [WP-09 记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 核对 SSH host keys、首登 home、WebDAV TLS 与 fnOS 管理的开关/认证访问、FTPS；选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
+
+## WP-09/WP-10 当前进度（2026-12-10）
+
+私有候选包 `umi-flash-d64d05689e4de60531f83da0e9b24cd7cc2674e8` 已完成 `dtbo → userdata → boot → reboot` 全量刷写，项目内核 `6.18.67-csot90-sm8250` 启动并挂载 Btrfs；NCM/ACM、WebUI 与 SSH 可用，首次 SSH 登录创建 `/home/xiaoluo`（0700）。WebDAV 手动运行稳定超过 4 分钟；用户从 WebUI 开启时报告错误，重载后开关为开、服务为 enabled/active，端口可访问。`share_service` 在启动前记录 `Not found service`，弹窗具体原因仍待查；认证文件访问、FTPS 及配置存储后的 Docker 尚未验收，WP-10 继续开放。源码 `d64d056` 已推送 PR #18；当前 head 的 6 项 CI 全绿。完整记录与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
 
 ## WP-08 迁移边界
 

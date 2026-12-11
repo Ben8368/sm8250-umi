@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Generate device-local OpenSSH host keys
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes

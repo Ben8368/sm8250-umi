@@ -13,6 +13,8 @@ WSD_DROPIN = Path(f"{WSD_UNIT}.d/90-umi-donor-path.conf")
 WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/sbin/wsdd2 -4\n"
 
 RAID_GLIBC_DIR = "usr/lib/umi-raid456-glibc"
+DOCKER_SOCKET_ENABLEMENT = Path("etc/systemd/system/sockets.target.wants/docker.socket")
+DOCKER_SOCKET_TARGET = Path("/lib/systemd/system/docker.socket")
 
 DONOR_MODULE_REQUESTS = {
     "etc/modules": ("msr",),
@@ -22,25 +24,57 @@ DONOR_MODULE_REQUESTS = {
 }
 SHARE_TLS = "umi-share-tls.service"
 SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
+WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
+WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
+WEB_DAV_RPC_STARTUP_GRACE_SECONDS = 15
+WEB_DAV_AUTOSTART = Path("etc/systemd/system/multi-user.target.wants/webdav.service")
+WEB_DAV_AUTOSTART_TARGET = Path("/etc/systemd/system/webdav.service")
+# These sockets exist before every TrimRPC client has registered. The device
+# panic was at 0.6 s after the last provider unit became active; wait briefly
+# after the socket gate to avoid racing those registrations on cold boot.
+WEB_DAV_RPC_STARTUP = (
+    "[Unit]\nWants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "[Service]\nExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
+    "'until " + " && ".join(
+        f"[ -S /run/trim_app_cgi/{socket} ]" for socket in WEB_DAV_RPC_SOCKETS
+    ) + f"; do sleep 0.2; done; sleep {WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n"
+)
 RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
                     "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
                     "'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n")
 NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/trim_init.service": (
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
-    # Type=simple does not wait for the socket. These clients exit if their
-    # initial connection races rpc_broker at startup.
-    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + RPC_BROKER_READY),
+    # Type=simple marks RPC clients started before their endpoints register.
+    # WebDAV needs all three permission services, not only rpc_broker's socket.
+    "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_STARTUP),
     "etc/systemd/system/multiple-downloads.service": (
         "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
-    "etc/systemd/system/trim_tfa.service": ("/usr/trim/bin/trim_tfa", "[Unit]\n" + RPC_BROKER_READY),
+    # Type=simple also precedes network RPC registration. On a cold boot the
+    # network socket can take longer to appear than the broker socket.
+    "etc/systemd/system/trim_tfa.service": (
+        "/usr/trim/bin/trim_tfa", "[Unit]\nWants=network_service.service\nAfter=network_service.service\n"
+        + RPC_BROKER_READY + "ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
+        "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n"),
     # With no running containers the vendor invokes `docker stop` without
     # arguments, making an otherwise healthy Docker shutdown fail.
     "etc/systemd/system/docker.service": (
         "/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock",
-        "[Service]\nExecStop=\n"
+        # The data-root preparation exits 1 until the user selects storage.
+        # ExecCondition turns that expected state into a clean service skip.
+        # dockerd does not need DNS to start; the donor wait script delays boot
+        # and emits an error on Umi's intentionally DNS-free USB network.
+        "[Service]\nExecStartPre=\n"
+        "ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n"
+        "ExecStop=\n"
         "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
         "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),
+    # The ISO rootfs has no SSH host keys. Generate them on first start so
+    # sshd's own ExecStartPre check runs only after device-local keys exist.
+    "usr/lib/systemd/system/ssh.service": (
+        "/usr/sbin/sshd -D $SSHD_OPTS",
+        "[Unit]\nRequires=umi-ssh-hostkeys.service\nAfter=umi-ssh-hostkeys.service\n"),
     # Keep the daemon as the main PID so that Type=notify can accept READY=1.
     "etc/systemd/system/nmbd.service": (
         "/usr/sbin/nmbd -D $NMBDOPTIONS", "[Service]\nExecStart=\n"
@@ -87,6 +121,37 @@ NATIVE_SERVICE_POLICY = {
         f"ExecStart=/{RAID_GLIBC_DIR}/ld-linux-aarch64.so.1 --inhibit-cache "
         f"--library-path /{RAID_GLIBC_DIR} /usr/trim/bin/check_raid456_resync_status\n"),
 }
+FILE_MONITOR_UNIT = "etc/systemd/system/trim_file_monitor.service"
+FILE_MONITOR_DBUS = "etc/dbus-1/system.d/90-umi-trim-file-monitor.conf"
+# Only permit the donor's root service to own its exact name. Do not grant
+# permission to call the service or override the system bus' default policy.
+FILE_MONITOR_POLICY = (
+    '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" '
+    '"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">\n'
+    "<busconfig>\n"
+    '  <policy user="root">\n'
+    '    <allow own="trim.file_monitor"/>\n'
+    "  </policy>\n"
+    "</busconfig>\n"
+)
+
+
+def install_file_monitor_policy(root):
+    unit = inside(root, FILE_MONITOR_UNIT)
+    if unit.is_symlink() or not unit.is_file():
+        raise ValueError(f"Expected a donor service at {FILE_MONITOR_UNIT}")
+    directives = [line.strip() for line in unit.read_text(encoding="utf-8").splitlines()]
+    starts = [line for line in directives if line.partition("=")[0].strip() == "ExecStart"]
+    user = [line for line in directives if line.partition("=")[0].strip() == "User"]
+    if starts != ["ExecStart=/usr/trim/bin/trim_file_monitor"] or user not in ([], ["User=root"]):
+        raise ValueError(f"Donor file-monitor service changed: {FILE_MONITOR_UNIT}")
+    target = inside(root, FILE_MONITOR_DBUS)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write(FILE_MONITOR_POLICY)
+    target.chmod(0o644)
+
+
 EXIM_TMPFILES = "etc/tmpfiles.d/90-umi-exim.conf"
 # Debian exim4-base.postinst creates this directory; the donor archive omits it.
 EXIM_LOG_POLICY = "d /var/log/exim4 2750 Debian-exim adm -\n"
@@ -137,6 +202,60 @@ def apply_native_service_policy(root):
     with tmpfiles.open("x", encoding="utf-8") as stream:
         stream.write(EXIM_LOG_POLICY)
     tmpfiles.chmod(0o644)
+    install_file_monitor_policy(root)
+    remove_docker_socket_autoactivation(root)
+    remove_webdav_autoactivation(root)
+    install_pam_mkhomedir(root)
+
+
+PAM_COMMON_SESSION = "etc/pam.d/common-session"
+PAM_MKHOMEDIR_MODULE = "usr/lib/aarch64-linux-gnu/security/pam_mkhomedir.so"
+PAM_MKHOMEDIR_LINE = "session required pam_mkhomedir.so skel=/etc/skel umask=0077"
+
+
+def install_pam_mkhomedir(root):
+    session = inside(root, PAM_COMMON_SESSION)
+    module = inside(root, PAM_MKHOMEDIR_MODULE)
+    if session.is_symlink() or not session.is_file():
+        raise ValueError(f"Expected a donor PAM session stack at {PAM_COMMON_SESSION}")
+    if module.is_symlink() or not module.is_file():
+        raise ValueError(f"Missing ARM64 PAM home creation module: {PAM_MKHOMEDIR_MODULE}")
+
+    lines = session.read_text(encoding="utf-8").splitlines(keepends=True)
+    existing = [line.strip() for line in lines if "pam_mkhomedir.so" in line]
+    if existing:
+        if existing != [PAM_MKHOMEDIR_LINE]:
+            raise ValueError(f"Unexpected PAM home creation policy in {PAM_COMMON_SESSION}")
+        return
+
+    insertion = next((index + 1 for index, line in enumerate(lines)
+                      if line.split()[:2] == ["session", "required"] and
+                      "pam_unix.so" in line.split()), None)
+    if insertion is None:
+        raise ValueError(f"Donor PAM session stack changed: {PAM_COMMON_SESSION}")
+    lines.insert(insertion, PAM_MKHOMEDIR_LINE + "\n")
+    mode = session.stat().st_mode & 0o777
+    replace_file(session, "".join(lines))
+    session.chmod(mode)
+
+
+def remove_docker_socket_autoactivation(root):
+    want = inside(root, DOCKER_SOCKET_ENABLEMENT.parent) / DOCKER_SOCKET_ENABLEMENT.name
+    if not want.is_symlink() or want.readlink() != DOCKER_SOCKET_TARGET:
+        raise ValueError("Donor Docker socket enablement changed; review Docker startup policy")
+    # dockerd binds /run/docker.sock itself when dockermgr starts the service
+    # after storage is selected. The eager socket repeatedly activates a
+    # service whose data-root ExecCondition is expected to skip on first boot.
+    want.unlink()
+
+
+def remove_webdav_autoactivation(root):
+    want = inside(root, WEB_DAV_AUTOSTART.parent) / WEB_DAV_AUTOSTART.name
+    if not want.is_symlink() or want.readlink() != WEB_DAV_AUTOSTART_TARGET:
+        raise ValueError("Donor WebDAV autostart changed; review service ownership before adapting")
+    # fnOS share_service owns WebDAV enablement. An eager donor target link
+    # races its first-boot protocol-state reconciliation and cancels ExecStartPre.
+    want.unlink()
 
 
 def fix_donor_boot_services(root, system):

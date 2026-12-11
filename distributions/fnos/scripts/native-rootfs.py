@@ -14,6 +14,8 @@ import tarfile
 import tempfile
 
 from base_image import digest, mounted, open_disk, inventory
+from native_rootfs_btrfs import seed_subvolumes, verify_layout
+from native_rootfs_ffmpeg import verify_ffmpeg
 from native_rootfs_firmware import (
     AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
     UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS,
@@ -21,8 +23,11 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_services import (
-    DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS, EXIM_LOG_POLICY, EXIM_TMPFILES,
+    DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
+    EXIM_LOG_POLICY, EXIM_TMPFILES,
+    FILE_MONITOR_DBUS, FILE_MONITOR_POLICY,
     NATIVE_SERVICE_POLICY, RAID_GLIBC_DIR, WSD_CONFIG, WSD_DAEMON, WSD_DROPIN,
+    WEB_DAV_AUTOSTART,
     apply_native_service_policy, fix_donor_boot_services, remove_donor_module_requests, service_dropin,
 )
 
@@ -65,6 +70,7 @@ NATIVE_SUPPORT_FILES = {
     "etc/udev/rules.d/90-umi-ufs-protect.rules": 0o644,
     "usr/local/libexec/umi-share-tls": 0o755,
     "usr/lib/systemd/system/umi-share-tls.service": 0o644,
+    "usr/lib/systemd/system/umi-ssh-hostkeys.service": 0o644,
 }
 PSTORE_LINK = Path("etc/systemd/system/sysinit.target.wants/systemd-pstore.service")
 PSTORE_UNIT = "/lib/systemd/system/systemd-pstore.service"
@@ -73,6 +79,7 @@ DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-up
                "etc/initramfs/post-update.d/zz-update-uinitrd")
 OTA_TOOL = "usr/local/sbin/umi-ota"
 STAGING_MODES = {"/": 0o755, "/etc": 0o755, "/usr": 0o755, "/root": 0o700}
+EARLY_API_MOUNTPOINTS = ("proc", "sys")
 
 BLUETOOTH_ADDRESS_FILE = "etc/umi-bluetooth-address"
 BLUEZ_VERSION = "5.66-1+deb12u2"
@@ -97,6 +104,15 @@ RAID_GLIBC_FILES = {
         "usr/share/doc/umi-raid456-glibc/copyright", 0o644,
         "f5788886720a2605a946e81d571e6c8162b09f58d2e2ceb8d36e5768fccd850d"),
 }
+
+
+def ensure_early_api_mountpoints(root):
+    for name in EARLY_API_MOUNTPOINTS:
+        path = inside(root, name)
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError(f"Invalid early API filesystem mountpoint: /{name}")
+        path.mkdir(mode=0o555, exist_ok=True)
+        path.chmod(0o555)
 
 # These are Umi adaptations of the pinned donor. Keep its enablement and
 # adjust only the hardware or runtime prerequisite that was found missing.
@@ -179,6 +195,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         ["/dev/mmcblk0p2", "/", "btrfs"], ["/dev/mmcblk0p1", "/boot", "ext4"], ["tmpfs", "/tmp", "tmpfs"]
     ] or any(len(entry) != 6 or "subvol" in entry[3] for entry in mounts):
         raise ValueError("Donor fstab changed; review the layout rather than guessing")
+    ensure_early_api_mountpoints(root)
     mode_changes = {}
     for relative, mode in STAGING_MODES.items():
         path = inside(root, relative.lstrip("/"))
@@ -286,7 +303,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
 
-def verify(image, kernel, uuid):
+def verify(image, kernel, uuid, *, ffmpeg_required=False):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     local_build = kernel / "local-build.json"
     profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
@@ -301,8 +318,12 @@ def verify(image, kernel, uuid):
             if guest.blkid(disk).get("UUID") != uuid:
                 raise ValueError("RootFS filesystem UUID mismatch")
             with mounted(guest, part):
-                if guest.btrfs_subvolume_get_default("/") != 5 or guest.btrfs_subvolume_list("/"):
-                    raise ValueError("Unexpected target Btrfs subvolume layout")
+                verify_ffmpeg(guest, required=ffmpeg_required)
+                verify_layout(guest)
+                for name in EARLY_API_MOUNTPOINTS:
+                    path = f"/{name}"
+                    if guest.is_symlink(path) or not guest.is_dir(path):
+                        raise ValueError(f"Missing early API filesystem mountpoint: {path}")
                 address = f"/{BLUETOOTH_ADDRESS_FILE}"
                 if guest.is_symlink(address) or guest.exists(address):
                     raise ValueError("Device-specific Bluetooth address file is present in the output image")
@@ -371,6 +392,9 @@ def verify(image, kernel, uuid):
                 usb_want = f"/{NATIVE_WANTS}/{USB_ACM_UNIT}"
                 if guest.is_symlink(usb_want) or guest.exists(usb_want):
                     raise ValueError("Umi USB gadget must be started by the UDC event")
+                webdav_want = f"/{WEB_DAV_AUTOSTART}"
+                if guest.is_symlink(webdav_want) or guest.exists(webdav_want):
+                    raise ValueError("fnOS share_service must control WebDAV activation")
                 if guest.readlink(f"/{NATIVE_WANTS}/{ROOT_GROW_UNIT}") != f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}":
                     raise ValueError(f"Umi service is not enabled: {ROOT_GROW_UNIT}")
                 if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):
@@ -390,9 +414,16 @@ def verify(image, kernel, uuid):
                             or guest.statns(dropin)["st_mode"] & 0o7777 != 0o644
                             or guest.statns(f"/{path}")["st_mode"] & 0o111):
                         raise ValueError(f"Umi service compatibility policy missing: {path}")
+                docker_socket_want = f"/{DOCKER_SOCKET_ENABLEMENT}"
+                if guest.is_symlink(docker_socket_want) or guest.exists(docker_socket_want):
+                    raise ValueError("Docker socket remains enabled before its data root is selected")
                 if (guest.is_symlink(f"/{EXIM_TMPFILES}") or guest.cat(f"/{EXIM_TMPFILES}") != EXIM_LOG_POLICY
                         or guest.statns(f"/{EXIM_TMPFILES}")["st_mode"] & 0o7777 != 0o644):
                     raise ValueError("Exim log directory policy was not preserved")
+                monitor_policy = f"/{FILE_MONITOR_DBUS}"
+                if (guest.is_symlink(monitor_policy) or guest.cat(monitor_policy) != FILE_MONITOR_POLICY
+                        or guest.statns(monitor_policy)["st_mode"] & 0o7777 != 0o644):
+                    raise ValueError("File monitor D-Bus policy was not preserved")
                 for name, mode, sha256 in RAID_GLIBC_FILES.values():
                     path = f"/{name}"
                     if (guest.is_symlink(path) or not guest.is_file(path)
@@ -443,10 +474,14 @@ if __name__ == "__main__":
     stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
     stage.add_argument("--audio", action="store_true", help="install ALSA UCM for the local Umi audio profile")
     stage.add_argument("--modem-bin", type=Path, help="install the LTE userspace from a local ARM64 build")
+    seed = commands.add_parser("seed-subvolumes")
+    seed.add_argument("image", type=Path)
+    seed.add_argument("uuid")
     check = commands.add_parser("verify")
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
     check.add_argument("uuid")
+    check.add_argument("--require-ffmpeg", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
         parser.error("expected a lowercase UUID")
@@ -457,7 +492,9 @@ if __name__ == "__main__":
                 raise ValueError("use a dedicated staging directory")
             prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid,
                     args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
+        elif args.command == "seed-subvolumes":
+            seed_subvolumes(args.image, args.uuid)
         else:
-            verify(args.image, args.kernel, args.uuid)
+            verify(args.image, args.kernel, args.uuid, ffmpeg_required=args.require_ffmpeg)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.exit(1, f"Native fnOS RootFS: {error}\n")

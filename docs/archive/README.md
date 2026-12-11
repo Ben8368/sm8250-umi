@@ -8,6 +8,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-11 | [fnOS ISO 来源与 WebDAV 证据勘误](reviews/2026-12-11-fnos-iso-webdav-corrections.md) | ISO 来源锁职责与默认 donor 边界、WebUI 开启后状态的限定 L3 结果 |
+| 2026-12-09 | [fnOS ARM UEFI ISO 用户态素材盘点](research/2026-12-09-fnos-uefi-iso-userland.md) | 已锁定安装 ISO 中 `trimfs.tgz` 的只读用户态与敏感状态清点 |
 | 2026-12-07 | [文档治理审计](reviews/2026-12-07-docs-governance-audit.md) | 全仓文档与代码、CI、托管状态的一致性 |
 | 2026-12-07 | [小米 10 基线能力矩阵](research/2026-12-07-umi-baseline-capability-matrix.md) | 治理前设备 README 的能力表原文，含外部 Debian 基线 |
 
@@ -22,6 +24,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-09 至 2026-12-10 | [fnOS UEFI ISO 用户态全量刷写与串口验收](../xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md) | 早期有挂载、SSH、TLS 依赖服务及 Docker 首启失败。全量刷入 `d64d056` 后，SSH 首登创建 home、WebDAV 启动及 TLS 证书身份检查通过限定 L3，配置存储后的 Docker 在该包上未验证 |
 | 2026-11-26 | [Btrfs P0 RAM 验收](../xiaomi-umi/evidence/btrfs-p0/README.md) | Linux 6.18.60 的 Btrfs 内核支持与 RAM 启动 |
 | 2026-12-02 | [OTA 观察](../xiaomi-umi/evidence/ota-20261202/README.md) | 原生 fnOS 混合包 OTA 的单次观察 |
 | 2026-12-04 | [UEFI 入口探针](../xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md) | 实验性 EDK2 的入口探测 |

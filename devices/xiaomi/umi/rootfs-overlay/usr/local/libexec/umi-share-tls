@@ -24,6 +24,20 @@ def check_pair(cert, key):
         raise ValueError(f"Certificate and key do not match: {cert}")
 
 
+def replace_from_state(source, target, mode):
+    copy = tempfile.NamedTemporaryFile(
+        mode="wb", dir=target.parent, prefix=f".{target.name}.umi-share-tls-", delete=False,
+    )
+    temporary = Path(copy.name)
+    try:
+        with copy, source.open("rb") as original:
+            shutil.copyfileobj(original, copy)
+        temporary.chmod(mode)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def create_pair(state, name):
     prefix = state / name
     if not prefix.exists():
@@ -57,12 +71,21 @@ def install(config, state):
         directory.mkdir(mode=mode, exist_ok=True)
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"Invalid TLS directory: {directory}")
+        directory.chmod(mode)
     # fnOS calls the WebDAV server identity 'ca'. It is a leaf certificate
     # and is never added to the device's trust store.
     for name in ("ca", "server"):
         cert, key = certs / f"{name}.crt", keys / f"{name}.key"
         installed = tuple(regular(path) for path in (cert, key))
         if all(installed):
+            if stat.S_IMODE(key.stat().st_mode) & 0o077:
+                # Never relax permissions on a donor private key. Replace an
+                # overexposed identity with a fresh, per-device leaf pair.
+                saved = create_pair(state, name)
+                replace_from_state(saved[0], cert, 0o644)
+                replace_from_state(saved[1], key, 0o600)
+                check_pair(cert, key)
+                continue
             check_pair(cert, key)
             continue
         if any(installed) and not (state / name).is_dir():
