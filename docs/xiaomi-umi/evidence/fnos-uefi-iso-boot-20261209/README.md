@@ -5,7 +5,7 @@
 
 2026-12-09 在 Umi CSOT 真机上全量刷入项目源码内核与 fnOS 1.2.1011 ARM64 UEFI ISO 的 `trimfs.tgz` 用户态。第一次因 `/proc` 和 `/sys` 挂载点缺失而冻结。第二次修正挂载点后进入用户态，但首启 SSH、TLS 和 Docker 检查失败。第三次使用源码提交 `1d9b4580d335bc22f70133d253d02c73bdefb82a` 重构的私有包：完整刷写和用户态启动成功；SSH 主机密钥自动生成并可登录；Docker daemon/API 可用，但 `docker.socket` 仍失败且启动时没有 DNS；WebDAV 因 TrimRPC 服务未就绪退出。完整首启服务验收仍为 FAIL。原始 Fastboot、ACM 与 SSH 收集的完整启动报告只保存在本地忽略目录。
 
-最新实机基线见本文末尾的 2026-12-10 记录：源码 `d64d056` 包已全量刷写并启动。WebDAV donor 自动启动链接已移除，冷启动没有 TrimRPC panic；手动服务稳定、HTTP/HTTPS 认证挑战和 HTTPS 证书身份检查通过。WebUI 管理开关、认证文件操作和 FTPS 仍未验证。
+最新实机基线见本文末尾的 2026-12-10 记录：源码 `d64d056` 包已全量刷写并启动。WebDAV donor 自动启动链接已移除，冷启动没有 TrimRPC panic；手动服务稳定、HTTP/HTTPS 认证挑战和 HTTPS 证书身份检查通过。后续 WebUI 点击开启时报告错误，刷新后开关显示为开，服务为 enabled/active 且 5005/5006 监听；弹窗内容与原因未确认。认证文件操作和 FTPS 仍未验证。
 
 ```umi-evidence
 level: L3
