@@ -25,17 +25,17 @@ def check_pair(cert, key):
 
 
 def replace_from_state(source, target, mode):
-    temporary = target.with_name(f".{target.name}.umi-share-tls")
-    if temporary.is_symlink() or (temporary.exists() and not temporary.is_file()):
-        raise ValueError(f"Unexpected temporary TLS path: {temporary}")
-    if temporary.exists():
-        if temporary.read_bytes() != source.read_bytes():
-            raise ValueError(f"Refusing to replace unexpected temporary TLS file: {temporary}")
-    else:
-        with source.open("rb") as original, temporary.open("xb") as copy:
+    copy = tempfile.NamedTemporaryFile(
+        mode="wb", dir=target.parent, prefix=f".{target.name}.umi-share-tls-", delete=False,
+    )
+    temporary = Path(copy.name)
+    try:
+        with copy, source.open("rb") as original:
             shutil.copyfileobj(original, copy)
-    temporary.chmod(mode)
-    os.replace(temporary, target)
+        temporary.chmod(mode)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def create_pair(state, name):
