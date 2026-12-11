@@ -23,7 +23,8 @@ IFS=$'\t' read -r tag revision archive_sha <<< "$metadata"
 mkdir -p -- "$(dirname -- "$output")"
 work=$(mktemp -d -- "$(dirname -- "$output")/.umi-ffmpeg.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-mkdir "$work/src" "$work/result"
+mkdir "$work/src"
+install -d -m755 "$work/result"
 tar -xzf "$archive" -C "$work/src" --strip-components=1
 cd "$work/src"
 patch_file=$script_dir/0001-v4l2-m2m-join-venus-h264-headers.patch
