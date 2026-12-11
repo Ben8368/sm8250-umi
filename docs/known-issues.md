@@ -39,13 +39,13 @@ UPS 页面开关为开，页面显示 99% 和市电；设备的 `qcom-battery` �
 
 ## 历史：WebDAV / FTP 不可用：TLS 证书门禁（2026-11-27）
 
-以下日志记录的是 2026-11-27 的原始 TLS 故障。2026-12-09 的重构包已成功准备设备本地 TLS 身份；后续发现的 TrimRPC 服务注册时序已有源码修复，待完整刷机复验，见本文件顶部。
+以下日志记录的是 2026-11-27 的原始 TLS 故障。2026-12-09 的重构包已成功准备设备本地 TLS 身份。后续 TrimRPC 注册时序问题见 [d64d056 全量刷写与限定复验](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md#2026-12-10-d64d056-全量刷写与-webdavssh-复验)。
 
 - 发现日期：2026-11-27
 - 镜像：source `bc01c8b`，Linux `6.18.65`，profile `csot-90`，RootFS UUID `233f7317-1679-43a1-89f8-da0f85f11aa6`
 - 现象：在 fnOS WebUI 开启 WebDAV 和 FTP，两项均报错；对应的 systemd 服务实际被跳过。
 - 影响：WebDAV、FTP 不可用；Samba `smbd` 正常。
-- 状态：TLS 路径为历史问题，已在 2026-12-09 私有包真机验证 helper 成功；WebDAV TrimRPC 启动修复待 L3 复验，FTPS 与 WebDAV 端到端仍未通过。与同期内核改动（音频、PCIe）无关，属于用户态/原生镜像适配。
+- 这是用户态/原生镜像适配问题。`d64d056` 已完成 WebDAV 启动的限定范围 L3 复验，详见[启动结果](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md#2026-12-10-d64d056-全量刷写与-webdavssh-复验)。WebUI 点击错误原因仍待查，认证文件操作与 FTPS 尚未验证。
 
 ### journal 证据
 
