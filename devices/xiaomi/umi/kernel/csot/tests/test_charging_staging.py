@@ -11,7 +11,7 @@ import unittest
 
 CSOT = Path(__file__).resolve().parents[1]
 ROOT = CSOT.parents[4]
-LAB = ROOT / 'platforms/qualcomm/sm8250/sources/board-lab'
+LAB = ROOT / 'platforms/qualcomm/sm8250/sources/display-90'
 POWER = LAB / 'kernel/power'
 
 
@@ -23,7 +23,7 @@ class ChargingStagingTests(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', self.work], check=True)
 
     def test_host_gate_applies_fixture_inside_git_worktree(self):
-        inputs = self.work / 'lab-build/board-lab-inputs'
+        inputs = self.work / 'lab-build/source-inputs'
         for name in ('kernel', 'tests', 'tools'):
             shutil.copytree(LAB / name, inputs / name)
         fixture = inputs / 'tests/test_charge_policy.py'

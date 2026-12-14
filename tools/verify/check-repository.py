@@ -68,10 +68,11 @@ expect(re.search(rf"^umi_boot_donor_sha256={hash256}$", linux_lock, re.M), "inva
 for path in (ROOT / "distributions/fnos/sources").glob("*.lock"):
     try:
         source = tomllib.loads(path.read_text(encoding="utf-8"))["source"]
-        # Old, signed download pointers without a verified archived digest are reference-only.
-        if path.name == "fnos-upstream.lock":
-            expect(bool(re.fullmatch(hash256, source["sha256"])) and source["bytes"] > 0,
-                   "the active fnOS archive requires an exact byte count and digest")
+        if path.name == "fnos-arm64-uefi-iso.lock":
+            expect(bool(re.fullmatch(hash256, source["sha256"])) and source["bytes"] > 0
+                   and bool(re.fullmatch(hash256, source["trimfs_sha256"]))
+                   and source["trimfs_bytes"] > 0,
+                   "the active fnOS ISO and trimfs userland require exact byte counts and digests")
     except (ValueError, KeyError) as error:
         errors.append(f"{path.name}: {error}")
 

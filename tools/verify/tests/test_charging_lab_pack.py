@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACK = 'tools/build/pack-charging-lab.sh'
 FORMAT = 'boot/formats/android-boot-v2/pack-abl-v2.py'
 DTBO_CHECK = 'devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py'
-LAB = 'platforms/qualcomm/sm8250/sources/board-lab'
+LAB = 'platforms/qualcomm/sm8250/sources/display-90'
 FLAGS = ('CHARGER_UMI_RX1619', 'UMI_RX_LINK', 'UMI_RX_EPP', 'UMI_RX_BUCK')
 IMAGE = 'arch/arm64/boot/Image'
 PAYLOAD = (IMAGE, 'boot-csot.dtb', 'native-display-cmdline')
@@ -145,7 +145,7 @@ for name, part in zip(('kernel', 'ramdisk', 'dtb'), parts):
         write(self.kout, 'wireless-rx-profile', profile + '\n')
         write(self.evidence, 'wireless-rx-profile', profile + '\n')
         if count:
-            sources = ['board-lab-inputs/kernel/power/binding,fixture.yaml', *(
+            sources = ['source-inputs/kernel/power/binding,fixture.yaml', *(
                 'linux/drivers/power/supply/umi-wired/' + n for n in ('rx1619.c', 'rx1619-mailbox.h'))]
             for name in sources:
                 write(self.work / 'kernel', name, 'fixture\n')

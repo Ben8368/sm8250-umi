@@ -64,7 +64,7 @@ umi-kernel-6.18.x-csot90-<40位源码SHA>
 同一发布必须使用同一次构建的 Boot、RootFS、DTBO 和内核包，并附：
 
 - 源码 SHA、Linux SHA、profile、包与镜像 SHA-256。
-- 构建和底包审计日志；使用 CI 时附 Run ID、Attempt 和实际结果。
+- 构建和 ISO 用户态摘要校验日志；使用 CI 时附 Run ID、Attempt 和实际结果。
 - `FLASH.md`、实际刷写范围、WebUI、存储、Fastboot 往返及已知未验收项。
 - 根目录 [LICENSE](../../LICENSE)、[NOTICE](../../NOTICE.md) 和对应源码义务。
 

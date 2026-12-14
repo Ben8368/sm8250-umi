@@ -14,20 +14,125 @@
  */
 
 #include "qcom_pm8150b_internal.h"
+#include "qcom_pm8150b_rx.h"
+
+/* TCPM ONLINE reports sink enable, not physical detach. Read the same
+ * CC and VBUS status bits as the pinned Qualcomm TCPC driver.
+ */
+int smb5_read_typec_misc(struct smb5_chip *chip, unsigned int *status)
+{
+	struct device *tcpc = chip->pd->dev.parent;
+	u32 base;
+	int ret;
+
+	if (!tcpc || tcpc->parent != chip->dev->parent ||
+	    !device_is_compatible(tcpc, "qcom,pm8150b-typec"))
+		return -ENODEV;
+	ret = device_property_read_u32(tcpc, "reg", &base);
+	if (ret || base != PM8150B_TYPEC_BASE)
+		return ret ? ret : -EINVAL;
+	return regmap_read(chip->regmap, base + TYPEC_MISC_STATUS, status);
+}
+
+bool smb5_wired_detached(struct smb5_chip *chip)
+{
+	unsigned int status;
+
+	return !smb5_read_typec_misc(chip, &status) &&
+	       !(status & (TYPEC_CC_ATTACHED | TYPEC_VBUS_DETECT));
+}
+
+int smb5_wireless_rx_state(struct smb5_chip *chip)
+{
+	union power_supply_propval online;
+	int ret;
+
+	if (!chip->wireless_rx)
+		return 0;
+	ret = power_supply_get_property(chip->wireless_rx, POWER_SUPPLY_PROP_ONLINE, &online);
+	return ret ? ret : !!online.intval;
+}
+
+static bool smb5_usbin_selected(unsigned int path)
+{
+	const unsigned int selected = P_PATH_VALID_INPUT_POWER_SOURCE_STS_BIT | P_PATH_USE_USBIN_BIT;
+
+	return (path & (selected | P_PATH_USE_DCIN_BIT)) == selected;
+}
+
+/* Source identity is separate from selection: a deliberate PPS suspension
+ * need not have a selected buck path. VBUS can be high from RX alone.
+ */
+int smb5_usbin_owner(struct smb5_chip *chip)
+{
+	union power_supply_propval sink;
+	unsigned int stat, cc, path;
+	int rx, ret;
+
+	ret = regmap_read(chip->regmap, chip->base + USBIN_INT_RT_STS_OFFSET, &stat);
+	if (ret)
+		return ret;
+	rx = smb5_wireless_rx_state(chip);
+	if (rx < 0)
+		return rx;
+	if (!(stat & USBIN_PLUGIN_RT_STS_BIT))
+		return rx ? SMB5_INPUT_UNRESOLVED : SMB5_INPUT_NONE;
+	ret = power_supply_get_property(chip->pd, POWER_SUPPLY_PROP_ONLINE, &sink);
+	if (ret)
+		return ret;
+	ret = smb5_read_typec_misc(chip, &cc);
+	if (ret)
+		return ret;
+	if (rx && ((cc & TYPEC_CC_ATTACHED) || sink.intval))
+		return SMB5_INPUT_CONFLICT;
+	if (!(cc & TYPEC_VBUS_DETECT))
+		return SMB5_INPUT_UNRESOLVED;
+	if (!rx) {
+		if (!(cc & TYPEC_CC_ATTACHED) || (sink.intval != 1 && sink.intval != 2))
+			return SMB5_INPUT_UNRESOLVED;
+#ifdef CONFIG_UMI_RX_LINK
+		/* Covers the wired AUTO/PPS entry points between notifier and worker. */
+#ifdef CONFIG_UMI_RX_EPP
+		if (umi_rx_epp_owned(chip))
+			return SMB5_INPUT_UNRESOLVED;
+#endif
+		if (chip->wireless_rx) {
+			ret = umi_rx1619_pin_status(chip->wireless_rx);
+			if (ret)
+				return ret < 0 ? ret : SMB5_INPUT_UNRESOLVED;
+		}
+#endif
+		return SMB5_INPUT_WIRED;
+	}
+	ret = regmap_read(chip->regmap, chip->base + POWER_PATH_STATUS, &path);
+	if (ret)
+		return ret;
+	return smb5_usbin_selected(path) ? SMB5_INPUT_RX : SMB5_INPUT_UNRESOLVED;
+}
+
+int smb5_wired_source(struct smb5_chip *chip, int *present)
+{
+	int owner = smb5_usbin_owner(chip);
+
+	*present = owner == SMB5_INPUT_WIRED;
+	return owner < 0 ? owner : 0;
+}
 
 int smb5_get_prop_usb_online(struct smb5_chip *chip, int *val)
 {
-	unsigned int stat;
-	int rc;
+	unsigned int path;
+	int present, ret;
 
-	rc = regmap_read(chip->regmap, chip->base + USBIN_INT_RT_STS_OFFSET, &stat);
-	if (rc < 0) {
-		dev_err(chip->dev, "Couldn't read USBIN_RT_STS rc=%d\n", rc);
-		return rc;
-	}
-
-	*val = (stat & USBIN_PLUGIN_RT_STS_BIT) ? 1 : 0;
-	return 0;
+	ret = smb5_wired_source(chip, &present);
+	if (ret)
+		return ret;
+	*val = 0;
+	if (!present)
+		return 0;
+	ret = regmap_read(chip->regmap, chip->base + POWER_PATH_STATUS, &path);
+	if (!ret)
+		*val = smb5_usbin_selected(path);
+	return ret;
 }
 
 /*
@@ -83,20 +188,6 @@ int smb5_apsd_get_charger_type(struct smb5_chip *chip, int *val)
 	return 0;
 }
 
-int smb5_get_prop_charging_enabled(struct smb5_chip *chip, int *val)
-{
-	unsigned int charging_enabled;
-	int rc = regmap_read(chip->regmap, chip->base + CHARGING_ENABLE_CMD, &charging_enabled);
-	if (rc < 0) {
-		dev_err(chip->dev, "Failed to read charging enabled status, rc = %d", rc);
-		return rc;
-	}
-	*val = charging_enabled & CHARGING_ENABLE_CMD_BIT ?
-		POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
-		POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
-	return 0;
-}
-
 int smb5_get_prop_status(struct smb5_chip *chip, int *val)
 {
 	unsigned char stat[2];
@@ -106,6 +197,14 @@ int smb5_get_prop_status(struct smb5_chip *chip, int *val)
 	rc = smb5_get_prop_usb_online(chip, &usb_online);
 	if (rc < 0)
 		return rc;
+#ifdef CONFIG_UMI_RX_BUCK
+	if (!usb_online && READ_ONCE(chip->rx_buck_active)) {
+		rc = smb5_usbin_owner(chip);
+		if (rc < 0) return rc;
+		usb_online = rc == SMB5_INPUT_RX;
+		rc = 0;
+	}
+#endif
 	if (!usb_online) {
 		*val = POWER_SUPPLY_STATUS_DISCHARGING;
 		return rc;
@@ -151,61 +250,6 @@ int smb5_get_prop_status(struct smb5_chip *chip, int *val)
 	}
 }
 
-int smb5_get_current_limit(struct smb5_chip *chip,
-					 unsigned int *val)
-{
-	int rc = regmap_read(chip->regmap, chip->base + USBIN_CURRENT_LIMIT_CFG, val);
-
-	if (rc >= 0)
-		*val *= CURRENT_SCALE_FACTOR;
-	return rc;
-}
-
-int smb5_set_current_limit(struct smb5_chip *chip, unsigned int val)
-{
-	unsigned char val_raw;
-
-	if (val > UMI_CHARGE_USB_ICL_UA) {
-		dev_err(chip->dev,
-			"LOS Umi USB input current limit exceeded");
-		return -EINVAL;
-	}
-	val_raw = val / CURRENT_SCALE_FACTOR;
-
-	return regmap_write(chip->regmap, chip->base + USBIN_CURRENT_LIMIT_CFG,
-		val_raw);
-}
-
-int smb5_set_prop_charging_enabled(struct smb5_chip *chip, unsigned int val)
-{
-	if (val != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
-	    val != POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)
-		return -EINVAL;
-
-	return regmap_update_bits(chip->regmap, chip->base + CHARGING_ENABLE_CMD,
-				 CHARGING_ENABLE_CMD_BIT,
-				 val == POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO ?
-				 CHARGING_ENABLE_CMD_BIT : 0);
-}
-
-int smb5_inhibit_with_fallback(struct smb5_chip *chip, const char *where)
-{
-	int rc, suspend_rc;
-
-	rc = smb5_set_prop_charging_enabled(chip,
-			POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
-	if (rc) {
-		suspend_rc = regmap_update_bits(chip->regmap,
-			chip->base + USBIN_CMD_IL, USBIN_SUSPEND_BIT,
-			USBIN_SUSPEND_BIT);
-		dev_err(chip->dev,
-			"miseed-charge %s stop failed rc=%d input_stop_rc=%d; watchdog not fed\n",
-			where, rc, suspend_rc);
-	}
-
-	return rc;
-}
-
 int smb5_get_iio_chan(struct smb5_chip *chip, struct iio_channel *chan,
 			     int *val)
 {
@@ -217,7 +261,7 @@ int smb5_get_iio_chan(struct smb5_chip *chip, struct iio_channel *chan,
 		return PTR_ERR(chan);
 	}
 
-	rc = smb5_get_prop_usb_online(chip, &online);
+	rc = smb5_wired_source(chip, &online);
 	if (rc < 0)
 		return rc;
 	if (!online) {
@@ -237,7 +281,7 @@ int smb5_get_input_current(struct smb5_chip *chip, int *current_ua)
 	unsigned int otg;
 	int online, voltage_uv, ret;
 
-	ret = smb5_get_prop_usb_online(chip, &online);
+	ret = smb5_wired_source(chip, &online);
 	if (ret)
 		return ret;
 	if (!online) {
@@ -269,7 +313,7 @@ int smb5_get_input_voltage(struct smb5_chip *chip, int *voltage_uv)
 	int online, ret;
 	bool suspended;
 
-	ret = smb5_get_prop_usb_online(chip, &online);
+	ret = smb5_wired_source(chip, &online);
 	if (ret)
 		return ret;
 	if (!online) {

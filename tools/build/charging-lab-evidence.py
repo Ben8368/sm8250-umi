@@ -114,7 +114,7 @@ def verify(repo, work):
             raise ValueError("missing wireless source checksums in the build evidence")
         require_same(kout / name, evidence / name)
         staged = "linux/drivers/power/supply/umi-wired/"
-        power = kernel / "board-lab-inputs/kernel/power"
+        power = kernel / "source-inputs/kernel/power"
         inputs = {p.relative_to(kernel).as_posix() for p in power.rglob("*") if p.is_file()}
         if not inputs:
             raise ValueError("missing wireless source snapshot")

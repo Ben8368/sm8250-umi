@@ -28,9 +28,11 @@ There was a brief black interval before the native console became visible. Physi
 
 The PM8150B charger and fuel gauge replace the donor drivers. The native USB port retains both roles. The default sink profile starts at 5 V; only the guarded fixed PD path may request 9 V. Charge stops at 80% and can resume at or below 71%. Runtime behavior and OTG transitions require device acceptance.
 
+Charging fault logs must identify `source=worker` or `source=power_supply` and include `stage=<failing-operation>` with the original `rc`. Keep stages specific to the operation that failed; include the charge-stop and input-suspend return codes when reporting a protected shutdown.
+
 ## Optional board lab (not a release image)
 
-`CSOT_LAB=1` adds PPS and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and source comparison](WIRELESS-RX.md).
+All profiles use the single pinned `display-90` adaptation source. `CSOT_LAB=1` adds PPS and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and input paths](WIRELESS-RX.md).
 
 **Fixed PD:** TCPM selects standard sink PDOs; the PM8150B switch charger owns input limits and FG telemetry. This board profile intentionally removes the source PDO and OTG. Target-level qualification and thermal recovery remain open. Before any RAM boot, qualify the ABL overlay against this specific DTB, the root identity and the target rootfs services. Rollback is the unmodified release kernel/DTB/rootfs set.
 

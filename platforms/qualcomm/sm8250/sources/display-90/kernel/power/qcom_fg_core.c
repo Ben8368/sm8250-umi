@@ -77,6 +77,11 @@ static int qcom_fg_get_property(struct power_supply *psy,
 	struct qcom_fg_chip *chip = power_supply_get_drvdata(psy);
 	int temp, ret = 0;
 
+#ifdef CONFIG_UMI_RX_BUCK
+	/* An unreleased grant can stall the gauge. Do not feed wired or RX
+	 * policy with apparently good but stale peripheral samples. */
+	if (READ_ONCE(chip->dma_release_failed)) return -EIO;
+#endif
 	dev_dbg(chip->dev, "Getting property: %d", psp);
 
 	switch (psp) {
@@ -311,6 +316,10 @@ static void qcom_fg_release_battery_info(void *data)
 		chip->batt_info = NULL;
 	}
 }
+
+#ifdef CONFIG_UMI_RX_BUCK
+#include "qcom_fg_gen4_profile.h"
+#endif
 
 static int qcom_fg_probe(struct platform_device *pdev)
 {

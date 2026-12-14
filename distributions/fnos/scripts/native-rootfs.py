@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 
 from base_image import digest, mounted, open_disk, inventory
 from native_rootfs_btrfs import seed_subvolumes, verify_layout
@@ -37,6 +38,7 @@ UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade
 USB_ACM_UNIT = "umi-usb-acm.service"
 USB_ACM_RULE = "etc/udev/rules.d/86-umi-usb-acm.rules"
 ROOT_GROW_UNIT = "umi-grow-rootfs.service"
+ISO_ROOTFS_LOCK = Path(__file__).resolve().parents[1] / "sources/fnos-arm64-uefi-iso.lock"
 DONOR_RESIZE_GUARD = "etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf"
 NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
 USB_GETTY_MASK = "etc/systemd/system/serial-getty@ttyGS0.service"
@@ -178,23 +180,70 @@ def install_bluez(root, archive):
             "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
 
 
-def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, bluez_deb=None, audio=False, modem_bin=None):
+def locked_iso_rootfs_source():
+    with ISO_ROOTFS_LOCK.open("rb") as stream:
+        source = tomllib.load(stream)["source"]
+    return {
+        "kind": "fnos-uefi-iso-trimfs",
+        "vendor": source["vendor"],
+        "architecture": source["architecture"],
+        "version": source["version"],
+        "iso_artifact": source["artifact"],
+        "iso_bytes": source["bytes"],
+        "iso_sha256": source["sha256"],
+        "trimfs_archive": source["trimfs_archive"],
+        "trimfs_bytes": source["trimfs_bytes"],
+        "trimfs_sha256": source["trimfs_sha256"],
+    }
+
+
+def verify_iso_rootfs_archive(archive):
+    archive = Path(archive)
+    if archive.is_symlink() or not archive.is_file():
+        raise ValueError("provide the regular fnOS ISO trimfs.tgz archive")
+    source = locked_iso_rootfs_source()
+    expected_sha256 = source["trimfs_sha256"]
+    expected_bytes = source["trimfs_bytes"]
+    if archive.stat().st_size != expected_bytes or digest(archive, "sha256") != expected_sha256:
+        raise ValueError("trimfs.tgz does not match the locked fnOS UEFI ISO userland")
+    return source
+
+
+def installed_donor_kernel_packages(root):
+    status = inside(root, "var/lib/dpkg/status")
+    if status.is_symlink() or not status.is_file():
+        raise ValueError("ISO userland is missing its dpkg package database")
+    packages = set()
+    for stanza in status.read_text(encoding="utf-8").split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in stanza.splitlines() if ": " in line)
+        name = fields.get("Package", "")
+        if (fields.get("Status") == "install ok installed" and
+                name.startswith(("linux-image-", "linux-headers-", "linux-modules-"))):
+            packages.add(name)
+    if not packages:
+        raise ValueError("ISO userland has no installed Linux kernel packages to hold")
+    return sorted(packages)
+
+
+def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=None,
+            bluez_deb=None, audio=False, modem_bin=None):
+    userland_source = verify_iso_rootfs_archive(source_archive)
     address = inside(root, BLUETOOTH_ADDRESS_FILE)
     if address.is_symlink() or address.exists():
         raise ValueError("Device-specific Bluetooth address file is present in the staging image")
-    layout = json.loads((report / "partitions.json").read_text())
-    info = json.loads((report / "image-info.json").read_text())
-    part = next(part for part in layout["partitions"] if part["number"] == info["root_partition"])
-    if (info["expected_sha256_checked"] is not True or part["filesystem"] != "btrfs"
-            or part["default_subvolume"] != 5 or part["subvolumes"] or info["root_subvolume"] != 5):
-        raise ValueError("Donor Btrfs layout not reviewed; preserve or review subvolumes before porting")
     fstab = inside(root, "etc/fstab")
+    if fstab.is_symlink() or not fstab.is_file():
+        raise ValueError("ISO userland is missing a regular /etc/fstab")
     original = fstab.read_text()
     mounts = [line.split() for line in original.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    if [entry[:3] for entry in mounts] != [
-        ["/dev/mmcblk0p2", "/", "btrfs"], ["/dev/mmcblk0p1", "/boot", "ext4"], ["tmpfs", "/tmp", "tmpfs"]
-    ] or any(len(entry) != 6 or "subvol" in entry[3] for entry in mounts):
-        raise ValueError("Donor fstab changed; review the layout rather than guessing")
+    if not any(len(entry) >= 3 and entry[1] == "/" for entry in mounts):
+        raise ValueError("ISO userland fstab has no root filesystem entry")
+    module_versions = []
+    modules = inside(root, "lib/modules")
+    if modules.is_symlink() or not modules.is_dir():
+        raise ValueError("ISO userland is missing its kernel module directory")
+    module_versions = sorted(child.name for child in modules.iterdir()
+                             if child.is_dir() and not child.is_symlink())
     ensure_early_api_mountpoints(root)
     mode_changes = {}
     for relative, mode in STAGING_MODES.items():
@@ -273,10 +322,7 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
             raise ValueError(f"Unexpected pre-existing Umi enablement: {unit}")
     (wants / ROOT_GROW_UNIT).symlink_to(f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}")
     # Pin out donor kernel packages without rewriting dpkg's installed metadata.
-    held = sorted({line.split("\t", 1)[0] for line in (report / "packages.txt").read_text().splitlines()
-                   if line.startswith(("linux-image-", "linux-headers-", "linux-modules-"))})
-    if not held:
-        raise ValueError("No donor kernel packages found to hold")
+    held = installed_donor_kernel_packages(root)
     preferences = inside(root, "etc/apt/preferences.d")
     preferences.mkdir(exist_ok=True)
     replace_file(preferences / "99-umi-no-donor-kernel", f"Package: {' '.join(held)}\nPin: version *\nPin-Priority: -1\n")
@@ -291,7 +337,8 @@ def prepare(root, report, firmware, firmware_sha256, uuid, raid_glibc=None, blue
         install_audio_ucm(root)
     install_raid_glibc(root, raid_glibc)
     bluez = install_bluez(root, bluez_deb)
-    policy = {"root_uuid": uuid, "removed_donor_module_versions": info["rootfs"]["kernel_module_versions"],
+    policy = {"root_uuid": uuid, "userland_source": userland_source,
+              "removed_donor_module_versions": module_versions,
               "original_fstab": original, "corrected_modes": mode_changes,
               "disabled_donor_module_requests": DONOR_MODULE_REQUESTS,
               "masked_units": (*UPDATE_MASKS, DONOR_GETTY), "disabled_donor_hooks": disabled_hooks,
@@ -330,6 +377,8 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 policy = json.loads(guest.cat("/etc/umi-build/rootfs-policy.json"))
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")
+                if policy.get("userland_source") != locked_iso_rootfs_source():
+                    raise ValueError("RootFS userland source does not match the locked fnOS UEFI ISO")
                 bluez = policy.get("bluez", {})
                 hashes = bluez.get("files", {})
                 if (bluez.get("sha256") != BLUEZ_SHA256 or bluez.get("version") != BLUEZ_VERSION
@@ -465,8 +514,10 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    source = commands.add_parser("verify-source")
+    source.add_argument("archive", type=Path)
     stage = commands.add_parser("prepare")
-    for name in ("root", "report", "firmware"):
+    for name in ("root", "source_archive", "firmware"):
         stage.add_argument(name, type=Path)
     stage.add_argument("firmware_sha256")
     stage.add_argument("uuid")
@@ -486,11 +537,13 @@ if __name__ == "__main__":
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
         parser.error("expected a lowercase UUID")
     try:
-        if args.command == "prepare":
+        if args.command == "verify-source":
+            print(json.dumps(verify_iso_rootfs_archive(args.archive), sort_keys=True))
+        elif args.command == "prepare":
             root = args.root.resolve(strict=True)
             if root == Path("/"):
                 raise ValueError("use a dedicated staging directory")
-            prepare(root, args.report, args.firmware, args.firmware_sha256, args.uuid,
+            prepare(root, args.source_archive, args.firmware, args.firmware_sha256, args.uuid,
                     args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
         elif args.command == "seed-subvolumes":
             seed_subvolumes(args.image, args.uuid)

@@ -15,11 +15,11 @@ for arg in "$@"; do
 done
 if [[ ${1:-} == --help || ${1:-} == -h || $# -lt 5 ]]; then
     if (( local_debug )); then
-        echo 'Usage: ./distributions/fnos/fnos.sh native PINNED_BASE_OR_DASH MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [lineage-latest all | STOCK_DTBO DTBO_INDEX] --local-package PACKAGE --source SHA --linux-commit SHA --profile PROFILE --package-sha256 SHA256'
+        echo 'Usage: ./distributions/fnos/fnos.sh native FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [lineage-latest all | STOCK_DTBO DTBO_INDEX] --local-package PACKAGE --source SHA --linux-commit SHA --profile PROFILE --package-sha256 SHA256'
     elif (( debug )); then
-        echo 'Usage: ./distributions/fnos/fnos.sh native-debug PINNED_BASE_OR_DASH MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [lineage-latest all | STOCK_DTBO DTBO_INDEX] --source SHA --profile PROFILE --run-id ID --run-attempt N --package-sha256 SHA256 --source-repo OWNER/REPO [--source-branch main]'
+        echo 'Usage: ./distributions/fnos/fnos.sh native-debug FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [lineage-latest all | STOCK_DTBO DTBO_INDEX] --source SHA --profile PROFILE --run-id ID --run-attempt N --package-sha256 SHA256 --source-repo OWNER/REPO [--source-branch main]'
     else
-        echo 'Usage: ./distributions/fnos/fnos.sh native PINNED_BASE_OR_DASH MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [--version auto|6.18.x] [--repo OWNER/REPO]'
+        echo 'Usage: ./distributions/fnos/fnos.sh native FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [--version auto|6.18.x] [--repo OWNER/REPO]'
     fi
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then exit 0; fi
     exit 2
@@ -61,7 +61,7 @@ case ${FNOS_OFFLINE:-0} in
     1)
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
             || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} ]]; then
-            echo 'FNOS_OFFLINE requires a local kernel package, official base archive, local DTBO with active index, and cached RAID glibc and BlueZ archives.' >&2
+            echo 'FNOS_OFFLINE requires a local kernel package, locked ISO trimfs.tgz, local DTBO with active index, and cached RAID glibc and BlueZ archives.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
@@ -110,20 +110,13 @@ fi
 # build-boot.sh also compares this kernel DTB byte-for-byte with the packed DTB.
 "$FNOS_PYTHON" -B "$repo/devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py" \
     "$scratch/dtbo.img" "$dtbo_index" "$kernel/boot-csot.dtb" --protect-live
-if [[ $base == - ]]; then
-    base=$scratch/fnos.img.xz
-    bash "$scripts/download-base.sh" "$base"
-else
-    base=$(realpath -e -- "$base")
-fi
-report=$scratch/base-audit
-bash "$scripts/inspect-base.sh" "$base" --sha256 locked --output "$report" --rootfs-archive "$scratch/rootfs.tar"
+base=$(realpath -e -- "$base")
 staged=$scratch/staged
-# Keep the mountpoint. The donor's /dev entries are 0:0 placeholders and
-# the initramfs supplies the live devtmpfs before switching root.
+"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify-source "$base"
+# Build directly from the pinned ISO userland. Keep /dev as a mountpoint; the
+# initramfs supplies the live devtmpfs before switching root.
 tar --numeric-owner --xattrs --xattrs-include='*' --acls --selinux \
-    --exclude='./dev/*' -xpf "$scratch/rootfs.tar" -C "$staged"
-rm -- "$scratch/rootfs.tar"
+    --exclude='./dev/*' --exclude='dev/*' -xzpf "$base" -C "$staged"
 uuid=$(uuidgen -r | tr '[:upper:]' '[:lower:]')
 bash "$scripts/apply-files.sh" "$staged"
 native_packages=()
@@ -142,7 +135,7 @@ fi
 if [[ -n ${UMI_BLUEZ_DEB:-} ]]; then
     native_packages+=(--bluez-deb "$(realpath -e -- "$UMI_BLUEZ_DEB")")
 fi
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$report" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
+"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 ffmpeg_verify=()
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     ffmpeg_verify=(--require-ffmpeg)
@@ -191,7 +184,6 @@ install -m644 "$repo/docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$repo/tools/verify/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
 install -m644 "$repo/tools/verify/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
-mv -- "$report" "$result/base-audit"
 checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh check-umi-usb.py
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then

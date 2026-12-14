@@ -1,4 +1,4 @@
-"""Stage the optional Umi wireless RX path in the board-lab profile."""
+"""Stage the optional Umi wireless RX path in the lab profile."""
 import subprocess
 from shutil import copy2
 

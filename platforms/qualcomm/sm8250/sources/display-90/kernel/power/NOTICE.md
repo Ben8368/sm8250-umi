@@ -46,7 +46,7 @@ PD PHY 的 `vreg_l2a_3p1` 与 VBUS regulator 的 0.5–3 A 描述交叉核对 mi
 
 `pmic_pdphy_receive.inc` 改编自固定 Linux `f45ed76d6791cf72ff1265ee93511175bbbc2f18` 的 `drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c`（GPL-2.0；Copyright (c) 2023 Linaro Ltd.），保留文件头。构建器保留原驱动其他代码和署名，只替换接收函数并增加复位诊断；同一固定内核的 `tcpm.c` 只调整诊断环形缓冲容量。输入文件完整 SHA-256 由 `tools/apply_pd_diagnostics.py` 固定，构建产物另保存修改后文件哈希。无效长度不转交报文、确认失败不当成功；真实零头报文仍交给原 TCPM 校验。接收错误路径回归和本机协议故障的因果关系分开，见[调查记录](../../docs/archive/hardware/2026-11-09-umi-pps-windows-l2.md)。
 
-2026-11-11 有线芯片边界：`bq25970_core` 独立拥有 I2C/regmap、身份与 IRQ；`umi-bq25970` 经 auxiliary bus 消费充电功能，保留板级 TCPM/SMB5 策略。TI 后端归属不变，未引入新外部驱动或改动 watchdog/电气阈值。范围与验证见[实施记录](../../docs/archive/research/2026-11-11-native-dsi-chip-boundaries.md)。无线 RX/TX 未移植。
+2026-11-11 有线芯片边界：`bq25970_core` 独立拥有 I2C/regmap、身份与 IRQ；`umi-bq25970` 经 auxiliary bus 消费充电功能，保留板级 TCPM/SMB5 策略。TI 后端归属不变，未引入新外部驱动或改动 watchdog/电气阈值。范围与验证见[实施记录](../../docs/archive/research/2026-11-11-native-dsi-chip-boundaries.md)。
 
 2026-11-12：TCPM属性访问、协商重试和合约核验从状态机提取为`umi_pps_pd.c`，复合模块名、原作者与许可证不变；未引入外部代码。
 
@@ -55,3 +55,7 @@ PD PHY 的 `vreg_l2a_3p1` 与 VBUS regulator 的 0.5–3 A 描述交叉核对 mi
 2026-11-16 标准接口收尾：SMB5、BQ 芯片后端和 PPS 策略合并为一个有线充电模块，platform/I2C/auxiliary 设备职责及原版权不变；撤除全部本地供电跨模块导出，不改变电气保护参数。见[接口审计](../../docs/archive/reviews/2026-11-16-linux-interface-closure.md)。
 
 2026-11-17 BQ 解耦：寄存器运行时、故障缓存和芯片 power_supply 归独立 `bq25970_charger`；`umi_bq25970.c/.h` 与 `umi_bq25970_profile.c` 保留 Umi 旧 DT 及原有 LOS 配置迁移。新增封装为本地 GPL-2.0-only 实现，迁移配置继续保留 TI/Fei Jiang/a0220433 归属；未复制 BQ25980 代码，未扩大其他芯片兼容。
+
+## 无线 RX 驱动与板级策略
+
+新增 `rx1619.c`、LN8282 观测/前向驱动和 Umi RX/充电路径均保留各自的 SPDX、原始文件头及 MODULE_AUTHOR。RX1619 寄存器布局和协议对照保留 NUVOLTA/Linux 与芯片资料中的作者和许可信息；LN8282 前向序列保留原始内核驱动的 GPL-2.0-only 标记。Umi 板级 DT、邮箱、热管理、输入仲裁和实验策略为 GPL-2.0-only。代码没有引入闭源固件、认证数据或厂商电池 profile；主动电池充电仅编入显式的 lab `buck` 配置，当前尚无本仓库真机验收。

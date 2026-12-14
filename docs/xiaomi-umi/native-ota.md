@@ -19,7 +19,7 @@
 
 ## 二、复现同一官方混合包并确定接入点
 
-1. **固定实验输入。** 在可丢弃的 ARM64 QEMU 副本中重放 1.1.31 → 1.2.1202。沿用只读审计过的 `rockchip_1253` 官方 ARM64 归档，记录其压缩字节 SHA-256 和实验磁盘的实际版本。用真实升级包、渠道、发布清单、官方签名校验结果和各包摘要锁定样本。若 OTA 服务已无法提供原包，先补齐合法保留的原始包，再将此次原样重放标为通过。如果暂时无法取得原包，保留本次实测结论，并用可取得的版本验证通用流程。其他版本的重放另记组合。[底包锁](../../distributions/fnos/sources/fnos-upstream.lock) · [底包审计](../../distributions/fnos/scripts/base_image.py)
+1. **固定实验输入。** 新的 Umi 原生镜像只以[锁定的 UEFI ISO `trimfs.tgz`](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)为用户态输入，并由来源校验器确认摘要。OTA 验收只针对这一已安装用户态和实际候选更新记录；不得增加 Rockchip 或其他预制 RootFS 入口。此前 1.1.31 → 1.2.1202 的实机观察保留为历史记录，不作为通用 OTA 兼容结论。
 2. **沿实测阶段补齐调用链。** 从已确认加载的 `liveupdate.hdl`、底包中的 `liveupdate` 和日志里的 `trim-update` 入手。记录包验证、`LiveUpdate` 更新自身、`preupdate`、各次 dpkg 调用与维护脚本、`postupdate`、服务重启及重启请求的顺序。查明最早一次系统变更，尤其是 `LiveUpdate` 自身是否先写入。脚本名是取证线索，接入接口需证明在改包前有效并覆盖 UI 和后台入口。继续观测官方为何在运行 Umi release 时显示完成，核对再次检查和是否会重复推送内核更新。[更新安装日志](evidence/ota-20261202/README.md) · [只读采集摘要](evidence/ota-20261202/README.md)
 3. **比较两次启动和磁盘状态。** 检查 dpkg 状态、包文件清单、实际路径与写入者，包括 `/boot`、运行内核的 `/lib/modules/<release>`、模块加载配置、固件、UFS 只读规则、系统服务 drop-in、证书、扩容服务和 fstab。真机采集 Boot/DTBO 前后摘要、根与数据卷 UUID、GPT、UFS LUN 和数据卷 ACL。QEMU 用于隔离风险和重放，实际 ABL 和分区行为由获准的真机验证。[板级服务策略](../../distributions/fnos/scripts/native-rootfs.py#L94) · [UFS 保护规则](../../devices/xiaomi/umi/rootfs-overlay/etc/udev/rules.d/90-umi-ufs-protect.rules) · [证据采集脚本](../../tools/verify/collect-boot-evidence.sh)
 
@@ -37,7 +37,7 @@
 | 某个目标确实为纯用户态 | 沿用相同的版本和功能核验，确认实际包和脚本不要求更换启动内核。 | 该组合独立验收。现有混合包记录仍归入上一行。 |
 | 目标依赖新 ABI 或现有 Umi 内核无法支持 | 针对目标版本移植有明确来源和许可的源码变更，用 Umi 构建链产出同源 Image、DTB、模块、initramfs 及适用的 OpenZFS。 | 官方依赖和真实成功判定可以正确满足。验证新 ABI、模块字节、vermagic 与符号，按单 Boot 流程通过首启和恢复。若厂商强制校验官方内核身份而无兼容入口，暂停这个组合。 |
 
-每次新内核构建都从 Linux Stable 解析最高正式 6.18.y，编译及回归使用同一 Linux commit。官方包的版本字符串不作为可混用二进制模块的依据。对 1253 中内建的 `trimafs` 及项目现有 `trimafs/trimacl` 兼容补丁，验证普通用户允许和拒绝、文件下载及回收站。未知补丁冲突停止，跳过项保留精确摘要和理由。官方包保留真实 dpkg 状态，板级包管理自己的模块、固件和 drop-in。旧镜像保留了供体包记录并清理了相应旧文件，支持包上线前需核对存量机的文件归属和实际状态。[trimafs 兼容记录](../umi-trimafs-vm.md) · [内核包构建](../../platforms/qualcomm/sm8250/kernel/packaging/build-deb.sh) · [内核发布工具](../../tools/build/kernel-release.py)
+每次新内核构建都从 Linux Stable 解析最高正式 6.18.y，编译及回归使用同一 Linux commit。ISO 用户态保留真实 dpkg 状态；构建仅 pin 住该归档实际安装的内核包，并为 Umi 安装自己的模块、固件和 drop-in。文件系统与 OTA 结论只记录针对当前锁定 ISO 用户态实测的项目，不从旧版 RootFS 推导通用兼容性。[历史 trimafs 研究](../umi-trimafs-vm.md) · [内核包构建](../../platforms/qualcomm/sm8250/kernel/packaging/build-deb.sh) · [内核发布工具](../../tools/build/kernel-release.py)
 
 ## 四、板级保护、单 Boot 提交和恢复
 

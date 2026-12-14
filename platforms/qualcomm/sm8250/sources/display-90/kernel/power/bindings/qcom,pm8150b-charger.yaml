@@ -26,12 +26,19 @@ properties:
       - const: wdog-bark
       - const: usbin-icl-change
   io-channels:
-    maxItems: 3
+    minItems: 3
+    maxItems: 8
   io-channel-names:
+    minItems: 3
     items:
       - const: usb_in_i_uv
       - const: usb_in_v_div_16
       - const: mid_chg_div6
+      - const: cam_therm1
+      - const: conn_therm
+      - const: quiet_therm
+      - const: wireless_therm
+      - const: xo_therm
   monitored-battery: true
   power-supplies:
     maxItems: 1
@@ -43,6 +50,32 @@ properties:
   qcom,fuel-gauge:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: Telemetry provider, not a source supplying power to this charger.
+  pinctrl-names:
+    const: rx-pump-off
+  wireless-q1-gpios:
+    description: Wireless DC charge path Q1 gate.
+    maxItems: 1
+  wireless-switch-gpios:
+    description: Shared input protection switch enable.
+    maxItems: 1
+  wireless-pass-gpios:
+    description: Shared input pass mode for OTG, unused in sink-only operation.
+    maxItems: 1
+  wireless-hw-sleep-gpios:
+    description: Board RX hardware sleep control, separate from receiver enable.
+    maxItems: 1
+  wireless-pump-gpios:
+    description: Wireless charge pump path request; not the pump IC switching enable.
+    maxItems: 1
+  qcom,wireless-pump-monitor:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Charge pump whose disabled state must be verified for wireless buck operation.
+  qcom,wireless-divider:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Forward voltage divider between the wireless receiver and USBIN.
+  qcom,wireless-rx:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Wireless receiver sharing USBIN with the wired Type-C input.
 
 required:
   - compatible

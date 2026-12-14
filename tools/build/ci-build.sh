@@ -108,7 +108,7 @@ fi
 install -m644 "$kernel_out/touch-profile" "$work/evidence/touch-profile"
 install -m644 "$kernel_out/audio-profile" "$work/evidence/audio-profile"
 install -m644 "$kernel_out/modem-profile" "$work/evidence/modem-profile"
-for file in kernel-source.tsv display-source.sha lab-source.sha staged-source.sha256 kernel-inputs.sha256; do
+for file in kernel-source.tsv display-source.sha staged-source.sha256 kernel-inputs.sha256; do
     install -m644 "$kernel_out/$file" "$work/evidence/$file"
 done
 if [[ -f $work/kernel/trim-patches.tsv ]]; then

@@ -5,7 +5,7 @@ import runpy
 import subprocess
 from shutil import copy2
 
-source = work / 'display-inputs'
+source = work / 'source-inputs'
 lab = os.environ.get('CSOT_LAB') == '1'
 out = work / ('csot-out' if lab else 'kernel-out')
 # Select the display and console settings from the integrated common config.

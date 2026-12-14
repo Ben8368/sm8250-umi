@@ -52,7 +52,8 @@ class NativeRootfsTests(unittest.TestCase):
                         address.unlink()
                         address.symlink_to("missing")
                     with self.assertRaisesRegex(ValueError, "Bluetooth address file.*staging image"):
-                        native.prepare(root, root, None, "", "")
+                        with patch.object(native, "verify_iso_rootfs_archive", return_value={}):
+                            native.prepare(root, root, None, "", "")
 
     def test_bluez_archive_digest_fails_before_staging_or_running_package(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -75,7 +76,7 @@ class NativeRootfsTests(unittest.TestCase):
             root = work / "staging"
             for name in ("etc/systemd/system", "etc/initramfs-tools", "etc/apt", "etc/pam.d",
                          "usr/lib/systemd/system", "usr/lib/aarch64-linux-gnu/security",
-                         "usr/lib/modules/old",
+                         "usr/lib/modules/old", "var/lib/dpkg",
                          "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
             for name in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES):
@@ -129,11 +130,9 @@ class NativeRootfsTests(unittest.TestCase):
                                           "/dev/mmcblk0p1 /boot ext4 defaults 0 2\n"
                                           "tmpfs /tmp tmpfs defaults,nosuid 0 0\n")
             (root / "etc/initramfs-tools/update-initramfs.conf").write_text("update_initramfs=yes\n")
-            (work / "partitions.json").write_text(json.dumps({"partitions": [
-                {"number": 2, "filesystem": "btrfs", "default_subvolume": 5, "subvolumes": []}]}))
-            (work / "image-info.json").write_text(json.dumps({"root_partition": 2, "root_subvolume": 5,
-                "expected_sha256_checked": True, "rootfs": {"kernel_module_versions": ["old"]}}))
-            (work / "packages.txt").write_text("linux-image-old\t1\tarm64\ntrim\t1\tall\n")
+            (root / "var/lib/dpkg/status").write_text(
+                "Package: linux-image-old\nStatus: install ok installed\n\n"
+                "Package: trim\nStatus: install ok installed\n")
             firmware = work / "firmware.tar"
             with tarfile.open(firmware, "w") as archive:
                 for path in sorted(firmware_policy.REQUIRED_FIRMWARE | firmware_policy.QCA6390_FIRMWARE):
@@ -146,7 +145,10 @@ class NativeRootfsTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
                 path.chmod(0o755)
-            with patch.object(native, "install_bluez", return_value={}), patch.object(native, "install_raid_glibc") as glibc:
+            userland_source = {"kind": "fnos-uefi-iso-trimfs", "version": "1.2.1011"}
+            with patch.object(native, "verify_iso_rootfs_archive", return_value=userland_source), \
+                    patch.object(native, "install_bluez", return_value={}), \
+                    patch.object(native, "install_raid_glibc") as glibc:
                 native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             glibc.assert_called_once_with(root, None)
             for name in native.EARLY_API_MOUNTPOINTS:
@@ -156,6 +158,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual(ota_tool.read_bytes(), (scripts / "umi-ota.py").read_bytes())
             self.assertEqual((root / "etc/fstab").read_text(), native.FSTAB.format(uuid=uuid))
             self.assertTrue((root / "usr/trim").is_dir())
+            policy = json.loads((root / "etc/umi-build/rootfs-policy.json").read_text())
+            self.assertEqual(policy["userland_source"], userland_source)
             self.assertEqual(hook.stat().st_mode & 0o111, 0)
             self.assertEqual((root / "root").stat().st_mode & 0o777, 0o700)
             self.assertFalse(list((root / "usr/lib/modules").iterdir()))

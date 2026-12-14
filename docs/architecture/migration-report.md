@@ -25,7 +25,7 @@
 ## 2. 上游耦合、授权与供应链
 
 - 新入口通过回归后，移除了通用 `renas` / `rekernel`、旧 root composite action、其他 SoC 板级构建文件、通用镜像/内核 Actions 和过期 Release 清理工作流。没有 `make-fnnas/` 活跃目录或兼容转发脚本；无须同步 FnNAS main。
-- **唯一遗留网络入口**：`fnos-upstream.lock` 的 `rockchip_1253` 是已核验官方 fnOS ARM64 归档的公开历史镜像，下载 URL 仍在 `ophub/fnnas`。无已经验证字节等价的独立下载源；不替换为未经验证的 URL。指定相同锁定字节的本地文件可离线审计和组装。历史直链与未验证 SHA 的签名下载指针不作为默认 donor，未保存签名查询串、凭据或新固件。
+- **当时的 fnOS 输入**：迁移时使用过 `rockchip_1253` ARM64 磁盘归档；该用户态路径后来退役，当前唯一构建输入是锁定 UEFI ISO 内的 `trimfs.tgz`。下表保留迁移时的只读审计记录，不表示该旧归档仍受支持。
 - `LICENSE`、随代码提供的许可证和保留文件的 SPDX/版权行经逐文件比较未发现丢失。原始 FnNAS GPL 义务、misaka-link、Linux/Armbian、colorgarden、MiSeed 的 AGPL/GPL/BSD、TRIM、EDK2 BSD-2-Clause-Patent 与子模块、QRTR/TFTP BSD-3-Clause 的出处和许可保留。见 [NOTICE](../../NOTICE.md)、[保留许可摘要](../../LICENSES/retained.sha256)、[源码锁](source-locks.md)。这不是对 fnOS 专有用户态或 Xiaomi/Qualcomm 厂商固件的再分发授权。
 
 ## 3. 独立入口与 Actions

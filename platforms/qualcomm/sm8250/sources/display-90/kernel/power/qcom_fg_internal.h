@@ -101,6 +101,9 @@ struct qcom_fg_chip {
 	int voltage_max_design_uv;
 	int charge_full_design_uah;
 	struct delayed_work status_changed_work;
+#ifdef CONFIG_UMI_RX_BUCK
+	bool dma_release_failed;
+#endif
 	bool initialized;
 	bool notifier_registered;
 

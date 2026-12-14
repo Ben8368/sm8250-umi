@@ -33,7 +33,7 @@
 
 ## 原生 fnOS 适配架构
 
-`./tools/build/image.sh` 审计官方 ARM64 底包并组装原生镜像；默认 CSOT 90 Hz。历史 Debian 使用 ext4；原生 fnOS 使用已审计 donor 的 Btrfs 顶层根。此布局不表示任意 OTA 组合均已受支持。
+`./tools/build/image.sh` 校验锁定的 ARM64 UEFI ISO `trimfs.tgz` 用户态并组装原生镜像；默认 CSOT 90 Hz。RootFS 使用 Btrfs 顶层 ID 5。此布局不表示任意 OTA 组合均已受支持。
 
 ```
 上电 → BootROM / XBL → 小米 ABL（需已解锁 BootLoader）
@@ -92,7 +92,7 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 | [`getting-started.md`](getting-started.md) | 当前原生 fnOS 安装入口与首启 |
 | [`operations.md`](operations.md) | USB、WebUI、日志与日常运维 |
 | [`troubleshooting.md`](troubleshooting.md) | 用户向故障排查 |
-| [`build.md`](build.md) | 内核选版、底包审计与镜像组装 |
+| [`build.md`](build.md) | 内核选版、ISO 用户态校验与镜像组装 |
 | [`release.md`](release.md) | 产物状态、提升、校验与发布 |
 | [`ram-probe.md`](ram-probe.md) | 保留 Android 的 Fastboot RAM 探针 |
 | [`ram-recovery.md`](ram-recovery.md) | 独立 RAM Recovery（开发预览） |

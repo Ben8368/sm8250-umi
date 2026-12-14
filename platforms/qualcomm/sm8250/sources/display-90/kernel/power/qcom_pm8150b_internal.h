@@ -38,6 +38,11 @@
 
 #include "qcom_pm8150b_regs.h"
 
+enum smb5_input_owner {
+	SMB5_INPUT_NONE, SMB5_INPUT_WIRED, SMB5_INPUT_RX,
+	SMB5_INPUT_CONFLICT, SMB5_INPUT_UNRESOLVED,
+};
+
 enum charger_status {
  INHIBIT_CHARGE = 0,
  TRICKLE_CHARGE,
@@ -87,8 +92,17 @@ struct smb5_chip {
 	struct power_supply *chg_psy;
 	struct power_supply *bms;
 	struct power_supply *pd;
+	struct power_supply *wireless_rx;
+#ifdef CONFIG_UMI_RX_EPP
+	struct umi_rx_epp *epp;
+#ifdef CONFIG_UMI_RX_BUCK
+	bool rx_buck_active;
+#endif
+#endif
+	struct notifier_block rx_notifier;
 	struct mutex lock;
 	bool enabled, inhibit, stopping, policy_icl_valid;
+	bool stop_pending;
 	bool pps_owned;
 	bool full_bypass;
 	bool pd_transition;
@@ -106,7 +120,13 @@ struct smb5_chip {
 };
 
 
+int smb5_read_typec_misc(struct smb5_chip *chip, unsigned int *status);
+bool smb5_wired_detached(struct smb5_chip *chip);
+void smb5_reset_detached_session(struct smb5_chip *chip, int owner);
+int smb5_usbin_owner(struct smb5_chip *chip);
+int smb5_wired_source(struct smb5_chip *chip, int *present);
 int smb5_get_prop_usb_online(struct smb5_chip *chip, int *val);
+int smb5_wireless_rx_state(struct smb5_chip *chip);
 int smb5_apsd_get_charger_type(struct smb5_chip *chip, int *val);
 int smb5_get_prop_charging_enabled(struct smb5_chip *chip, int *val);
 int smb5_get_prop_status(struct smb5_chip *chip, int *val);
@@ -120,6 +140,8 @@ int smb5_get_current_limit(struct smb5_chip *chip,
 int smb5_set_current_limit(struct smb5_chip *chip, unsigned int val);
 int smb5_set_prop_charging_enabled(struct smb5_chip *chip, unsigned int val);
 int smb5_inhibit_with_fallback(struct smb5_chip *chip, const char *where);
+int smb5_rx_diag_check_off(struct smb5_chip *chip);
+void smb5_rx_diag_sample(struct smb5_chip *chip);
 int smb5_get_iio_chan(struct smb5_chip *chip, struct iio_channel *chan,
 			     int *val);
 int smb5_get_input_current(struct smb5_chip *chip, int *current_ua);

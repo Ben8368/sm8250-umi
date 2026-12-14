@@ -30,15 +30,15 @@ mkdir -- "$result"
     python3 -B "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" "$index" "$kernel/boot-csot.dtb" --protect-live
 } | tee "$result/dtbo-preflight.txt"
 printf '%s  %s\n' "$umi_boot_donor_sha256" "${template##*/}" > "$result/boot-donor.sha256"
-lab=$scratch/board-lab
-mkdir -- "$lab"
-git -C "$repo" archive "$commit:platforms/qualcomm/sm8250/sources/board-lab" kernel tools | tar -xf - -C "$lab"
-(cd "$lab"; python3 -B -c 'from tools.source_layout import RESCUE_FILES; print("\n".join(RESCUE_FILES))') > "$scratch/rescue-sources"
+source=$scratch/display-90
+mkdir -- "$source"
+git -C "$repo" archive "$commit:platforms/qualcomm/sm8250/sources/display-90" kernel tools | tar -xf - -C "$source"
+(cd "$source"; python3 -B -c 'from tools.source_layout import RESCUE_FILES; print("\n".join(RESCUE_FILES))') > "$scratch/rescue-sources"
 mapfile -t sources < "$scratch/rescue-sources"
 compiler=${CROSS_COMPILE:-aarch64-linux-gnu-}gcc
 "$compiler" --version > "$result/rescue-toolchain.txt"
-"$compiler" -Os -static -s -Wall -Wextra -Werror -o "$scratch/init" "${sources[@]/#/$lab/kernel/}"
-python3 -B "$lab/tools/make_initramfs.py" --init "$scratch/init" --output "$scratch/ramdisk.gz"
+"$compiler" -Os -static -s -Wall -Wextra -Werror -o "$scratch/init" "${sources[@]/#/$source/kernel/}"
+python3 -B "$source/tools/make_initramfs.py" --init "$scratch/init" --output "$scratch/ramdisk.gz"
 image=$kernel/arch/arm64/boot/Image
 packer=$repo/boot/formats/android-boot-v2/pack-abl-v2.py
 limit=$(python3 -B - "$packer" "$template" <<'PY_WINDOW'
