@@ -39,7 +39,7 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 `auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
 
 ```bash
-./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto --refresh 90
+./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto
 ```
 
 本地编译可复用 CI 构建脚本，但不依赖 Actions：
@@ -106,7 +106,7 @@ sudo env FNOS_PYTHON=/usr/bin/python3 \
 
 sudo ./tools/build/image.sh native \
   /path/to/fnos.img.xz /path/to/umi-boot-donor.img \
-  /path/to/firmware.tar "$FIRMWARE_SHA256" /path/to/new-output --repo "$RELEASE_REPO" --refresh 90
+  /path/to/firmware.tar "$FIRMWARE_SHA256" /path/to/new-output --repo "$RELEASE_REPO"
 
 (cd /path/to/new-output && sha256sum -c SHA256SUMS)
 ```

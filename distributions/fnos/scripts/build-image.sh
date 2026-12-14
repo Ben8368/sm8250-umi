@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: ./distributions/fnos/fnos.sh build MAIN_BOOT_IMG STAGED_ROOTFS EXT4_OR_BTRFS ROOT_UUID NEW_OUTPUT_DIR [--refresh 60|90] [--version auto|6.18.x] [--repo OWNER/REPO]'
+    echo 'Usage: ./distributions/fnos/fnos.sh build MAIN_BOOT_IMG STAGED_ROOTFS EXT4_OR_BTRFS ROOT_UUID NEW_OUTPUT_DIR [--version auto|6.18.x] [--repo OWNER/REPO]'
 }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi

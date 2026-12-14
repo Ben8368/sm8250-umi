@@ -14,7 +14,7 @@ adb -s "$SERIAL" root
 adb -s "$SERIAL" wait-for-device
 adb -s "$SERIAL" exec-out 'cat /dev/block/by-name/dtbo' > installed-dtbo.img
 adb -s "$SERIAL" unroot
-unpack_bootimg --boot_img /path/to/boot-umi-csot-60hz-6.18.60.img --out ./boot-check
+unpack_bootimg --boot_img /path/to/boot.img --out ./boot-check
 python3 devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py installed-dtbo.img 11 boot-check/dtb --protect-live
 ```
 
@@ -25,7 +25,7 @@ python3 devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py installed-dtbo
 ## 2. 生成诊断镜像，只用 Fastboot 临时运行
 
 ```bash
-python3 devices/xiaomi/umi/boot/abl/tools/make-ram-probe.py /path/to/boot-umi-csot-60hz-6.18.60.img ./branch-ram-probe.img
+python3 devices/xiaomi/umi/boot/abl/tools/make-ram-probe.py /path/to/boot.img ./branch-ram-probe.img
 adb -s "$SERIAL" reboot bootloader
 fastboot -s "$SERIAL" getvar product
 fastboot -s "$SERIAL" boot branch-ram-probe.img

@@ -112,7 +112,7 @@ class WirelessDtbTests(unittest.TestCase):
 
 class RateGpioTests(unittest.TestCase):
     def test_rate_gpio(self):
-        cases = [("60", "", True), ("90", "", False), ("60", "&tlmm 50 0", False),
+        cases = [("60", "", False), ("90", "", False), ("60", "&tlmm 50 0", False),
                  ("90", "&tlmm 50 0", True), ("90", "&other 50 0", False),
                  ("90", "&tlmm 51 0", False), ("90", "&tlmm 50 1", False)]
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,8 +13,8 @@ if [[ -n $fnos_kernel ]]; then
     fnos_kernel=$(realpath -e -- "$fnos_kernel")
 fi
 cd "$work"
-rate=${CSOT_REFRESH:-90}
-export CSOT_REFRESH="$rate" CSOT_LAB="${CSOT_LAB:-0}"
+rate=90
+export CSOT_LAB="${CSOT_LAB:-0}"
 rx_profile=${CSOT_RX_PROFILE:-off}
 export CSOT_RX_PROFILE="$rx_profile"
 touch_profile=${CSOT_TOUCH:-off}
@@ -68,16 +68,14 @@ display_files=(
     tools/{apply_display_port,apply_clock_handoff,apply_msm_fbdev,apply_power_port,source_layout,pack_android_boot_v2}.py
     tests/{test_native_display.py,native_panel_harness.c}
 )
-if [[ $rate == 90 ]]; then
-    display_files+=(kernel/display/umi_csot_rate_90.h tools/isolate_abl_targets.py)
-fi
+display_files+=(kernel/display/umi_csot_rate_90.h tools/isolate_abl_targets.py)
 (cd "$display_source"; cp --parents -- "${display_files[@]}" "$work/display-inputs/")
 fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" display-inputs/kernel/display/umi-native-dsi.config)
+mkdir board-lab-inputs
+cp -a "$lab_source/kernel" "$lab_source/tools" "$lab_source/tests" board-lab-inputs/
+fragments+=("$here/10-pd.config")
 if [[ $out == csot-out ]]; then
-    test -d "$lab_source/kernel" && test -d "$lab_source/tools"
-    mkdir board-lab-inputs
-    cp -a "$lab_source/kernel" "$lab_source/tools" "$lab_source/tests" board-lab-inputs/
-    fragments+=("$here"/{10-pd,20-pps,30-watchdog,40-nfc}.config)
+    fragments+=("$here"/{20-pps,30-watchdog,40-nfc}.config)
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
     fragments+=("$here/release-hardware.config" "$fnos_kernel/release-nas.config")
@@ -132,7 +130,10 @@ for symbol in DRM_MSM_KMS_FBDEV FRAMEBUFFER_CONSOLE_DETECT_PRIMARY; do
 done
 if [[ $out == kernel-out ]]; then
     linux/scripts/diffconfig main-boot/kernel.config "$out/.config" > kernel-config.diff
-    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_QCOM_FG CHARGER_QCOM_SMB5 \
+    if grep -Eq '^CONFIG_(CHARGER_MISEED_UMI_PPS|CHARGER_BQ25970_CORE|CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
+        echo 'Unexpected experimental charging driver' >&2; exit 1
+    fi
+    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_MISEED_QCOM_FG CHARGER_MISEED_PM8150B \
         USB_CONFIGFS_NCM USB_CONFIGFS_ACM USB_ROLE_SWITCH USB_DWC3_DUAL_ROLE SCSI_UFS_QCOM EXT4_FS \
         SECURITY_APPARMOR OVERLAY_FS BRIDGE NETFILTER BTRFS_FS BTRFS_FS_POSIX_ACL; do
         grep -Eq "^CONFIG_${symbol}=[ym]$" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }
@@ -161,7 +162,7 @@ printf '%s\n' "$audio_profile" > "$out/audio-profile"
 printf '%s\n' "$modem_profile" > "$out/modem-profile"
 cp -- kernel-source.tsv armbian-patches.tsv "$out/"
 printf '%s\n' "$display_source_rev" > "$out/display-source.sha"
-if [[ $out == csot-out ]]; then printf '%s\n' "$lab_source_rev" > "$out/lab-source.sha"; fi
+printf '%s\n' "$lab_source_rev" > "$out/lab-source.sha"
 if [[ $out == csot-out ]]; then
     printf '%s\n' "$rx_profile" > "$out/wireless-rx-profile"
     if [[ $rx_profile != off ]]; then

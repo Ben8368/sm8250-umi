@@ -12,7 +12,7 @@ ramdisk=$3
 uuid=$4
 out=$5
 rate=$(cat "$kdir/refresh")
-[[ $rate == 60 || $rate == 90 ]]
+[[ $rate == 90 ]]
 krel=$(< "$kdir/include/config/kernel.release")
 version=${krel%-csot${rate}-sm8250}
 [[ $version =~ ^6\.18\.(0|[1-9][0-9]*)$ && $krel == "$version-csot${rate}-sm8250" ]]

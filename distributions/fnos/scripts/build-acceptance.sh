@@ -27,7 +27,7 @@ IFS=$'\t' read -r source_repo source_branch source_sha profile run_id attempt pa
 if [[ ! $source_repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ||
       ! $source_branch =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ ||
       ! $source_sha =~ ^[0-9a-f]{40}$ ||
-      ! $profile =~ ^(release|csot-60|csot-90)$ ||
+      ! $profile =~ ^csot-90$ ||
       ! $run_id =~ ^[1-9][0-9]*$ || ! $attempt =~ ^[1-9][0-9]*$ ||
       ! $package_sha =~ ^[0-9a-f]{64}$ ||
       ${handoff[0]} != "$source_repo"$'\t'"$source_branch"$'\t'"$source_sha"$'\t'"$profile"$'\t'"$run_id"$'\t'"$attempt"$'\t'"$package_sha" ]]; then

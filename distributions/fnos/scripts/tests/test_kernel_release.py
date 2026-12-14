@@ -26,7 +26,7 @@ def asset(version, rate, state="uploaded"):
 
 class KernelReleaseTests(unittest.TestCase):
     def test_only_accepted_releases_are_selected_numerically(self):
-        def release(version, rate="60"):
+        def release(version, rate="90"):
             source = "a" * 40
             data = {"schema": 1, "repository": "owner/repo", "build_repository": "owner/repo",
                     "branch": "main",
@@ -48,22 +48,22 @@ class KernelReleaseTests(unittest.TestCase):
             entry.update(build_origin="local", schema=2)
         local["body"] = json.dumps(local_data)
         with patch.object(kernel_release, "release_api", return_value={"object": {"type": "commit", "sha": "a" * 40}}):
-            self.assertEqual(kernel_release.describe_release("owner/repo", local, "60", "auto")[0], "6.18.12")
+            self.assertEqual(kernel_release.describe_release("owner/repo", local, "90", "auto")[0], "6.18.12")
             local_data["run_id"] = 10
-            self.assertIsNone(kernel_release.describe_release("owner/repo", {**local, "body": json.dumps(local_data)}, "60", "auto"))
+            self.assertIsNone(kernel_release.describe_release("owner/repo", {**local, "body": json.dumps(local_data)}, "90", "auto"))
 
         rejected = release("6.18.99")
         rejected["body"] = rejected["body"].replace('"result": "pass"', '"result": "fail"')
         with patch.object(kernel_release, "release_api", side_effect=[
-            [rejected, release("6.18.99", "90"), release("6.18.11"), release("6.18.9"), release("6.18.10")],
+            [rejected, release("6.18.99", "60"), release("6.18.11"), release("6.18.9"), release("6.18.10")],
             {"object": {"type": "commit", "sha": "f" * 40}}, # moved tag
             {"object": {"type": "commit", "sha": "a" * 40}},
             {"object": {"type": "commit", "sha": "a" * 40}},
         ]):
-            self.assertEqual(kernel_release.select_asset("owner/repo", "60", "auto")[0], "6.18.10")
+            self.assertEqual(kernel_release.select_asset("owner/repo", "90", "auto")[0], "6.18.10")
         with patch.object(kernel_release, "release_api", return_value=[rejected]):
             with self.assertRaisesRegex(ValueError, "no accepted"):
-                kernel_release.select_asset("owner/repo", "60", "auto")
+                kernel_release.select_asset("owner/repo", "90", "auto")
 
     def test_promotion_rejects_wrong_source_or_attempt_before_download(self):
         p = kernel_release
@@ -72,7 +72,7 @@ class KernelReleaseTests(unittest.TestCase):
         valid = {"head_repository": {"full_name": "owner/repo"}, "head_branch": "main",
                  "head_sha": source, "conclusion": "success", "event": "push", "path": p.WORKFLOW,
                  "id": 123, "run_attempt": 2}
-        request = SimpleNamespace(source=source, profile="release", run_id=123, run_attempt=2,
+        request = SimpleNamespace(source=source, profile="csot-90", run_id=123, run_attempt=2,
                                   release_repo=None, publish=False, local_package=None, linux_commit=None,
                                   package_sha256=None)
         for name, rejected in {"head_branch": "pr/qualcomm-test", "head_sha": "b" * 40,
@@ -90,7 +90,7 @@ class KernelReleaseTests(unittest.TestCase):
                "head_sha": source, "conclusion": "success", "event": "workflow_dispatch",
                "path": p.WORKFLOW, "id": 55, "run_attempt": 2}
         args = SimpleNamespace(source_repo="example/mobile", source_branch="next/release",
-                               source=source, profile="release", run_id=55, run_attempt=2)
+                               source=source, profile="csot-90", run_id=55, run_attempt=2)
         repo = "repos/example/mobile"
         replies = [json.dumps(run), json.dumps({"commit": {"sha": tip}}),
                    json.dumps({"status": "ahead", "merge_base_commit": {"sha": source}})]
@@ -106,7 +106,7 @@ class KernelReleaseTests(unittest.TestCase):
     def test_acceptance_must_name_the_exact_package(self):
         p = kernel_release
         identity = {"run_id": 123, "run_attempt": 2, "source_commit": "a" * 40,
-                    "linux_commit": "b" * 40, "profile": "release", "package_sha256": "c" * 64}
+                    "linux_commit": "b" * 40, "profile": "csot-90", "package_sha256": "c" * 64}
         stale = {**identity, "package_sha256": "d" * 64}
         with self.assertRaisesRegex(ValueError, "exact build and package"):
             p.acceptance_record(stale, identity)

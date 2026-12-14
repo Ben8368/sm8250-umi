@@ -91,7 +91,7 @@ def verify(repo, work):
         raise ValueError("missing or empty lab kernel build log")
     commit = source_sha(repo, work)
     profile = (evidence / "profile").read_text().strip()
-    if profile not in ("lab-60", "lab-90"):
+    if profile != "lab-90":
         raise ValueError("a lab kernel build is required")
     require_same(kout / "wireless-rx-profile", evidence / "wireless-rx-profile")
     rx = (evidence / "wireless-rx-profile").read_text().strip()

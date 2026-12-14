@@ -35,6 +35,15 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
     text = target.read_text()
     if name == pd.TCPM:
         text = tcpm_fixed_profile.transform(text, pd.replace_once)
+        if not lab:
+            # Sink selection may not change the native DRP source capabilities.
+            text = pd.replace_once(text, 'tcpm_profile_fixed_mv(const struct pd_data *data)',
+                                   'tcpm_profile_fixed_mv(const struct tcpm_port *port, const struct pd_data *data)')
+            text = pd.replace_once(text, 'if (data->source_desc.pdo[0])\n\t\treturn -EOPNOTSUPP;',
+                                   'if (memcmp(data->source_desc.pdo, port->pd_list[0]->source_desc.pdo,\n'
+                                   '\t\t   sizeof(data->source_desc.pdo)))\n\t\treturn -EOPNOTSUPP;')
+            text = text.replace('tcpm_profile_fixed_mv(port->pd_list[i])',
+                                'tcpm_profile_fixed_mv(port, port->pd_list[i])')
     else:
         isr_switch = '\n\tswitch (irq_data->virq) {\n\tcase PMIC_PDPHY_SIG_TX_IRQ:'
         text = pd.replace_once(text, isr_switch,
@@ -43,4 +52,8 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
     target.write_text(text)
 copy2(power / 'umi-pm8150b.dtsi', board)
 copy2(here / 'wired-pd.dtsi', board)
+if not lab:
+    append(csot, '#define UMI_NATIVE_DRP')
+    copy2(here / 'native-power-labels.dtsi', board)
+    append(csot, '#include "native-power-labels.dtsi"')
 append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"')

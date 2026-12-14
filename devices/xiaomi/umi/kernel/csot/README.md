@@ -1,6 +1,6 @@
 # CSOT native display
 
-Release builds include native display by default. `CSOT_REFRESH=90` (default) and `60` select separate fixed-mode kernels at build time. The exact source trees used for each profile are checked into [`sources/`](../../../../../platforms/qualcomm/sm8250/sources), so clean builds need no network access for display code. The lab profile adds the separate `board-lab/` source snapshot. See the [Umi build guide](../../../../../docs/xiaomi-umi/build.md) and checked-in `sources/*/SOURCE.txt` notices.
+Native display is built in. The following table retains historical panel results and source pins, not a build selector. See the [Umi build guide](../../../../../docs/xiaomi-umi/build.md).
 
 | Mode | Locked source revision | Hardware result |
 |---|---|---|
@@ -24,9 +24,13 @@ Both profiles booted over Fastboot on CSOT 0B / DTBO index 11. Each showed visib
 
 There was a brief black interval before the native console became visible. Physical scan frequency was not measured.
 
+## Native wired charging
+
+The PM8150B charger and fuel gauge replace the donor drivers. The native USB port retains both roles. The default sink profile starts at 5 V; only the guarded fixed PD path may request 9 V. Charge stops at 80% and can resume at or below 71%. Runtime behavior and OTG transitions require device acceptance.
+
 ## Optional board lab (not a release image)
 
-`CSOT_LAB=1` adds wired power and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and source comparison](WIRELESS-RX.md).
+`CSOT_LAB=1` adds PPS and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and source comparison](WIRELESS-RX.md).
 
 **Fixed PD:** TCPM selects standard sink PDOs; the PM8150B switch charger owns input limits and FG telemetry. This board profile intentionally removes the source PDO and OTG. Target-level qualification and thermal recovery remain open. Before any RAM boot, qualify the ABL overlay against this specific DTB, the root identity and the target rootfs services. Rollback is the unmodified release kernel/DTB/rootfs set.
 
@@ -36,7 +40,7 @@ There was a brief black interval before the native console became visible. Physi
 
 **NFC:** SN100T on I²C1 `0x28`, using Linux NFC/NCI (no `/dev/nq-nci`). The source device discovered a physical MIFARE card, closed and reopened (`2026-11-19-umi-nfc-init-retry.md`). Keep shared VEN asserted on close; no eSE/MIFARE-key operations, NDEF or suspend/wakeup claim.
 
-**横屏启动日志（CSOT 60/90 Hz）**使用逆时针 90° 和 16×32 字体。用 `cat /proc/cmdline` 核对 `fbcon=font:TER16x32,rotate:3`，用 `cat /sys/class/graphics/fbcon/rotate` 确认当前旋转为 `3`。
+**横屏启动日志**使用逆时针 90° 和 16×32 字体。用 `cat /proc/cmdline` 核对 `fbcon=font:TER16x32,rotate:3`，用 `cat /sys/class/graphics/fbcon/rotate` 确认当前旋转为 `3`。
 
 ### ST FTS touchscreen
 

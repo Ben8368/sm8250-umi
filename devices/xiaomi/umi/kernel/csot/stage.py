@@ -20,8 +20,10 @@ def append(path, text):
 
 
 lab = os.environ.get('CSOT_LAB', '0') == '1'
-steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py'] if lab else []
-steps += ['60-display.py']
+# Native display replaces the board DTS with the verified flattened donor.
+steps = ['60-display.py', '10-pd.py', '30-watchdog.py']
+if lab:
+    steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py', '60-display.py']
 if os.environ.get('CSOT_TOUCH') == 'st-fts':
     steps.append('65-touch.py')
 if os.environ.get('CSOT_AUDIO') == '1':
