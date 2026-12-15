@@ -21,7 +21,7 @@ def append(path, text):
 
 lab = os.environ.get('CSOT_LAB', '0') == '1'
 # Native display replaces the board DTS with the verified flattened donor.
-steps = ['60-display.py', '10-pd.py', '30-watchdog.py']
+steps = ['60-display.py', '10-pd.py', '20-pps.py', '30-watchdog.py']
 if lab:
     steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py', '60-display.py']
 if os.environ.get('CSOT_TOUCH') == 'st-fts':
@@ -33,6 +33,5 @@ if os.environ.get('CSOT_MODEM') == '1':
 for name in steps:
     runpy.run_path(str(here / name), init_globals=globals().copy())
 
-if lab:
-    checks = runpy.run_path(str(here / 'charging-staged-check.py'))
-    checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))
+checks = runpy.run_path(str(here / 'charging-staged-check.py'))
+checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))

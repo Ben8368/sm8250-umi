@@ -153,4 +153,4 @@ def check_stage(linux, inputs, rx):
         check_rx(supply)
     elif (supply / "rx1619.c").exists():
         raise ValueError("off profile unexpectedly staged the RX driver")
-    print(f"PASS: host checks on final lab charging sources (RX {rx})")
+    print(f"PASS: host checks on final charging sources (RX {rx})")

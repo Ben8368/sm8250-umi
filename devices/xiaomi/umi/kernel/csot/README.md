@@ -32,7 +32,7 @@ Charging fault logs must identify `source=worker` or `source=power_supply` and i
 
 ## Optional board lab (not a release image)
 
-All profiles use the single pinned `display-90` adaptation source. `CSOT_LAB=1` adds PPS and NFC bring-up into `csot-out`; release assembly rejects this kernel. Do not pair it with release rootfs power services. Wireless RX is opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and input paths](WIRELESS-RX.md).
+All profiles use the single pinned `display-90` adaptation source. Native `csot-90` starts on fixed PD and can switch to BQ25970 PPS with a compatible charger. The native kernel keeps dual USB data and power roles. `CSOT_LAB=1` builds the sink-only charging and NFC profile into `csot-out`; release assembly rejects this kernel. Wireless RX is a lab-only opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and input paths](WIRELESS-RX.md).
 
 **Fixed PD:** TCPM selects standard sink PDOs; the PM8150B switch charger owns input limits and FG telemetry. This board profile intentionally removes the source PDO and OTG. Target-level qualification and thermal recovery remain open. Before any RAM boot, qualify the ABL overlay against this specific DTB, the root identity and the target rootfs services. Rollback is the unmodified release kernel/DTB/rootfs set.
 

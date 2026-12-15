@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* Wired fixed PD only; from the pinned board-source snapshot. */
+/* Wired PD and PPS capabilities from the pinned board-source snapshot. */
 #include <dt-bindings/usb/pd.h>
+#define UMI_PPS PDO_PPS_APDO(3300, 11000, 3000)
 #ifdef UMI_NATIVE_DRP
 #define UMI_5V PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE | PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)
 #else
@@ -65,7 +66,7 @@
 		power-role = "sink";
 		data-role = "device";
 #endif
-		sink-pdos = <UMI_5V>;
+		sink-pdos = <UMI_5V UMI_PPS>;
 		op-sink-microwatt = <7000000>;
 		/* Standard selectable PD profiles. Attach always starts at 5 V;
 		 * SMB5 prepares its input and FSW before selecting the 9 V profile.
@@ -75,7 +76,7 @@
 #ifdef UMI_NATIVE_DRP
 				source-pdos = <UMI_5V>;
 #endif
-				sink-pdos = <UMI_5V>;
+				sink-pdos = <UMI_5V UMI_PPS>;
 				op-sink-microwatt = <7000000>;
 			};
 			caps-1 {
@@ -83,7 +84,7 @@
 				source-pdos = <UMI_5V>;
 #endif
 				sink-pdos = <UMI_5V
-					     PDO_FIXED(9000, 3000, 0)>;
+					     PDO_FIXED(9000, 3000, 0) UMI_PPS>;
 				op-sink-microwatt = <7000000>;
 			};
 		};

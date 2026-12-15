@@ -63,9 +63,9 @@ mkdir "$out" source-inputs
 # Stage all Umi adaptations from the one pinned source tree.
 cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" source-inputs/
 fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
-fragments+=("$here/10-pd.config")
+fragments+=("$here/10-pd.config" "$here/30-watchdog.config")
 if [[ $out == csot-out ]]; then
-    fragments+=("$here"/{20-pps,30-watchdog,40-nfc}.config)
+    fragments+=("$here"/{20-pps,40-nfc}.config)
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
     fragments+=("$here/release-hardware.config" "$fnos_kernel/release-nas.config")
@@ -120,8 +120,8 @@ for symbol in DRM_MSM_KMS_FBDEV FRAMEBUFFER_CONSOLE_DETECT_PRIMARY; do
 done
 if [[ $out == kernel-out ]]; then
     linux/scripts/diffconfig main-boot/kernel.config "$out/.config" > kernel-config.diff
-    if grep -Eq '^CONFIG_(CHARGER_MISEED_UMI_PPS|CHARGER_BQ25970_CORE|CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
-        echo 'Unexpected experimental charging driver' >&2; exit 1
+    if grep -Eq '^CONFIG_(CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
+        echo 'Unexpected wireless charging driver' >&2; exit 1
     fi
     for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_MISEED_QCOM_FG CHARGER_MISEED_PM8150B \
         USB_CONFIGFS_NCM USB_CONFIGFS_ACM USB_ROLE_SWITCH USB_DWC3_DUAL_ROLE SCSI_UFS_QCOM EXT4_FS \

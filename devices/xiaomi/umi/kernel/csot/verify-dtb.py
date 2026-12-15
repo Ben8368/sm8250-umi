@@ -102,10 +102,11 @@ if not lab:
             and get(typec, 'vdd-vbus-supply', 'u') == phandle(vbus), 'Type-C VBUS supply')
     require(get(connector, 'data-role') == get(connector, 'power-role') == 'dual'
             and {'source-pdos', 'sink-pdos'} <= set(properties(connector)), 'Type-C dual roles')
-    for suffix, sink in [('', '2601912c'), ('/capabilities/caps-0', '2601912c'),
-                         ('/capabilities/caps-1', '2601912c 2d12c')]:
+    for suffix, fixed in [('', '2601912c'), ('/capabilities/caps-0', '2601912c'),
+                          ('/capabilities/caps-1', '2601912c 2d12c')]:
         require(get(connector + suffix, 'source-pdos', 'x') == '2601912c'
-                and get(connector + suffix, 'sink-pdos', 'x') == sink, 'fixed PD capabilities')
+                and get(connector + suffix, 'sink-pdos', 'x') == fixed + ' c0dc213c',
+                'native fixed PD and PPS capabilities')
     charger = pmic + '/charger@1000'
     require(get(charger, 'power-supplies', 'u') == phandle(typec)
             and get(charger, 'qcom,fuel-gauge', 'u') == phandle(pmic + '/fuel-gauge@4000')
@@ -117,6 +118,14 @@ if not lab:
     require(get(usb_endpoint, 'remote-endpoint', 'u') == phandle(typec_endpoint)
             and get(typec_endpoint, 'remote-endpoint', 'u') == phandle(usb_endpoint),
             'Type-C to DWC3 USB2 endpoint graph')
+    qup = '/soc@0/geniqup@8c0000'
+    bus = node('i2c15')
+    pump = node('umi_pps')
+    require(bus == qup + '/i2c@884000' and pump == bus + '/charger@66'
+            and all(get(path, 'status') == 'okay' for path in (qup, bus, pump)),
+            'native PPS I2C15 bus and device')
+    require(get('/thermal-zones/wired-pps-thermal', 'thermal-sensors', 'u') == phandle(pump),
+            'native PPS thermal sensor')
 if lab:
     port = node('pm8150b_typec') + '/connector'
     require(get(port, 'power-role') == 'sink' and get(port, 'data-role') == 'device', 'USB roles')
@@ -124,23 +133,25 @@ if lab:
     pdos = [int(v, 16) for v in get(port + '/capabilities/caps-1', 'sink-pdos', 'x').split()]
     require(any(v >> 30 == 0 and (v >> 10 & 1023) == 180 for v in pdos), '9 V fixed PDO')
     require(any(v >> 28 == 12 for v in pdos), 'PPS APDO')
-    for label, compatible in [('umi_charger', 'qcom,pm8150b-charger'), ('umi_fg', 'qcom,pm8150b-fg'),
-                              ('umi_pps', 'xiaomi,umi-bq25970'), ('umi_nfc', 'nxp,sn100t'),
-                              ('umi_csot', 'xiaomi,umi-csot')]:
-        require(get(node(label), 'compatible') == compatible, label)
-    pump, charger, gpio = node('umi_pps'), node('umi_charger'), phandle(node('tlmm'))
-    require(pump == node('i2c15') + '/charger@66' and get(pump, 'reg', 'x') == '66'
-            and get(pump, 'interrupt-parent', 'u') == gpio
-            and get(pump, 'interrupts', 'u') == '68 2', 'BQ25970 bus and falling-edge IRQ')
-    require(get(pump, 'power-supplies', 'u') == phandle(node('pm8150b_typec'))
-            and get(pump, 'xiaomi,switch-charger', 'u') == phandle(charger)
-            and get(pump, 'xiaomi,fuel-gauge', 'u') == phandle(node('umi_fg')), 'PPS supply references')
+    require(get(node('umi_nfc'), 'compatible') == 'nxp,sn100t', 'umi_nfc')
     require(get(node('umi_nfc'), 'reg', 'x') == '28', 'NFC I2C address')
+
+for label, compatible in [('umi_charger', 'qcom,pm8150b-charger'), ('umi_fg', 'qcom,pm8150b-fg'),
+                          ('umi_pps', 'xiaomi,umi-bq25970')]:
+    require(get(node(label), 'compatible') == compatible, label)
+pump, charger, gpio = node('umi_pps'), node('umi_charger'), phandle(node('tlmm'))
+require(pump == node('i2c15') + '/charger@66' and get(pump, 'reg', 'x') == '66'
+        and get(pump, 'interrupt-parent', 'u') == gpio
+        and get(pump, 'interrupts', 'u') == '68 2', 'BQ25970 bus and falling-edge IRQ')
+require(get(pump, 'power-supplies', 'u') == phandle(node('pm8150b_typec'))
+        and get(pump, 'xiaomi,switch-charger', 'u') == phandle(charger)
+        and get(pump, 'xiaomi,fuel-gauge', 'u') == phandle(node('umi_fg')), 'PPS supply references')
+if rx_profile == 'off':
     rx_symbols = {'umi_wireless_rx', 'umi_divider'}
-    if rx_profile == 'off':
-        require(not rx_symbols.intersection(properties('/__symbols__'))
-                and 'qcom,wireless-rx' not in properties(charger), 'wireless RX disabled profile')
-    else:
+    require(not rx_symbols.intersection(properties('/__symbols__'))
+            and 'qcom,wireless-rx' not in properties(charger), 'wireless RX disabled profile')
+if lab:
+    if rx_profile != 'off':
         require(rx_profile in ('observe', 'link', 'epp', 'buck'), 'wireless RX profile selector')
         rx = node('umi_wireless_rx')
         divider = node('umi_divider')
@@ -244,6 +255,7 @@ reserved = list(map(int, get(node('tlmm'), 'gpio-reserved-ranges', 'u').split())
 require(len(reserved) % 2 == 0, 'GPIO reservation format')
 ranges = list(zip(reserved[::2], reserved[1::2]))
 require(not any(start <= 12 < start + count for start, count in ranges), 'panel reset GPIO12 is reserved')
+require(not any(start <= 68 < start + count for start, count in ranges), 'BQ25970 IRQ GPIO68 is reserved')
 require(not any(start <= 50 < start + count for start, count in ranges),
         'GPIO50 reservation for selected refresh rate')
 print('PASS: compiled native CSOT display profile (' + refresh + ' Hz, RX ' + rx_profile + ')')

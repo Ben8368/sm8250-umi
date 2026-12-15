@@ -1,5 +1,6 @@
 """Add the independent chip and Umi board owner as one guarded PPS path."""
 from shutil import copy2
+import subprocess
 from source_layout import POWER_GROUPS, POWER_RULES
 
 power = inputs / 'kernel/power'
@@ -10,11 +11,13 @@ for group in ('umi-bq25970', 'bq25970_core'):
 for rule in POWER_RULES:
     if ('BQ25970_CORE' in rule or 'bq25970_charger-y' in rule
             or 'CONFIG_CHARGER_MISEED_UMI_PPS' in rule
-            or 'CONFIG_CHARGER_UMI_RX1619' in rule
-            or 'CONFIG_UMI_RX_' in rule):
+            or (lab and ('CONFIG_CHARGER_UMI_RX1619' in rule or 'CONFIG_UMI_RX_' in rule))):
         append(dest / 'Makefile', rule)
 copy2(power / 'Kconfig', dest / 'Kconfig')
 for name in ('ti,bq25970.yaml', 'xiaomi,umi-bq25970.yaml'):
     copy2(power / 'bindings' / name, linux / 'Documentation/devicetree/bindings/power/supply')
 copy2(power / 'umi-pps.dtsi', board)
+if not lab:
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                    '-i', here / 'native-pps-dts.patch', board / 'umi-pps.dtsi'], check=True)
 append(csot, '#include "umi-pps.dtsi"')

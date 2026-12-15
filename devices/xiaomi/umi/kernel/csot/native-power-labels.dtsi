@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Attach the shared policy to the donor's live PMIC nodes. */
+#include <dt-bindings/interrupt-controller/irq.h>
+
 #define spmi_bus fnos_live_spmi_bus
 spmi_bus: &{/soc@0/spmi@c440000} {};
+qupv3_id_2: &{/soc@0/geniqup@8c0000} {};
+i2c15: &{/soc@0/geniqup@8c0000/i2c@884000} {};
 pm8150_adc: &{/soc@0/spmi@c440000/pmic@0/adc@3100} {};
 pm8150b_adc: &{/soc@0/spmi@c440000/pmic@2/adc@3100} {};
 pm8150l_adc: &{/soc@0/spmi@c440000/pmic@4/adc@3100} {};
