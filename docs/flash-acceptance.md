@@ -2,46 +2,34 @@
 
 `native` 可直接使用本地编译并锁定来源和摘要的内核包，也可使用 CI 产物。默认完整包含 `dtbo.img`、`boot.img`、`rootfs.img`、`lineage-dtbo.json` 和 `SHA256SUMS`。`boot.img`、`rootfs.img` 绑定同一个根 UUID。构建时从 LineageOS 官方 Umi 发布源解析当时最新的 DTBO、验证大小与官方 SHA-256，并用本次装配的 DTB 保护性检查全部 overlay；任一步失败都不出包。构建和 CI 不写真机。
 
-## 安装前
+## 开发刷写
 
-1. 确认为已解锁的小米 10（Umi）CSOT，已有该机的恢复方案和必要备份。**本次必须明确授权覆盖 `dtbo`、`userdata`、`boot`；写入 `userdata` 会覆盖原系统与数据。**
-2. Linux 用 `sha256sum -c SHA256SUMS`，macOS 用 `shasum -a 256 -c SHA256SUMS`，Windows 用 `Get-FileHash -Algorithm SHA256` 逐项比对。核对 `lineage-dtbo.json` 的机型、发布日期、大小和官方摘要。不要在刷机时换用未通过本包校验的 DTBO。
-3. 用 `fastboot devices` 确认目标唯一，将 `SERIAL` 设为目标序列号。确认 `product=umi`、设备已解锁，核对 `dtbo`、`userdata`、`boot` 的分区容量与镜像大小（Linux/macOS `wc -c dtbo.img boot.img rootfs.img`；Windows `Get-Item` 的 `Length`）。如果设备公布了下载上限，记录它；若需要稀疏分片，按该上限选择受支持的 `fastboot -S` 大小，不按固定分片数验收。
-
-```bash
-fastboot -s "$SERIAL" getvar product
-fastboot -s "$SERIAL" getvar unlocked
-fastboot -s "$SERIAL" getvar partition-size:dtbo
-fastboot -s "$SERIAL" getvar partition-size:userdata
-fastboot -s "$SERIAL" getvar partition-size:boot
-fastboot -s "$SERIAL" getvar max-download-size
-```
+用户要求刷写时，直接写入指定的项目镜像。无需刷前查询设备、核对历史记录、读回 DTBO、检查分区容量或重复校验摘要。写入 `userdata` 会覆盖原系统与数据。仅刷 Boot 时执行 `fastboot flash boot boot.img`，成功后执行 `fastboot reboot`。
 
 ## 写入并启动（不做 RAM 探针）
 
-用户要求全量刷入验收时，目标就是把已构建的完整镜像写入设备并重启；RAM 探针不能代替这项验收。先在主机准备完整镜像、校验清单和匹配 DTB 的原厂 DTBO 预检结果。上述物料未就绪前，不请求用户把设备切到 Fastboot 或保持连接等待。
+用户要求全量刷入时，直接写入项目完整镜像并重启。RAM 探针不能代替刷写。
 
-完整包的默认安装顺序为 `dtbo → userdata → boot → reboot`，每一步完整成功后才继续。安装使用**随包 DTBO**，不以读回旧 DTBO、旧摘要或旧活动索引为前置条件。不要刷 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。没有覆盖授权就不执行这条流程；不支持读回也不等于 DTBO 缺失。
+全量刷写依次执行 `dtbo → userdata → boot → reboot`。每一步成功后继续。使用项目随包镜像。禁止刷入 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。
 
 `rootfs.img` 通常远大于 fastboot 的 `max-download-size`。**不要直接用 `-S` 刷 raw 镜像**：当镜像小于目标分区时，fastboot 会在分片前执行 AVB footer 拷贝，把整个 raw 镜像读入内存；多 GiB 镜像会以 `fastboot: error: Failed reading from userdata` 失败，`-S` 的大小不影响这一步。先把 raw 镜像转成 Android sparse 镜像（`img2simg`，Debian/Ubuntu 包 `android-sdk-libsparse-utils`；macOS 可在 Linux VM 中执行，或使用仓库脚本）：
 
 ```bash
 bash distributions/fnos/scripts/make-sparse-image.sh rootfs.img
-sha256sum rootfs.simg   # 单独记录；与 rootfs.img 的摘要不同
 ```
 
 sparse 镜像的 chunk 默认不超过 64 MiB，fastboot 会按 `max-download-size` 自行分片，刷写时不要再传 `-S`：
 
 ```bash
-fastboot -s "$SERIAL" flash dtbo dtbo.img &&
-  fastboot -s "$SERIAL" flash userdata rootfs.simg &&
-  fastboot -s "$SERIAL" flash boot boot.img &&
-  fastboot -s "$SERIAL" reboot
+fastboot flash dtbo dtbo.img &&
+  fastboot flash userdata rootfs.simg &&
+  fastboot flash boot boot.img &&
+  fastboot reboot
 ```
 
-用 `tee` 记录 fastboot 日志时加 `set -o pipefail`，否则 `tee` 的退出码会掩盖 fastboot 的失败。stock DTBO 档位跳过 `dtbo` 写入，只写 `userdata` 和 `boot`。
+用 `tee` 记录 fastboot 日志时加 `set -o pipefail`，否则 `tee` 的退出码会掩盖 fastboot 的失败。
 
-PowerShell 可逐步执行相同命令（用 `$serial` 保存序列号）；每次检查 `$LASTEXITCODE`、全部分片的写入结果和 Fastboot 日志，任何失败立即停止。记录目标序列号、前置检查、各分区摘要、各分片写入结果及重启结果。旧的显式读回调试包只有 `stock-dtbo.txt`，不是默认完整包；仅在另行核对同机已安装摘要与活动索引后保留现有 DTBO，跳过写 `dtbo` 的步骤。RAM 探针保留给需要它的独立诊断。
+PowerShell 可逐步执行相同命令。写入失败时停止后续写入。按需保留 Fastboot 输出作为验收记录。
 
 ## USB Host 与设备模式往返
 
