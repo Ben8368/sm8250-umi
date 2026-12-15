@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from native_rootfs_paths import inside, replace_file
+from native_rootfs_webdav import initialize_webdav_config
 
 
 DONOR_GETTY = "serial-getty@ttyAMA0.service"
@@ -205,6 +206,7 @@ def apply_native_service_policy(root):
     install_file_monitor_policy(root)
     remove_docker_socket_autoactivation(root)
     remove_webdav_autoactivation(root)
+    initialize_webdav_config(root)
     install_pam_mkhomedir(root)
 
 

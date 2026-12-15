@@ -31,6 +31,7 @@ from native_rootfs_services import (
     WEB_DAV_AUTOSTART,
     apply_native_service_policy, fix_donor_boot_services, remove_donor_module_requests, service_dropin,
 )
+from native_rootfs_webdav import WEB_DAV_CONFIG
 
 
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
@@ -444,6 +445,10 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 webdav_want = f"/{WEB_DAV_AUTOSTART}"
                 if guest.is_symlink(webdav_want) or guest.exists(webdav_want):
                     raise ValueError("fnOS share_service must control WebDAV activation")
+                webdav_config = f"/{WEB_DAV_CONFIG}"
+                if (guest.is_symlink(webdav_config) or not guest.is_file(webdav_config)
+                        or not guest.statns(webdav_config)["st_mode"] & 0o200):
+                    raise ValueError("WebDAV global configuration is missing or not writable")
                 if guest.readlink(f"/{NATIVE_WANTS}/{ROOT_GROW_UNIT}") != f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}":
                     raise ValueError(f"Umi service is not enabled: {ROOT_GROW_UNIT}")
                 if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):

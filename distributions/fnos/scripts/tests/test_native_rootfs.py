@@ -16,6 +16,7 @@ scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
 import native_rootfs_firmware as firmware_policy
 import native_rootfs_services as services
+import native_rootfs_webdav as webdav_config
 
 spec = importlib.util.spec_from_file_location("native_rootfs", scripts / "native-rootfs.py")
 native = importlib.util.module_from_spec(spec)
@@ -25,6 +26,21 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_webdav_config_initialization_preserves_existing_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            config = root / webdav_config.WEB_DAV_CONFIG
+            config.parent.mkdir(parents=True)
+            webdav_config.initialize_webdav_config(root)
+            self.assertEqual(config.read_text(), webdav_config.WEB_DAV_DEFAULT)
+            config.write_text("[server]\nhttps = true\n")
+            webdav_config.initialize_webdav_config(root)
+            self.assertEqual(config.read_text(), "[server]\nhttps = true\n")
+            config.unlink()
+            config.symlink_to("missing")
+            with self.assertRaisesRegex(ValueError, "Unexpected WebDAV configuration"):
+                webdav_config.initialize_webdav_config(root)
+
     def test_early_api_mountpoints_are_created_and_not_replaced_by_links(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -77,7 +93,7 @@ class NativeRootfsTests(unittest.TestCase):
             for name in ("etc/systemd/system", "etc/initramfs-tools", "etc/apt", "etc/pam.d",
                          "usr/lib/systemd/system", "usr/lib/aarch64-linux-gnu/security",
                          "usr/lib/modules/old", "var/lib/dpkg",
-                         "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
+                         "usr/trim/etc", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
             for name in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES):
                 target = root / name
@@ -185,6 +201,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertFalse(docker_socket_want.is_symlink())
             self.assertFalse(webdav_want.exists())
             self.assertFalse(webdav_want.is_symlink())
+            self.assertEqual((root / webdav_config.WEB_DAV_CONFIG).read_text(), webdav_config.WEB_DAV_DEFAULT)
+            self.assertEqual((root / webdav_config.WEB_DAV_CONFIG).stat().st_mode & 0o777, 0o644)
             self.assertEqual((root / "etc/systemd/system" / services.DONOR_GETTY).readlink(), Path("/dev/null"))
             self.assertEqual((root / services.WSD_DROPIN).read_text(), services.WSD_CONFIG)
             for path, (command, dropin) in services.NATIVE_SERVICE_POLICY.items():
