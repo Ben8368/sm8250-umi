@@ -6,9 +6,8 @@ Use the DCS helper that writes the high byte first. This preserves the
 existing Umi staging fix from 823044c38aa865b5abf53b75dd7084a31c9a6d25
 (devices/xiaomi/umi/kernel/csot/60-display.py).
 
-Apply after importing the panel from either display snapshot in
-platforms/qualcomm/sm8250/sources/display-source-revisions.txt.
-builds also select their panel from those display snapshots.
+Apply after importing the panel from the shared 90 Hz source snapshot
+pinned in platforms/qualcomm/sm8250/sources/display-source-revisions.txt.
 
 diff --git a/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c b/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c
 --- a/drivers/gpu/drm/panel/panel-xiaomi-umi-csot.c
