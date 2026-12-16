@@ -9,6 +9,8 @@ The Qualcomm PMU provider must also be built in.
 diff --git a/drivers/pci/pwrctrl/Kconfig b/drivers/pci/pwrctrl/Kconfig
 --- a/drivers/pci/pwrctrl/Kconfig
 +++ b/drivers/pci/pwrctrl/Kconfig
-@@ -10 +10 @@ config PCI_PWRCTRL_PWRSEQ
+@@ -9,3 +9,3 @@
+ config PCI_PWRCTRL_PWRSEQ
 -	tristate
 +	tristate "PCI power control using power sequencing"
+ 	select POWER_SEQUENCING
