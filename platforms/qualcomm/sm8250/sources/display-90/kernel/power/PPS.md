@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 入口 | SE15 I2C、0x66 BQ25970、GPIO68；`usbpd_pm` 自动管理 PPS | 主线 TCPM + 本控制器；测试镜像 enabled，RPMh/I2C15/BQ 绑定已 L3 |
 | BQ 配置 | BAT_OVP 4550 mV；battery OVP alarm 禁用；battery OCP/UCP alarm 禁用；BUS_OVP 12000/11000 mV、BUS_OCP 3750/3500 mA、AC OVP 14 V；电池 OCP 与 BQ 三路 TS 比较器禁用，sense 属性留注释；watchdog 30 秒档启用；本地 HEAD 正常运行刷新 L3 已验收 | 限值继续按 LOS；watchdog 刷新方式参考同系列 BQ25968，依靠成功 I²C 事务，不设独立喂狗任务。sense 位沿用本机读到的 0xd0 配置，不推断实物电阻 |
-| 热控与电量 | `mi_thermald` 通过 SMB5 thermal FCC 投票；常规 Umi PPS 上限表为 16 档；PD 策略在 95% SOC 退出 charge pump | 已移植六路虚拟温度及 FCC 表；本地11–70% PPS、71%起固定5V、80/71旁路复充，95%原安全边界保留 |
+| 热控与电量 | `mi_thermald` 通过 SMB5 thermal FCC 投票；常规 Umi PPS 上限表为 16 档；PD 策略在 95% SOC 退出 charge pump | 已移植六路虚拟温度及 FCC 表；本地低电量使用固定 PD，11–79% 可用 PPS，80/71 旁路复充 |
 | 运行方式 | USB/PD 事件驱动，符合条件即进入持续策略，拔线/故障/高电量时退出 | 驱动 probe 后轮询 PD attach；TCPM 报告 `PD_PPS`（已发现源 APDO）才尝试 PPS，普通 `PD` 保持固定 PDO 与 SMB5；拔线回到等待态，故障回固定 PDO 并恢复 SMB5 策略 |
 
 来源证据为固定 LOS `umi-sm8250.dtsi`、`bq2597x_charger.c`、`pd_policy_manager.c/.h` 与 `smb5-lib.c`。自动 attach、SOC/温控策略、LOS SMB5 限流与 PPS 退出回退已移植；节点绑定已 L3；镜像 `44854093…e98a89f94c` 的 PD/PPS 分别约 10 分钟真机通过并宣告稳定。本地 HEAD `2bdb266` 另完成 watchdog 正常刷新及 PPS thermal cooling state 8 停泵/固定 PDO/SMB5 恢复 L3，见[2026-11-11 记录](../../docs/archive/hardware/2026-11-11-umi-wired-pd-pps-recovery-l3.md)。其余保护故障注入、完整板级温标和发布验收仍开放。
@@ -27,9 +27,9 @@
 | --- | --- | --- |
 | 0–10% | 固定5V/SMB5，输入≤2A，标称10W | 同左 |
 | 11–70% | 30W期望目标，输入≤3A，电压随2:1工作点调整 | 优先9V/3A合约，ICL≤2A、18W；无匹配9V档时5V/≤3A、15W |
-| 71–79% | 退出PPS，固定5V/≤2A、10W补电 | 同左 |
+| 71–79% | 保持 PPS，10W 目标，仍受温控限额约束 | 固定5V/≤2A、10W补电 |
 | ≥80%或硬件Full | 停止电池充电，固定5V供系统，输入预算≤10W/2A | 同左 |
-| 旁路后≤71% | 固定5V/≤2A复充至80%；周期锁定10W | 同左 |
+| 旁路后≤71% | 有 PPS 源时以 PPS 复充至80%，周期锁定10W | 固定5V/≤2A复充至80% |
 
 旁路在72–79%保持；复充采样跨到70%以下也不恢复快充。SOC限充不伪报硬件Full，旁路不承诺电池电气隔离或高负载下完全不补电。27W固定PD仅为后续评估目标；匹配LOS协议出于电感等器件安全考虑将9V限制为2A，本版保持该限额。
 
@@ -45,7 +45,9 @@ PPS电压基准保留`2×VBAT+400mV`启动值，BMS/泵VBAT取高，运行按20m
 
 TCPM本地通用化提案以标准`power_supply/input_voltage_limit`（µV）选择firmware已声明的sink profile，同时限制固定PDO和PPS请求；不新增私有sysfs。capabilities/caps-0为5V+PPS的接入默认，caps-1增加9V/3A；通过该属性选择的profile在断开/协议复位时恢复默认。PPS启用后显式设置9.5V上限，退出确认固定5V后恢复5V上限。该扩展未上游合入，复核/退出路径归TD-004/TD-007。
 
-`WAIT_PLUG → SETTLE → RUN`只用于11–70%且未锁定复充周期；TCPM 报告 `USB_TYPE_PD_PPS` 表示已发现源 APDO，只有该值才接管 SMB5。普通 `USB_TYPE_PD` 保持 fixed PD，不先暂停输入再试探 PPS。71%起交回固定PD。`THERMAL`用于已确认的单纯热限额越限：核实停泵、保留SMB5独占与PPS合约刷新，全部非热条件通过后重新SETTLE/启泵。该暂停期间SMB5输入仍暂停，不声称系统正由外部旁路供电。
+`WAIT_PLUG → SETTLE → RUN` 用于 11–79%；TCPM 报告 `USB_TYPE_PD_PPS` 表示已发现源 APDO，只有该值才接管 SMB5。普通 `USB_TYPE_PD` 保持固定 PD。71% 进入低功率补电阶段，80% 停充。`THERMAL` 核实停泵并保留 PPS 合约，温度恢复且其他条件通过后重新启泵；恢复电流每秒最多增加 50mA。暂停期间 SMB5 输入仍暂停。电池温度超出充电窗口时不启泵。
+
+热传感器转换超时或暂不可用时立即停泵，安全恢复固定合约后等待完整的新温度样本；连续三次有效采样并经过冷却等待才尝试恢复，每次插线最多恢复三次。硬件故障和无效温度数据仍走故障处理。此恢复策略和新的 SOC 策略尚需真机验证。
 
 真实错误进入FAULT；停泵和固定合约恢复失败时保留所有权并重试。独立SMB5故障锁不被auto/cooling清除；无APDO的`-EOPNOTSUPP`允许普通PD承接。8秒PPS刷新、5秒SETTLE、10秒操作窗口、传感器新鲜度、watchdog和绝对保护保持原边界。旧PD/PPS及旁路L3保留其原镜像证据范围，新9V、80/71循环与本版3A另验。无线RX/TX未改。
 

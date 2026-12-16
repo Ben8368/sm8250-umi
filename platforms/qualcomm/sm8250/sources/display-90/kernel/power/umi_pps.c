@@ -10,6 +10,15 @@
  */
 #include "umi_pps_internal.h"
 
+/* A missing thermal reading stops the pump immediately. Recovery requires
+ * fresh complete samples, a cooldown and a bounded number of restarts per
+ * physical attachment. Hardware/protection faults never use this path.
+ */
+#define UMI_PPS_SENSOR_COOLDOWN_MS 5000
+#define UMI_PPS_SENSOR_SAMPLE_MS 1000
+#define UMI_PPS_SENSOR_GOOD_SAMPLES 3
+#define UMI_PPS_SENSOR_MAX_RESTARTS 3
+
 int umi_pps_disable(struct umi_pps *c)
 {
 	return bq25970_stop(c->chip);
@@ -150,6 +159,48 @@ static bool umi_pps_pump_lost(struct umi_pps *c, struct umi_pps_sample *s)
 				 c->request_mv, false);
 }
 
+/* A valid battery temperature outside the charging window permits holding
+ * the contract with the pump off, never charging. All other limits still
+ * apply; the adjusted copy is used only to validate a paused sample.
+ */
+static bool umi_pps_pause_sample_ok(struct umi_pps *c,
+		const struct umi_pps_sample *s)
+{
+	struct umi_pps_sample safe = *s;
+
+	if (s->ibat_ma < -UMI_PPS_BAT_MAX_MA || s->ibat_ma > UMI_PPS_BAT_MAX_MA)
+		return false;
+	if (safe.temp <= UMI_CHARGE_COOL_DECIC)
+		safe.temp = UMI_CHARGE_COOL_DECIC + 1;
+	if (safe.temp > UMI_CHARGE_WARM_DECIC)
+		safe.temp = UMI_CHARGE_WARM_DECIC;
+	safe.ibat_ma = min(safe.ibat_ma, safe.thermal_bat_ma);
+	return umi_pps_sample_ok(&safe, c->max_bat_mv, c->request_ma,
+				 c->request_mv, 0) && !s->alarm && !s->bus_low && !s->bus_high;
+}
+
+static void umi_pps_sensor_pause(struct umi_pps *c, int error)
+{
+	enum umi_pps_state state;
+
+	state = ++c->sensor_restarts > UMI_PPS_SENSOR_MAX_RESTARTS ?
+		PPS_FAULT : PPS_SENSOR_WAIT;
+	/* A failed stop must retain ownership and its fault block. Only a
+	 * successful stop may return charging to the fixed-PD SMB5 path.
+	 */
+	if (c->claimed || c->pps) {
+		if (umi_pps_stop(c, state, 0))
+			return;
+	} else {
+		c->state = state;
+	}
+	c->last_error = error;
+	c->sensor_good_samples = 0;
+	c->sensor_next_sample_ms = umi_pps_now() + UMI_PPS_SENSOR_COOLDOWN_MS;
+	dev_info(c->dev, "umi-pps thermal unavailable error=%d state=%u interruptions=%u\n",
+		 error, c->state, c->sensor_restarts);
+}
+
 void umi_pps_work(struct work_struct *work)
 {
 	struct umi_pps *c = container_of(to_delayed_work(work), struct umi_pps, work);
@@ -160,6 +211,7 @@ void umi_pps_work(struct work_struct *work)
 	bool changed;
 
 	mutex_lock(&c->lock);
+	c->thermal_read_timeout = false;
 	if (c->removing || c->suspended)
 		goto out;
 	if (c->stop_pending) {
@@ -175,6 +227,10 @@ void umi_pps_work(struct work_struct *work)
 		if (umi_smb5_wired_detached(c->sw) && !c->stop_pending) {
 			c->state = PPS_WAIT_PLUG;
 			c->power = (struct umi_pps_power){0};
+			c->sensor_restarts = 0;
+			c->sensor_good_samples = 0;
+			c->sensor_next_sample_ms = 0;
+			c->last_error = 0;
 		}
 		goto out;
 	}
@@ -186,6 +242,25 @@ void umi_pps_work(struct work_struct *work)
 	if (c->manual_stop || c->state == PPS_DONE || c->state == PPS_FAULT ||
 	    c->state == PPS_OFF)
 		goto out;
+	if (c->state == PPS_SENSOR_WAIT) {
+		if (umi_pps_now() < c->sensor_next_sample_ms)
+			goto out;
+		fail_stage = "thermal_recovery";
+		ret = umi_pps_battery(c, &s);
+		c->sensor_next_sample_ms = umi_pps_now() + UMI_PPS_SENSOR_SAMPLE_MS;
+		if (ret && !c->thermal_read_timeout)
+			goto fail;
+		if (ret || !umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000)) {
+			c->sensor_good_samples = 0;
+			goto out;
+		}
+		if (++c->sensor_good_samples >= UMI_PPS_SENSOR_GOOD_SAMPLES) {
+			c->state = PPS_WAIT_PLUG;
+			c->last_error = 0;
+			dev_info(c->dev, "umi-pps thermal sensors recovered\n");
+		}
+		goto out;
+	}
 	if (c->state == PPS_WAIT_PLUG) {
 		int usb_type;
 
@@ -206,7 +281,7 @@ void umi_pps_work(struct work_struct *work)
 	if (c->state == PPS_WAIT_PLUG) {
 		/* Wait without claiming SMB5 until the LOS PPS entry conditions hold. */
 		if (!umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000) ||
-		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_PPS_FINISH_SOC)
+		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_CHARGE_END_SOC)
 			goto out;
 		c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
 		fail_stage = "begin_pps";
@@ -241,7 +316,13 @@ void umi_pps_work(struct work_struct *work)
 	}
 	if (ret)
 		goto fail;
-	if (c->power.stage >= 2 || s.soc >= UMI_PPS_FINISH_SOC) {
+	if (s.soc >= UMI_CHARGE_END_SOC) {
+		ret = umi_smb5_check(c->sw, UMI_WIRED_BYPASS_STAGE);
+		if (ret == -EBUSY)
+			goto rx_pause;
+		if (ret < 0)
+			goto fail;
+		c->power.stage = UMI_WIRED_BYPASS_STAGE;
 		umi_pps_stop(c, PPS_WAIT_PLUG, 0);
 		goto out;
 	}
@@ -249,27 +330,53 @@ void umi_pps_work(struct work_struct *work)
 		umi_pps_stop(c, PPS_DONE, 0);
 		goto out;
 	}
+	if (c->state != PPS_THERMAL &&
+	    (s.temp <= UMI_CHARGE_COOL_DECIC || s.temp > UMI_CHARGE_WARM_DECIC)) {
+		if (!umi_pps_pause_sample_ok(c, &s) ||
+		    (c->state == PPS_RUN && !s.switching) ||
+		    (c->state == PPS_SETTLE && s.switching)) {
+			ret = -ERANGE;
+			goto fail;
+		}
+		ret = umi_pps_disable(c);
+		if (ret)
+			goto fail;
+		c->state = PPS_THERMAL;
+		goto out;
+	}
 	if (c->state == PPS_THERMAL) {
-		struct umi_pps_sample safe = s;
-
-		safe.ibat_ma = min(s.ibat_ma, s.thermal_bat_ma);
-		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
-		    !umi_pps_sample_ok(&safe, c->max_bat_mv, c->request_ma, c->request_mv, 0) ||
+		if (!umi_pps_pause_sample_ok(c, &s) ||
 		    s.switching || s.bus_low || s.bus_high) {
 			ret = -ERANGE;
 			goto fail;
 		}
 		umi_pps_power_update(&c->power, &s, c->thermal.virtual_mc, now);
 		next = umi_pps_request_current(&s, &c->caps, &c->power);
-		if (s.ibat_ma > s.thermal_bat_ma || next < 0) {
-			ret = umi_pps_request(c, c->request_mv); /* Keep PPS alive, pump OFF. */
+		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
+		    s.ibat_ma > s.thermal_bat_ma || next < 0) {
+			/* Keep PPS at its minimum current limit while the pump is off.
+			 * This is a source limit, not a request to charge the battery.
+			 */
+			if (c->request_ma != UMI_PPS_MIN_MA) {
+				ret = umi_pps_negotiate(c, POWER_SUPPLY_PROP_CURRENT_NOW,
+							UMI_PPS_MIN_MA * 1000);
+				if (ret)
+					goto fail;
+				c->request_ma = UMI_PPS_MIN_MA;
+				c->last_current_step_ms = c->last_pps_request_ms = umi_pps_now();
+			}
+			ret = umi_pps_request(c, umi_pps_target(&c->caps, umi_pps_control_vbat(&s)));
 			if (ret)
 				goto fail;
 			goto out;
 		}
+		/* Cooling recovery must not jump to the newly available limit. */
+		if (next > c->request_ma)
+			next = min(next, c->request_ma + UMI_PPS_STEP_MA);
 		ret = umi_pps_negotiate(c, POWER_SUPPLY_PROP_CURRENT_NOW, next * 1000);
 		if (!ret) {
 			c->request_ma = next;
+			c->last_current_step_ms = c->last_pps_request_ms = umi_pps_now();
 			ret = umi_pps_request(c, umi_pps_target(&c->caps, umi_pps_control_vbat(&s)));
 		}
 		if (ret)
@@ -441,6 +548,10 @@ thermal_pause:
 		goto out;
 	}
 fail:
+	if (c->thermal_read_timeout && (ret == -ETIMEDOUT || ret == -EAGAIN)) {
+		umi_pps_sensor_pause(c, ret);
+		goto out;
+	}
 	if (c->state == PPS_WAIT_PLUG && !c->claimed && !c->pps) {
 		if (ret != c->last_error)
 			dev_info(c->dev, "umi-pps pre-claim error=%d\n", ret);

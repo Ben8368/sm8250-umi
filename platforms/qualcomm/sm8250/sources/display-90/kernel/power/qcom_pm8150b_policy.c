@@ -50,7 +50,7 @@ int umi_smb5_claim(struct power_supply *psy, int *stage, bool *claimed)
 	chip = power_supply_get_drvdata(psy);
 	mutex_lock(&chip->lock);
 	if (chip->stopping || chip->stop_pending || chip->pps_owned || chip->inhibit ||
-	    chip->full_bypass || chip->power_stage >= 2 ||
+	    chip->full_bypass || chip->power_stage >= UMI_WIRED_BYPASS_STAGE ||
 	    chip->pd_transition || chip->cooling_state || chip->pps_fault ||
 	    smb5_wireless_rx_state(chip)) {
 		rc = -EBUSY;
