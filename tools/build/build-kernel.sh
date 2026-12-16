@@ -69,13 +69,13 @@ printf '%s:ubwc_config.c\t%s\treviewed-skip\tNative DSI port handles UBWC; prese
     "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
 for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
         0072-scsi-ufs-distinguish-undefined-clock-wait.patch \
-        0073-pcie-qcom-early-wlan-power-on.patch; do
+        0073-pci-pwrctrl-expose-pwrseq-config.patch; do
     patch_path="$port/patches/sm8250-6.18/$name"
     patch_sha=$(sha256sum < "$patch_path")
     patch_sha=${patch_sha%% *}
     reason='Required Umi runtime patch'
     if [[ $name == 0073-* ]]; then
-        reason='Power QCA6390 WLAN before PCIe link training'
+        reason='Allow built-in PCI power sequencing for QCA6390 WLAN'
     fi
     if git -C linux apply --reverse --check -- "$patch_path" 2>/dev/null; then
         status=already-present
