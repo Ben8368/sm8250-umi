@@ -1,5 +1,6 @@
 """Wired only: replace, do not co-register, Armbian's FG/SMB5 drivers."""
 from shutil import copy2
+import subprocess
 import apply_adc5_fix as adc
 import apply_pd_diagnostics as pd
 from source_layout import POWER_GROUPS, POWER_HEADERS
@@ -22,6 +23,13 @@ append(supply / 'Kconfig', 'source "drivers/power/supply/umi-wired/Kconfig"')
 for name in ('qcom,pm8150b-fg.yaml', 'qcom,pm8150b-charger.yaml'):
     copy2(power / 'bindings' / name, linux / 'Documentation/devicetree/bindings/power/supply')
 adc.stage(linux)
+# A coldplug synthetic uevent can race power-supply initialization. Skip only
+# transiently unavailable attributes while serializing that event; sysfs reads
+# retain the kernel's normal -EAGAIN behavior.
+subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
+                '--no-backup-if-mismatch', '-i',
+                here / 'power-supply-uevent-eagain.patch'],
+               cwd=linux, check=True)
 # Take the pinned RX fix and profile selection, not the RAM logger's enlarged ring.
 import hashlib
 import tcpm_fixed_profile
@@ -52,8 +60,10 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
     target.write_text(text)
 copy2(power / 'umi-pm8150b.dtsi', board)
 copy2(here / 'wired-pd.dtsi', board)
+copy2(here / 'umi-fuel-gauge.dtsi', board)
 if not lab:
     append(csot, '#define UMI_NATIVE_DRP')
     copy2(here / 'native-power-labels.dtsi', board)
     append(csot, '#include "native-power-labels.dtsi"')
-append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"')
+append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"\n'
+             '#include "umi-fuel-gauge.dtsi"')
