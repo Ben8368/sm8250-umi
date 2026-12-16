@@ -1,5 +1,2 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* The fuel gauge queries the board's wired charger for charger state. */
-&umi_fg {
-	power-supplies = <&umi_charger>;
-};
+/* The charger consumes this fuel gauge; avoid a reverse DT dependency cycle. */
