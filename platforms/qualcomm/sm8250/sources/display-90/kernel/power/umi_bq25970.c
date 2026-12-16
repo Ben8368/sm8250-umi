@@ -6,6 +6,7 @@
 #include <linux/i2c.h>
 #include <linux/idr.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/property.h>
 #include "bq25970_device.h"
 #include "umi_bq25970.h"
@@ -16,7 +17,7 @@ static void umi_bq_release(struct device *dev)
 	struct auxiliary_device *aux = to_auxiliary_dev(dev);
 
 	ida_free(&umi_bq_ids, aux->id);
-	fwnode_handle_put(dev_fwnode(dev));
+	of_node_put(dev->of_node);
 	kfree(container_of(aux, struct umi_bq25970, aux));
 }
 static void umi_bq_delete(void *data)
@@ -60,10 +61,10 @@ static int umi_bq_probe(struct i2c_client *client)
 	bridge->aux.id = id;
 	bridge->aux.dev.parent = dev;
 	bridge->aux.dev.release = umi_bq_release;
-	device_set_node(&bridge->aux.dev, fwnode_handle_get(dev_fwnode(dev)));
+	device_set_of_node_from_dev(&bridge->aux.dev, dev);
 	ret = auxiliary_device_init(&bridge->aux);
 	if (ret) {
-		fwnode_handle_put(dev_fwnode(&bridge->aux.dev));
+		of_node_put(bridge->aux.dev.of_node);
 		ida_free(&umi_bq_ids, id);
 		kfree(bridge);
 		return ret;
