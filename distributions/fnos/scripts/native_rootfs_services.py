@@ -9,9 +9,9 @@ from native_rootfs_webdav import initialize_webdav_config
 DONOR_GETTY = "serial-getty@ttyAMA0.service"
 DONOR_GETTY_WANT = Path(f"etc/systemd/system/getty.target.wants/{DONOR_GETTY}")
 WSD_UNIT = "etc/systemd/system/wsdd2.service"
-WSD_DAEMON = "usr/sbin/wsdd2"
+WSD_DAEMON = "usr/trim/bin/wsdd2"
 WSD_DROPIN = Path(f"{WSD_UNIT}.d/90-umi-donor-path.conf")
-WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/sbin/wsdd2 -4\n"
+WSD_CONFIG = "[Service]\nExecStart=\nExecStart=/usr/trim/bin/wsdd2 -4\n"
 
 RAID_GLIBC_DIR = "usr/lib/umi-raid456-glibc"
 DOCKER_SOCKET_ENABLEMENT = Path("etc/systemd/system/sockets.target.wants/docker.socket")
