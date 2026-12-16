@@ -178,6 +178,7 @@ UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else
+    cp -- "$dtbo" "$result/dtbo.img"
     cp -- "$staged/etc/umi-build/stock-dtbo.txt" "$result/"
 fi
 if (( ! debug )); then
@@ -193,7 +194,7 @@ if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     cp -- "$scratch/ffmpeg-venus-build.log" "$result/"
     checksum_files+=(ffmpeg-venus-build.log ffmpeg-venus.json)
 fi
-if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(stock-dtbo.txt); fi
+if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(dtbo.img stock-dtbo.txt); fi
 (cd "$result"; sha256sum "${checksum_files[@]}" > SHA256SUMS)
 mv -Tn -- "$result" "$output"
 [[ ! -e $result ]] || { echo "Output already exists: $output" >&2; exit 1; }
