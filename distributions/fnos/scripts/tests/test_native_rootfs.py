@@ -27,6 +27,10 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_module_policy_matches_locked_fnOS_donor_requests(self):
+        self.assertEqual(services.DONOR_MODULE_REQUESTS["etc/modules"],
+                         ("msr", "ftv310_vpu_driver", "ftg340", "ftd330-drm-dc"))
+
     def test_wsdd2_policy_uses_the_locked_fnOS_executable_path(self):
         self.assertEqual(services.WSD_DAEMON, "usr/trim/bin/wsdd2")
         self.assertEqual(services.WSD_CONFIG,

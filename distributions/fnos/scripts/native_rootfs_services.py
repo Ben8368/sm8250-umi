@@ -18,7 +18,7 @@ DOCKER_SOCKET_ENABLEMENT = Path("etc/systemd/system/sockets.target.wants/docker.
 DOCKER_SOCKET_TARGET = Path("/lib/systemd/system/docker.socket")
 
 DONOR_MODULE_REQUESTS = {
-    "etc/modules": ("msr",),
+    "etc/modules": ("msr", "ftv310_vpu_driver", "ftg340", "ftd330-drm-dc"),
     "etc/modules-load.d/trim-fullconenat-nft.conf": ("nft_fullcone",),
     "etc/modules-load.d/trim-rk_vcodec.conf": ("rga3", "rknpu", "rk_vcodec"),
     "etc/modules-load.d/trim-zfs.conf": ("zfs",),
