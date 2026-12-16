@@ -297,24 +297,28 @@ class NativeRootfsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             modules = root / "etc/modules"
-            rockchip = root / "etc/modules-load.d/trim-rk_vcodec.conf"
-            rockchip.parent.mkdir(parents=True)
+            phytium = root / "etc/modules-load.d/trim-phytium-d3000m-drivers.conf"
+            phytium.parent.mkdir(parents=True)
+            unrelated = phytium.parent / "local.conf"
+            unrelated.write_bytes(b"local_driver\n")
             donor_modules = b"# vendor\nmsr\nftv310_vpu_driver\nftg340\nftd330-drm-dc\n"
             modules.write_bytes(donor_modules)
-            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\nnew_driver\n")
+            phytium.write_bytes(b"phytium_npu_heap\nnew_driver\n")
             with self.assertRaisesRegex(ValueError, "requests changed"):
                 reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
             self.assertEqual(modules.read_bytes(), donor_modules)
-            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\n")
+            self.assertEqual(phytium.read_bytes(), b"phytium_npu_heap\nnew_driver\n")
+            phytium.write_bytes(b"phytium_npu_heap\n")
             changes = reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
-            self.assertEqual(set(changes), {modules, rockchip})
+            self.assertEqual(set(changes), {modules, phytium})
             self.assertEqual(modules.read_bytes(), donor_modules)
             for path, change in changes.items():
                 reconcile["replace"](path, *change)
             self.assertEqual(modules.read_bytes(),
                              b"# vendor\n# Umi: msr\n# Umi: ftv310_vpu_driver\n"
                              b"# Umi: ftg340\n# Umi: ftd330-drm-dc\n")
-            self.assertEqual(rockchip.read_bytes(), b"# Umi: rga3\n# Umi: rknpu\n# Umi: rk_vcodec\n")
+            self.assertEqual(phytium.read_bytes(), b"# Umi: phytium_npu_heap\n")
+            self.assertEqual(unrelated.read_bytes(), b"local_driver\n")
             self.assertEqual(reconcile["plan"](root, services.DONOR_MODULE_REQUESTS), {})
 
     def test_qca6390_firmware_must_be_complete_and_cannot_include_other_chips(self):
