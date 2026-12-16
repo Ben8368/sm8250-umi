@@ -123,7 +123,7 @@ if [[ $out == kernel-out ]]; then
     if grep -Eq '^CONFIG_(CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
         echo 'Unexpected wireless charging driver' >&2; exit 1
     fi
-    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_MISEED_QCOM_FG CHARGER_MISEED_PM8150B \
+    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_QCOM_FG_UMI CHARGER_QCOM_SMB5_UMI \
         USB_CONFIGFS_NCM USB_CONFIGFS_ACM USB_ROLE_SWITCH USB_DWC3_DUAL_ROLE SCSI_UFS_QCOM EXT4_FS \
         SECURITY_APPARMOR OVERLAY_FS BRIDGE NETFILTER BTRFS_FS BTRFS_FS_POSIX_ACL; do
         grep -Eq "^CONFIG_${symbol}=[ym]$" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }

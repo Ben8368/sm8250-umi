@@ -2,10 +2,10 @@
 set -euo pipefail
 
 readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-readonly profile="${MISEED_COLIMA_PROFILE:-miseed-boot-l2}"
+readonly profile="${UMI_COLIMA_PROFILE:-umi-boot-l2}"
 readonly docker_context="colima-${profile}"
-readonly image="miseed-boot-l2:local"
-readonly jobs="${MISEED_JOBS:-4}"
+readonly image="umi-boot-l2:local"
+readonly jobs="${UMI_JOBS:-4}"
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || fail "missing required tool: $1"; }
@@ -13,7 +13,7 @@ require() { command -v "$1" >/dev/null 2>&1 || fail "missing required tool: $1";
 require colima
 require docker
 [[ "$(uname -s)" == Darwin ]] || fail "this entry point is for a macOS host"
-[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || fail "MISEED_JOBS must be a positive integer"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || fail "UMI_JOBS must be a positive integer"
 
 case "$(uname -m)" in
     arm64)
@@ -34,7 +34,7 @@ case "$(uname -m)" in
         ;;
     *) fail "unsupported macOS architecture: $(uname -m)" ;;
 esac
-readonly work_volume="miseed-boot-l2-${profile}-${build_arch}"
+readonly work_volume="umi-boot-l2-${profile}-${build_arch}"
 
 docker --context "$docker_context" build \
     --platform "$image_platform" \
@@ -48,7 +48,7 @@ docker --context "$docker_context" run --rm \
     --mount "type=bind,source=${repo_root},target=/workspace" \
     --mount "type=volume,source=${work_volume},target=/build" \
     --workdir /workspace \
-    --env MISEED_WORK_ROOT=/build \
-    --env "MISEED_OUTPUT_ROOT=/workspace/.work/boot-l2-${build_arch}" \
-    --env "MISEED_JOBS=${jobs}" \
+    --env UMI_WORK_ROOT=/build \
+    --env "UMI_OUTPUT_ROOT=/workspace/.work/boot-l2-${build_arch}" \
+    --env "UMI_JOBS=${jobs}" \
     "$image" bash tools/build_kernel_l2.sh

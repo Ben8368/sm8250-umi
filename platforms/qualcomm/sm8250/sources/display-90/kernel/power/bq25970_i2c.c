@@ -147,5 +147,4 @@ static struct i2c_driver bq25970_driver = {
 };
 module_i2c_driver(bq25970_driver);
 MODULE_DESCRIPTION("BQ25970 independent hardware driver and telemetry");
-MODULE_AUTHOR("Texas Instruments; MiSeed contributors");
 MODULE_LICENSE("GPL");

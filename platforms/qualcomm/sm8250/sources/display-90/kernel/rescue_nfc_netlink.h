@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-#ifndef MISEED_RESCUE_NFC_NETLINK_H
-#define MISEED_RESCUE_NFC_NETLINK_H
+#ifndef UMI_RESCUE_NFC_NETLINK_H
+#define UMI_RESCUE_NFC_NETLINK_H
 
 #include <stddef.h>
 #include <stdint.h>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create an Android boot header v2 image from MiSeed-owned payloads."""
+"""Create an Android boot header v2 image from Umi-owned payloads."""
 from __future__ import annotations
 
 import argparse

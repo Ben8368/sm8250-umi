@@ -57,10 +57,10 @@ def transform(name, text, receive):
     text = text[:start] + receive.rstrip() + "\n" + text[end:]
     text = replace_once(text,
         "case PMIC_PDPHY_SIG_RX_IRQ:\n\t\tschedule_work",
-        'case PMIC_PDPHY_SIG_RX_IRQ:\n\t\tdev_info_ratelimited(dev, "miseed-pdphy rx_irq_signal\\n");\n\t\tschedule_work')
+        'case PMIC_PDPHY_SIG_RX_IRQ:\n\t\tdev_info_ratelimited(dev, "umi-pdphy rx_irq_signal\\n");\n\t\tschedule_work')
     text = replace_once(text,
         '\tdev_vdbg(dev, "pd_transmit_signal: type %d negotiate_rev %d send %d\\n",',
-        '\tdev_info_ratelimited(dev, "miseed-pdphy tx_reset_signal type=%d revision=%u rc=%d\\n",\n\t\t\t     type, negotiated_rev, ret);\n\tdev_vdbg(dev, "pd_transmit_signal: type %d negotiate_rev %d send %d\\n",')
+        '\tdev_info_ratelimited(dev, "umi-pdphy tx_reset_signal type=%d revision=%u rc=%d\\n",\n\t\t\t     type, negotiated_rev, ret);\n\tdev_vdbg(dev, "pd_transmit_signal: type %d negotiate_rev %d send %d\\n",')
     return text
 
 
@@ -91,7 +91,7 @@ def stage(source, receive_path=ROOT / "kernel/power/pmic_pdphy_receive.inc"):
     if regular_path(source, ".display-source-revision").read_text().strip() != REVISION:
         raise ValueError("source is not the pinned Linux revision")
     receive = receive_path.read_text(encoding="utf-8")
-    marker = source / ".miseed-pd-diagnostics.json"
+    marker = source / ".umi-pd-diagnostics.json"
     if marker.is_symlink():
         raise ValueError("refusing diagnostic manifest symlink")
     if marker.exists():

@@ -2,8 +2,8 @@
 /* LOS Umi smb5 limits: LineageOS 71b13e62f057a649b77fe4062feb73ee72ad609c,
  * umi-sm8250.dtsi usb-icl-ua/fcc-max-ua/fv-max-uv/chg-cool-th/chg-warm-th.
  */
-#ifndef MISEED_UMI_CHARGE_POLICY_H
-#define MISEED_UMI_CHARGE_POLICY_H
+#ifndef UMI_UMI_CHARGE_POLICY_H
+#define UMI_UMI_CHARGE_POLICY_H
 
 #define UMI_CHARGE_COOL_DECIC 150
 #define UMI_CHARGE_WARM_DECIC 450

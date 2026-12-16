@@ -18,7 +18,7 @@ class WiredInterfaceTests(unittest.TestCase):
         rules = "\n".join(POWER_RULES)
         self.assertNotIn("+= umi-bq25970.o", rules)
         self.assertNotIn("+= bq25970_core.o", rules)
-        self.assertIn("qcom_pm8150b_charger-$(CONFIG_CHARGER_MISEED_UMI_PPS)", rules)
+        self.assertIn("qcom_pm8150b_charger-$(CONFIG_CHARGER_UMI_BQ25970_PPS)", rules)
         self.assertIn("obj-$(CONFIG_CHARGER_BQ25970_CORE) += bq25970_charger.o", rules)
         policy = "\n".join(p.read_text() for p in (ROOT / "kernel/power").glob("umi_pps*.c"))
         for forbidden in ("regmap", "BQ_ENABLE", "bq25970_update(", "bq25970_verify("):
@@ -117,7 +117,7 @@ static void i2c_del_driver(void *d) {sequence[n++]=-3;}
 int main(void) {
  assert(!umi_wired_init());
  umi_wired_exit();
-#if CONFIG_CHARGER_MISEED_UMI_PPS
+#if CONFIG_CHARGER_UMI_BQ25970_PPS
  assert(n==6 && sequence[0]==1 && sequence[1]==2 && sequence[2]==3);
  assert(sequence[3]==-2 && sequence[4]==-3 && sequence[5]==-1);
  n=0;fail=2;assert(umi_wired_init()==-EIO);
@@ -137,7 +137,7 @@ int main(void) {
             for pump, core in ((0, 0), (0, 1), (1, 1)):
                 result = subprocess.run(["cc", "-std=c11", "-Wall", "-Werror",
                     "-Wno-unused-function", "-Wno-unused-variable",
-                    f"-DCONFIG_CHARGER_MISEED_UMI_PPS={pump}",
+                    f"-DCONFIG_CHARGER_UMI_BQ25970_PPS={pump}",
                     f"-DCONFIG_CHARGER_BQ25970_CORE={core}", str(src), "-o", str(exe)],
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)

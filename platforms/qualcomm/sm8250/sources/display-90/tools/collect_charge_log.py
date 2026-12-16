@@ -1,4 +1,4 @@
-"""Export a retained MiSeed charge timeline over a reconnected USB serial port."""
+"""Export a retained Umi charge timeline over a reconnected USB serial port."""
 
 # SPDX-License-Identifier: AGPL-3.0-only
 
@@ -180,7 +180,7 @@ def open_windows_port(name):
     matches = [p for p in list_ports.comports()
                if p.device.upper() == name.upper() and p.vid == 0x1d6b and p.pid == 0x0104]
     if len(matches) != 1:
-        raise ExportError("COM port is not the unique expected MiSeed diagnostic interface")
+        raise ExportError("COM port is not the unique expected Umi diagnostic interface")
     port = serial.Serial(name, 115200, timeout=0.05, write_timeout=2)
     try:
         # Prefer a large Win32 COM RX queue; ignore drivers that reject the API.
@@ -202,8 +202,8 @@ def open_windows_port(name):
             greeting.extend(port.read(65536))
             if len(greeting) > 65536:
                 raise ExportError("unexpected console greeting size")
-            if greeting.endswith(b"miseed> "):
-                if b"MiSeed Umi/CSOT USB diagnostic." not in greeting:
+            if greeting.endswith(b"umi> "):
+                if b"Umi Umi/CSOT USB diagnostic." not in greeting:
                     raise ExportError("unexpected USB console identity")
                 return port
         raise ExportError("USB console identity check timed out")

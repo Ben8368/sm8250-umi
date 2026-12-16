@@ -9,12 +9,12 @@
  * Should be merged with the existing charger driver in the future.
  */
 
-/* MiSeed: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
+/* Umi: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
  * fail-closed polling, LOS-derived limits and automatic charge policy.
  */
 
-#ifndef MISEED_QCOM_PM8150B_INTERNAL_H
-#define MISEED_QCOM_PM8150B_INTERNAL_H
+#ifndef UMI_QCOM_PM8150B_INTERNAL_H
+#define UMI_QCOM_PM8150B_INTERNAL_H
 
 #include <linux/bits.h>
 #include <linux/devm-helpers.h>

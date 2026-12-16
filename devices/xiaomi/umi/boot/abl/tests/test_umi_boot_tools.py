@@ -197,9 +197,9 @@ class BootLayoutTests(unittest.TestCase):
             self.assertIn(probe.newc_entry("umi-display-vblank", 2, 0o100755, display.read_bytes()), helpers)
             self.assertIn(probe.newc_entry("umi-gpu-check", 3, 0o100755, gpu.read_bytes()), helpers)
 
-    def test_miseed_display_replaces_legacy_console_and_preserves_root(self):
+    def test_umi_display_replaces_legacy_console_and_preserves_root(self):
         args = (self.kernel, self.ramdisk, self.dtb, UUID)
-        with self.assertRaisesRegex(ValueError, 'MiSeed rescue command line'):
+        with self.assertRaisesRegex(ValueError, 'Umi rescue command line'):
             pack.repack(self.header, *args, native_cmdline=b'console=tty0')
         cmd = ('console=tty0 consoleblank=60 fw_devlink=off root=UUID=' + UUID + ' rootwait').encode()
         self.header[64:576] = cmd.ljust(512, b'\0')

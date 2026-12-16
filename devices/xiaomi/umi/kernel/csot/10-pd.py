@@ -11,8 +11,8 @@ dest.mkdir()
 power = inputs / 'kernel/power'
 for name in POWER_HEADERS:
     copy2(power / name, dest / name)
-for group, symbol in [('qcom_fg', 'BATTERY_MISEED_QCOM_FG'),
-                      ('qcom_pm8150b_charger', 'CHARGER_MISEED_PM8150B')]:
+for group, symbol in [('qcom_fg', 'BATTERY_QCOM_FG_UMI'),
+                      ('qcom_pm8150b_charger', 'CHARGER_QCOM_SMB5_UMI')]:
     for unit in POWER_GROUPS[group]:
         copy2(power / (unit + '.c'), dest)
     append(dest / 'Makefile', f'obj-$(CONFIG_{symbol}) += {group}.o')

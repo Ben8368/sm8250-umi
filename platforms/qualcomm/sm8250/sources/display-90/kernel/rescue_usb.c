@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/* Read-only diagnostic PID 1 for the first MiSeed Umi/CSOT RAM boot. */
+/* Read-only diagnostic PID 1 for the first Umi Umi/CSOT RAM boot. */
 #define _GNU_SOURCE
 #include "rescue_internal.h"
 
@@ -28,9 +28,9 @@ int write_value(const char *path, const char *value) {
 }
 
 int setup_usb_acm(void) {
-    const char *root = "/sys/kernel/config/usb_gadget/miseed";
-    const char *config = "/sys/kernel/config/usb_gadget/miseed/configs/c.1";
-    const char *function = "/sys/kernel/config/usb_gadget/miseed/functions/acm.usb0";
+    const char *root = "/sys/kernel/config/usb_gadget/umi";
+    const char *config = "/sys/kernel/config/usb_gadget/umi/configs/c.1";
+    const char *function = "/sys/kernel/config/usb_gadget/umi/functions/acm.usb0";
 
     if (ensure_dir("/sys/kernel/config") ||
         (mount("configfs", "/sys/kernel/config", "configfs", MS_NOSUID, NULL) &&
@@ -39,27 +39,27 @@ int setup_usb_acm(void) {
         return -1;
     }
     if (ensure_dir("/sys/kernel/config/usb_gadget") || ensure_dir(root) ||
-        ensure_dir("/sys/kernel/config/usb_gadget/miseed/strings") ||
-        ensure_dir("/sys/kernel/config/usb_gadget/miseed/strings/0x409") ||
-        ensure_dir("/sys/kernel/config/usb_gadget/miseed/configs") ||
-        ensure_dir(config) || ensure_dir("/sys/kernel/config/usb_gadget/miseed/configs/c.1/strings") ||
-        ensure_dir("/sys/kernel/config/usb_gadget/miseed/configs/c.1/strings/0x409") ||
-        ensure_dir("/sys/kernel/config/usb_gadget/miseed/functions") || ensure_dir(function))
+        ensure_dir("/sys/kernel/config/usb_gadget/umi/strings") ||
+        ensure_dir("/sys/kernel/config/usb_gadget/umi/strings/0x409") ||
+        ensure_dir("/sys/kernel/config/usb_gadget/umi/configs") ||
+        ensure_dir(config) || ensure_dir("/sys/kernel/config/usb_gadget/umi/configs/c.1/strings") ||
+        ensure_dir("/sys/kernel/config/usb_gadget/umi/configs/c.1/strings/0x409") ||
+        ensure_dir("/sys/kernel/config/usb_gadget/umi/functions") || ensure_dir(function))
         return -1;
 
-    if (write_value("/sys/kernel/config/usb_gadget/miseed/idVendor", "0x1d6b") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/idProduct", "0x0104") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/bcdUSB", "0x0200") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/bcdDevice", "0x0100") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/strings/0x409/manufacturer", "MiSeed") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/strings/0x409/product", "Umi CSOT USB diagnostic") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/strings/0x409/serialnumber", "miseed-umi-csot") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/configs/c.1/strings/0x409/configuration", "ACM diagnostic console") ||
-        write_value("/sys/kernel/config/usb_gadget/miseed/functions/acm.usb0/console", "1"))
+    if (write_value("/sys/kernel/config/usb_gadget/umi/idVendor", "0x1d6b") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/idProduct", "0x0104") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/bcdUSB", "0x0200") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/bcdDevice", "0x0100") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/strings/0x409/manufacturer", "Umi") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/strings/0x409/product", "Umi CSOT USB diagnostic") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/strings/0x409/serialnumber", "umi-umi-csot") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/configs/c.1/strings/0x409/configuration", "ACM diagnostic console") ||
+        write_value("/sys/kernel/config/usb_gadget/umi/functions/acm.usb0/console", "1"))
         return -1;
 
-    list_directory("USB entries", "/sys/kernel/config/usb_gadget/miseed/functions");
-    list_directory("USB entries", "/sys/kernel/config/usb_gadget/miseed/configs/c.1");
+    list_directory("USB entries", "/sys/kernel/config/usb_gadget/umi/functions");
+    list_directory("USB entries", "/sys/kernel/config/usb_gadget/umi/configs/c.1");
     report_dt_string("dwc3 compatible",
         "/sys/firmware/devicetree/base/soc@0/usb@a6f8800/usb@a600000/compatible");
     report_dt_string("dwc3 dr_mode",
@@ -68,7 +68,7 @@ int setup_usb_acm(void) {
         "/sys/firmware/devicetree/base/soc@0/usb@a6f8800/usb@a600000/status");
     report_runtime_status();
     if (symlink(function,
-                "/sys/kernel/config/usb_gadget/miseed/configs/c.1/acm.usb0") && errno != EEXIST) {
+                "/sys/kernel/config/usb_gadget/umi/configs/c.1/acm.usb0") && errno != EEXIST) {
         fprintf(stderr, "link ACM function failed: %s\n", strerror(errno));
         report_path(function);
         report_path(config);
@@ -98,7 +98,7 @@ static int bind_usb_acm(void) {
     }
     closedir(dir);
     if (!udc[0]) return -1;
-    if (write_value("/sys/kernel/config/usb_gadget/miseed/UDC", udc))
+    if (write_value("/sys/kernel/config/usb_gadget/umi/UDC", udc))
         return -1;
     printf("USB CDC-ACM diagnostic gadget bound to %s\n", udc);
     return 0;

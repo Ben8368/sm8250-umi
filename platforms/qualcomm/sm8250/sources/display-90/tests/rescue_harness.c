@@ -27,7 +27,7 @@ static long test_reboot_syscall(long number, ...);
 #define fopen test_fopen
 #define sleep test_sleep
 #define syscall test_reboot_syscall
-#define main miseed_pid1_main
+#define main umi_pid1_main
 #include "@SOURCE@"
 #undef main
 #undef open
@@ -94,7 +94,7 @@ static int test_open(const char *path, int flags, ...) {
         va_end(args);
     }
     if (!strcmp(path, "/dev/ttyGS0")) path = getenv("TEST_TTY");
-    if (!strcmp(path, "/sys/kernel/config/usb_gadget/miseed/UDC"))
+    if (!strcmp(path, "/sys/kernel/config/usb_gadget/umi/UDC"))
         path = getenv("TEST_UDC_BIND");
     if (test_thermal_path(path)) return test_thermal_open(path, flags, mode);
     if (!strcmp(path, "/dev/kmsg")) {
@@ -158,7 +158,7 @@ static ssize_t test_read(int fd, void *buffer, size_t size) {
         "6,13,0,-;unrelated information\n",
         "6,14,0,-;PDC ready\n",
         "6,15,0,-;PSCI ready\n",
-        "6,16,0,-;miseed-power usb_present=1 hw_phase=fullon\n",
+        "6,16,0,-;umi-power usb_present=1 hw_phase=fullon\n",
         "6,17,0,-;battery temperature unavailable\n",
         "6,18,0,-;rpmh provider ready\n",
     };

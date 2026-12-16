@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/* Read-only diagnostic PID 1 for the first MiSeed Umi/CSOT RAM boot. */
+/* Read-only diagnostic PID 1 for the first Umi Umi/CSOT RAM boot. */
 #define _GNU_SOURCE
 #include "rescue_internal.h"
 
@@ -42,7 +42,7 @@ int charge_log_init(void) {
     };
     int fd;
     ssize_t n;
-    charge_log_fd = memfd_create("miseed-charge-log", MFD_CLOEXEC);
+    charge_log_fd = memfd_create("umi-charge-log", MFD_CLOEXEC);
     if (charge_log_fd < 0) return -1;
     if (ftruncate(charge_log_fd, sizeof(header) +
                   CHARGE_LOG_INITIAL_CAPACITY * sizeof(struct charge_log_record))) goto fail;
@@ -202,7 +202,7 @@ void charge_snapshot(void) {
         }
         closedir(dir);
     }
-    if (!supplies) charge_log_append("SAMPLE", "power_supply=unavailable temperature=unavailable SOC=unavailable; see miseed-power hardware observations");
+    if (!supplies) charge_log_append("SAMPLE", "power_supply=unavailable temperature=unavailable SOC=unavailable; see umi-power hardware observations");
 
     dir = opendir("/sys/class/udc");
     if (dir) {
@@ -219,7 +219,7 @@ void charge_snapshot(void) {
 
 static int charge_kernel_message(const char *content) {
     static const char * const terms[] = {
-        "miseed-power", "miseed-pps", "charg", "battery", "power_supply", "smb5", "smb2",
+        "umi-power", "umi-pps", "charg", "battery", "power_supply", "smb5", "smb2",
         "typec", "tcpm", "pdphy", "dwc3", "usb", "spmi", "pmic",
     };
     for (size_t i = 0; i < sizeof(terms) / sizeof(terms[0]); i++)
@@ -247,7 +247,7 @@ void charge_kernel_drain(void) {
         if (!charge_kernel_message(content)) continue;
         /* Preserve original kernel sequence/time prefix, separate from collector time. */
         charge_log_append("KERNEL", "%s", message);
-        if (charge_screen_fd >= 0 && contains_case_insensitive(content, "miseed-power")) {
+        if (charge_screen_fd >= 0 && contains_case_insensitive(content, "umi-power")) {
             /* Independent, nonblocking display output; never the USB tty. */
             ssize_t sent = write(charge_screen_fd, content, strlen(content));
             (void)sent;

@@ -8,8 +8,8 @@
  * Policy header credits: a0220433 (Mar 27, 2017). See NOTICE.md.
  * No vendor power_supply ABI, pmic-voter, charger authentication or QC writes.
  */
-#ifndef MISEED_UMI_PPS_INTERNAL_H
-#define MISEED_UMI_PPS_INTERNAL_H
+#ifndef UMI_UMI_PPS_INTERNAL_H
+#define UMI_UMI_PPS_INTERNAL_H
 
 #include <linux/delay.h>
 #include <linux/i2c.h>

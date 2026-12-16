@@ -3,8 +3,8 @@
  * This layer knows no Umi policy, TCPM, fuel gauge or charger ownership.
  * Register provenance and attribution are retained in bq25970.c/NOTICE.md.
  */
-#ifndef MISEED_BQ25970_H
-#define MISEED_BQ25970_H
+#ifndef UMI_BQ25970_H
+#define UMI_BQ25970_H
 
 struct regmap;
 #define BQ_IMAGE_VERIFY_ONLY BIT(8)

@@ -26,7 +26,7 @@ class ChunkTests(unittest.TestCase):
         return bounds, output.getvalue()
 
     def test_fragmented_lines_idle_reads_banner_and_prompt(self):
-        wire = b"console banner\r\n" + SNAPSHOT.replace(b"\n", b"\r\n") + b"miseed> "
+        wire = b"console banner\r\n" + SNAPSHOT.replace(b"\n", b"\r\n") + b"umi> "
         chunks = [chunk for byte in wire for chunk in (None, bytes([byte]))]
         self.assertEqual(self.receive(chunks), ((0, 2, 2, 0, 0), SNAPSHOT))
 
@@ -87,7 +87,7 @@ class BufferedTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), SNAPSHOT)
 
     def test_corrupt_frame_preserves_full_raw_response_including_later_rows(self):
-        raw = b"banner\n" + BEGIN + ROWS.replace(b"seq=0", b"seq=1") + END + b"miseed> "
+        raw = b"banner\n" + BEGIN + ROWS.replace(b"seq=0", b"seq=1") + END + b"umi> "
         output = io.BytesIO()
         with self.assertRaises(collector.ExportError):
             collector.receive_buffered(lambda remaining: raw, output, 1)
@@ -231,7 +231,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_identity_requires_vid_pid_and_greeting(self):
         device = SimpleNamespace(device="COM6", vid=0x1D6B, pid=0x0104)
-        port = self.port(b"MiSeed Umi/CSOT USB diagnostic.\r\nmiseed> ")
+        port = self.port(b"Umi Umi/CSOT USB diagnostic.\r\numi> ")
         result, serial = self.open_port(port, [device], "com6")
         self.assertIs(result, port)
         serial.Serial.assert_called_once_with("com6", 115200, timeout=0.05, write_timeout=2)
@@ -246,7 +246,7 @@ class WindowsTests(unittest.TestCase):
     def test_wrong_greeting_short_write_and_invalid_port_fail_closed(self):
         device = SimpleNamespace(device="COM6", vid=0x1D6B, pid=0x0104)
         for short_write in (False, True):
-            port = self.port(b"Other device\r\nmiseed> ")
+            port = self.port(b"Other device\r\numi> ")
             if short_write:
                 port.write.side_effect = lambda data: 0
             with self.assertRaises(collector.ExportError):

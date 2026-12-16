@@ -50,7 +50,7 @@ static void tcpm_pd_receive(void *p,struct pd_message *msg,int type) {
 }
 static void dev_warn_ratelimited(struct device *d,const char *fmt,...) {
  char text[256];va_list args;va_start(args,fmt);vsnprintf(text,sizeof(text),fmt,args);va_end(args);
- assert(strstr(text,"miseed-pdphy"));warnings++;
+ assert(strstr(text,"umi-pdphy"));warnings++;
 }
 @RECEIVE@
 static void reset(unsigned int size) {
@@ -134,7 +134,7 @@ class PdDiagnosticsTests(unittest.TestCase):
                               "\tif (ret)\n\t\tgoto unlock;\n\n"
                               "\tif (port->selected_pd == pd)", tcpm)
                 self.assertNotIn("*logbuffer[",(root/applier.TCPM).read_text())
-                self.assertIn("miseed-pdphy rx_irq_signal",(root/applier.PDPHY).read_text())
+                self.assertIn("umi-pdphy rx_irq_signal",(root/applier.PDPHY).read_text())
                 (root/applier.PDPHY).write_text("changed")
                 with self.assertRaisesRegex(ValueError,"patched PD source changed"):applier.stage(root)
 
@@ -149,7 +149,7 @@ class PdDiagnosticsTests(unittest.TestCase):
                 (root/applier.TCPM).write_text("changed")
                 with self.assertRaisesRegex(ValueError,"SHA-256"):applier.stage(root)
                 self.assertEqual((root/applier.PDPHY).read_bytes(),before)
-                self.assertFalse((root/".miseed-pd-diagnostics.json").exists())
+                self.assertFalse((root/".umi-pd-diagnostics.json").exists())
 
     def test_changed_manifest_or_receive_input_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -109,7 +109,7 @@ int smb5_inhibit_with_fallback(struct smb5_chip *chip, const char *where)
 				suspend_rc = -EIO;
 		}
 		dev_err(chip->dev,
-			"miseed-charge %s stop failed rc=%d input_suspend_rc=%d; watchdog not fed\n",
+			"umi-charge %s stop failed rc=%d input_suspend_rc=%d; watchdog not fed\n",
 			where, rc, suspend_rc);
 	}
 

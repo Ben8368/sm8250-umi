@@ -187,6 +187,5 @@ struct auxiliary_driver umi_pps_driver = {
 	.driver = { .pm = pm_sleep_ptr(&umi_pps_pm) },
 };
 
-MODULE_AUTHOR("Texas Instruments; MiSeed contributors");
 MODULE_DESCRIPTION("Umi wired PPS board policy with SMB5 safety ownership");
 MODULE_LICENSE("GPL");

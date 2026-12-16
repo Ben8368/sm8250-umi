@@ -187,7 +187,7 @@ static int device_property_read_u32(struct device *d, const char *key, u32 *v) {
  static const struct { const char *key; u32 value; } values[] = {
   {"ti,sense-resistor-micro-ohms",2000}, {"ti,tsbat-threshold-code",0x15},
   {"ti,tsbus-threshold-code",0x15}, {"ti,die-alarm-decicelsius",1000},
-  {"miseed,die-max-decicelsius",800}, {"ti,bat-ovp-millivolt",4550},
+  {"xiaomi,umi-die-max-decicelsius",800}, {"ti,bat-ovp-millivolt",4550},
   {"ti,bat-ovp-alarm-millivolt",4525}, {"ti,bat-ocp-milliamp",8000},
   {"ti,bat-ocp-alarm-milliamp",7500}, {"ti,bus-ovp-millivolt",12000},
   {"ti,bus-ovp-alarm-millivolt",11000}, {"ti,bus-ocp-milliamp",3750},
@@ -201,7 +201,7 @@ static int device_property_read_u32(struct device *d, const char *key, u32 *v) {
 }
 
 struct power_supply_desc { int unused; };
-/* MISEED_DRIVER_UNDER_TEST */
+/* UMI_DRIVER_UNDER_TEST */
 
 static struct umi_pps c;
 static struct bq25970_device chip;

@@ -3,8 +3,8 @@
  * 71b13e62f057a649b77fe4062feb73ee72ad609c. See NOTICE.md.
  * Units here are mV, mA and deci-C. No floating point or hardware accesses.
  */
-#ifndef MISEED_UMI_PPS_POLICY_H
-#define MISEED_UMI_PPS_POLICY_H
+#ifndef UMI_UMI_PPS_POLICY_H
+#define UMI_UMI_PPS_POLICY_H
 
 #include "umi_charge_policy.h"
 

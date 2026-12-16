@@ -2,7 +2,7 @@
 
 `adc5_configure.inc` 适配本机锁定 LOS `71b13e62` 的 `drivers/iio/adc/qcom-spmi-adc5.c` 逐寄存器配置顺序（历史 `ab8da1dd`）；GPL-2.0-only，原作者 The Linux Foundation。应用于固定主线 IIO ADC5，保留上游文件头，未引入下游框架；评估见[记录](../../docs/archive/research/2026-11-16-pd-adc5-sequence.md)。
 
-本目录两份驱动改编自 colorgarden 的 [umi-mainline](https://github.com/colorgarden/umi-mainline/tree/5fa2e0048f89b82355d2a9de89c1d74ab9910959/power)，固定提交 `5fa2e0048f89b82355d2a9de89c1d74ab9910959`；逐文件 SPDX 为 GPL-2.0-only，许可证全文见 [GPL-2.0-only](../../LICENSES/GPL-2.0-only.txt)。MiSeed 顶层 AGPL 不覆盖这些驱动。
+本目录两份驱动改编自 colorgarden 的 [umi-mainline](https://github.com/colorgarden/umi-mainline/tree/5fa2e0048f89b82355d2a9de89c1d74ab9910959/power)，固定提交 `5fa2e0048f89b82355d2a9de89c1d74ab9910959`；逐文件 SPDX 为 GPL-2.0-only，许可证全文见 [GPL-2.0-only](../../LICENSES/GPL-2.0-only.txt)。这些驱动按各自文件头的 GPL-2.0-only 许可分发，不受仓库顶层 AGPL 条款覆盖。
 
 原文件头及 MODULE_AUTHOR 保留：
 
@@ -15,9 +15,9 @@
 
 colorgarden 的文档将其来源追溯到 zhaoyuanwang123/armbian `sm8250-7.2` 的 0024、0025、0028、0037、0039、0041 补丁。这里使用 colorgarden 固定提交中的完整文件，不重新拼接移动补丁序列。感谢这些作者与移植维护者的工作。
 
-MiSeed 修改：移除 FG 的旧版 API 兼容宏、将文件内 IRQ handler 声明为 static；Gen4 仅读外围 readback，不为读数初始化 IMA/DMA 或加载电池 profile。SMB5 采用标准 `charge_behaviour`，修复过压、读取错误及 SMB5 状态枚举；删除旧的 Type-C/禁用 watchdog 初始化序列，改用本机 PM8150B 编码、读取失败停充和有界测试。没有引入 colorgarden 的近似电池 DTS、BQ25970 或关闭保护配置。
+Umi 修改：移除 FG 的旧版 API 兼容宏、将文件内 IRQ handler 声明为 static；Gen4 仅读外围 readback，不为读数初始化 IMA/DMA 或加载电池 profile。SMB5 采用标准 `charge_behaviour`，修复过压、读取错误及 SMB5 状态枚举；删除旧的 Type-C/禁用 watchdog 初始化序列，改用本机 PM8150B 编码、读取失败停充和有界测试。没有引入 colorgarden 的近似电池 DTS、BQ25970 或关闭保护配置。
 
-misaka-link 的 [umi-linux](https://github.com/misaka-link/umi-linux/tree/cf83073887899f485a5c606f9842c5e691ea796c) 提供 CSOT 设备上的充电区间控制及停止充电电流归零报告，是本次对照证据。README 与其具体 [NOTICE](https://github.com/misaka-link/umi-linux/blob/cf83073887899f485a5c606f9842c5e691ea796c/NOTICE-%E8%AE%B8%E5%8F%AF%E4%B8%8E%E5%87%BA%E5%A4%84.md) 的许可描述不一致，后者明确授权脚本按 GPL-2.0 单独复用。脚本依赖 `charging_enabled`、Bash/systemd 与可信 SOC，本次诊断环境均不具备；未复制脚本或服务，没有把其测试视作 MiSeed 验证。
+misaka-link 的 [umi-linux](https://github.com/misaka-link/umi-linux/tree/cf83073887899f485a5c606f9842c5e691ea796c) 提供 CSOT 设备上的充电区间控制及停止充电电流归零报告，是本次对照证据。README 与其具体 [NOTICE](https://github.com/misaka-link/umi-linux/blob/cf83073887899f485a5c606f9842c5e691ea796c/NOTICE-%E8%AE%B8%E5%8F%AF%E4%B8%8E%E5%87%BA%E5%A4%84.md) 的许可描述不一致，后者明确授权脚本按 GPL-2.0 单独复用。脚本依赖 `charging_enabled`、Bash/systemd 与可信 SOC，本次诊断环境均不具备；未复制脚本或服务，没有把其测试视作 Umi 验证。
 
 运行版接线参考 Armbian/build `8ddeef322b4706b5be19d0fb7869f107c117666d` 的 0027（map220v、Jiali Chen）和 0029（Teguh Sobirin、Jiali Chen）；电池设计描述及 70/65 滞回来自 misaka-link。保留 map220v 对 PM8150B Gen4 支持的贡献归属。新增 DTS 派生部分维持 GPL-2.0-only。
 
@@ -32,13 +32,13 @@ PM8150B 的 FV/FCC 编码、watchdog 和 Umi 正常充电温区/电压上限，�
 
 本地修改包括主线 TCPM power_supply 接口、固定 LOS Umi 参数与保护读回、拒绝未知芯片 ID、自动 attach/PPS 调节、SMB5 独占和输入暂停、故障回固定 PDO 后恢复 SMB5；本轮另对齐固定 LOS `bq2597x_init_adc()` 的通道选择和 BMS 电池电流用法，保留 IBUS/温控/电压/故障门控，不引入猜测 sense 参数。没有沿用额外电池 OCP/TS 保护位，当前硬件证据以 [PPS](PPS.md) 及其真机记录为准。Linux 原生 TCPM/PMIC Type-C/PD PHY 维持内核自身许可证及作者；本地诊断与接收修正见下节。移植范围、来源报告和运行阻断见[本轮评估](../../docs/archive/research/2026-11-08-lineage-pps-port.md)与[接口说明](PPS.md)。
 
-常规温控的 FCC 档位及 PMIC ADC 接线继续取自同一固定 Lineage Umi DTS；执行档位对照 `drivers/power/supply/qcom/smb5-lib.c`（SPDX GPL-2.0-only，Copyright (c) 2018–2021 The Linux Foundation，来源锁附逐文件哈希）。本机 vendor 配置和 `mi_thermald` 仅作只读、离线行为核对；不复制守护进程代码、不执行或再分发其二进制/完整配置。数值事实、映射依据与 MiSeed 自行实现的温控控制流程见[移植记录](../../docs/archive/research/2026-11-08-los-thermal-port.md)；不能用来源报告替代 MiSeed 实机验收。
+常规温控的 FCC 档位及 PMIC ADC 接线继续取自同一固定 Lineage Umi DTS；执行档位对照 `drivers/power/supply/qcom/smb5-lib.c`（SPDX GPL-2.0-only，Copyright (c) 2018–2021 The Linux Foundation，来源锁附逐文件哈希）。本机 vendor 配置和 `mi_thermald` 仅作只读、离线行为核对；不复制守护进程代码、不执行或再分发其二进制/完整配置。数值事实、映射依据与 Umi 自行实现的温控控制流程见[移植记录](../../docs/archive/research/2026-11-08-los-thermal-port.md)；不能用来源报告替代 Umi 实机验收。
 
 2026-11-10 接口续修：FG 只在标准属性层转换电流正负号；BQ 寄存器访问层保持 TI 来源归属；原 observer 只读采样移入 `umi_smb5_diagnostics.h`，保留 Qualcomm/The Linux Foundation 的寄存器布局来源。SMB5 输入电流换算按上述已锁定 `smb5-lib.c` 的 PM8150B buck 0.2 V/A 事实自行实现，OTG 状态来自同源 `smb5-reg.h`；不猜测电流增益或更改保护参数。验证与差异见[接口续修](../../docs/archive/reviews/2026-11-10-mainline-interface-followup.md)。
 
 ## PPS 拓扑续查
 
-PD PHY 的 `vreg_l2a_3p1` 与 VBUS regulator 的 0.5–3 A 描述交叉核对 misaka-link 固定提交的 `rootfs-build/patch/kernel/archive/sm8250-6.18/dt/sm8250-xiaomi-umi-common.dtsi`（BSD-3-Clause，Copyright (c) 2020 The Linux Foundation）及 colorgarden 固定 DTS（BSD-3-Clause）。保留其来源与归属；本地只补齐接线和约束，当前测试 profile 的相关节点已启用，运行证据归 [PPS](PPS.md)，不采用 dual-role/source PDO。UART12 GPIO34/35 来自固定主线 sm8250.dtsi，最小保留掩码为 MiSeed 自行收敛。
+PD PHY 的 `vreg_l2a_3p1` 与 VBUS regulator 的 0.5–3 A 描述交叉核对 misaka-link 固定提交的 `rootfs-build/patch/kernel/archive/sm8250-6.18/dt/sm8250-xiaomi-umi-common.dtsi`（BSD-3-Clause，Copyright (c) 2020 The Linux Foundation）及 colorgarden 固定 DTS（BSD-3-Clause）。保留其来源与归属；本地只补齐接线和约束，当前测试 profile 的相关节点已启用，运行证据归 [PPS](PPS.md)，不采用 dual-role/source PDO。UART12 GPIO34/35 来自固定主线 sm8250.dtsi，最小保留掩码为 Umi 自行收敛。
 
 另核对小米官方两个 `umi-q-oss` 仓库，完整 SHA、路径与哈希见来源锁；没有复制其源码、校准值或关闭保护项。官方 Umi DTS 无逐文件 SPDX，仅作事实参考，不作为可再分发文件引入。详情见[续查记录](../../docs/archive/research/2026-11-08-pps-topology-followup.md)。
 

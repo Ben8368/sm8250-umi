@@ -3,7 +3,7 @@
  * Copyright (c) 2023, Linaro Ltd. All rights reserved.
  * Adapted from Linux f45ed76d6791cf72ff1265ee93511175bbbc2f18,
  * drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c.
- * MiSeed: reject invalid RX lengths, release their buffer, and log faults.
+ * Umi: reject invalid RX lengths, release their buffer, and log faults.
  */
 static void qcom_pmic_typec_pdphy_pd_receive(struct pmic_typec_pdphy *pmic_typec_pdphy)
 {
@@ -24,7 +24,7 @@ static void qcom_pmic_typec_pdphy_pd_receive(struct pmic_typec_pdphy *pmic_typec
 	 * message on this error path, even if the register access succeeded.
 	 */
 	if (size < 1 || size > sizeof(msg.payload) + 1) {
-		dev_warn_ratelimited(dev, "miseed-pdphy invalid_rx_size=%u\n", size);
+		dev_warn_ratelimited(dev, "umi-pdphy invalid_rx_size=%u\n", size);
 		ret = -EINVAL;
 		goto release_rx;
 	}
@@ -53,7 +53,7 @@ release_rx:
 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
 
 	if (ret) {
-		dev_warn_ratelimited(dev, "miseed-pdphy rx_error=%d size=%u status=0x%x\n",
+		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d size=%u status=0x%x\n",
 				     ret, size, rx_status);
 		return;
 	}
@@ -61,7 +61,7 @@ release_rx:
 	 * TCPM's role/protocol validation. Keep the ordinary receive path.
 	 */
 	if (!msg.header)
-		dev_warn_ratelimited(dev, "miseed-pdphy zero_rx_header size=%u status=0x%x\n",
+		dev_warn_ratelimited(dev, "umi-pdphy zero_rx_header size=%u status=0x%x\n",
 				     size, rx_status);
 	tcpm_pd_receive(pmic_typec_pdphy->tcpm_port, &msg, TCPC_TX_SOP);
 }

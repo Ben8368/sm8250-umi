@@ -14,7 +14,7 @@ else:
 
 REVISION = "f45ed76d6791cf72ff1265ee93511175bbbc2f18"
 RULES = POWER_RULES
-KCONFIG_RULE = 'source "drivers/power/supply/miseed-power.Kconfig"'
+KCONFIG_RULE = 'source "drivers/power/supply/umi-power.Kconfig"'
 # rpmhpd_probe() reads OPP tables while registering its genpd provider.
 RPMHPD_KCONFIG_RULE = (
     'config QCOM_RPMHPD\n'
@@ -48,12 +48,12 @@ def stage(source, inputs):
         raise ValueError("source is not the pinned Linux revision")
 
     target = destination_dir(source, "drivers/power/supply")
-    for name in (*POWER_FILES, "Kconfig", "Makefile", "miseed-power.Kconfig"):
+    for name in (*POWER_FILES, "Kconfig", "Makefile", "umi-power.Kconfig"):
         if (target / name).is_symlink():
             raise ValueError(f"refusing symlink target: {name}")
     for name in POWER_FILES:
         (target / name).write_bytes((inputs / name).read_bytes())
-    (target / "miseed-power.Kconfig").write_bytes((inputs / "Kconfig").read_bytes())
+    (target / "umi-power.Kconfig").write_bytes((inputs / "Kconfig").read_bytes())
     for name, rules in (("Makefile", RULES), ("Kconfig", (KCONFIG_RULE,))):
         path = target / name
         text = path.read_text(encoding="utf-8")

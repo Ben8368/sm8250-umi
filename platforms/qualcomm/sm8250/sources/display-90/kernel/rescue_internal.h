@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/* Read-only diagnostic PID 1 for the first MiSeed Umi/CSOT RAM boot. */
-#ifndef MISEED_RESCUE_INTERNAL_H
-#define MISEED_RESCUE_INTERNAL_H
+/* Read-only diagnostic PID 1 for the first Umi Umi/CSOT RAM boot. */
+#ifndef UMI_RESCUE_INTERNAL_H
+#define UMI_RESCUE_INTERNAL_H
 
 #include <ctype.h>
 #include <errno.h>

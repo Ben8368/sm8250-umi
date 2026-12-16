@@ -9,12 +9,12 @@
  * Should be merged with the existing charger driver in the future.
  */
 
-/* MiSeed: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
+/* Umi: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
  * fail-closed polling, LOS-derived limits and automatic charge policy.
  */
 
-#ifndef MISEED_PM8150B_REGS_H
-#define MISEED_PM8150B_REGS_H
+#ifndef UMI_PM8150B_REGS_H
+#define UMI_PM8150B_REGS_H
 
 /* Relative to the charger base (0x1000), fixed PM8150B DCDC block at 0x1100.
  * See the locked LOS smb5-reg.h. Only sink/buck telemetry is qualified here.

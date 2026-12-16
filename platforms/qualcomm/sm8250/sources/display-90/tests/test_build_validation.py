@@ -26,7 +26,7 @@ class NativeOutputTests(unittest.TestCase):
         preflight = script.split("# Capture recursive make diagnostics too:", 1)[0]
         preflight = preflight.replace(
             'readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"',
-            'readonly repo_root="$MISEED_TEST_REPO_ROOT"')
+            'readonly repo_root="$UMI_TEST_REPO_ROOT"')
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             default = repo / ".work/boot-l2"
@@ -35,10 +35,10 @@ class NativeOutputTests(unittest.TestCase):
             alias.symlink_to(default, target_is_directory=True)
             for output in (None, str(default), ".work/boot-l2",
                            str(default) + "/../boot-l2/.", str(alias), str(repo / "native")):
-                env = dict(os.environ, MISEED_NATIVE_DSI="1", MISEED_TEST_REPO_ROOT=str(repo))
-                env.pop("MISEED_OUTPUT_ROOT", None)
+                env = dict(os.environ, UMI_NATIVE_DSI="1", UMI_TEST_REPO_ROOT=str(repo))
+                env.pop("UMI_OUTPUT_ROOT", None)
                 if output is not None:
-                    env["MISEED_OUTPUT_ROOT"] = output
+                    env["UMI_OUTPUT_ROOT"] = output
                 with self.subTest(output=output):
                     result = subprocess.run(["bash", "-c", preflight], cwd=repo, env=env,
                                             capture_output=True, text=True)
@@ -46,7 +46,7 @@ class NativeOutputTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                     else:
                         self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("distinct explicit MISEED_OUTPUT_ROOT", result.stderr)
+                        self.assertIn("distinct explicit UMI_OUTPUT_ROOT", result.stderr)
             self.assertFalse((repo / "native").exists())
 
 
@@ -95,8 +95,8 @@ done
                 for option in ("Acquire::Retries=3", "Acquire::http::Timeout=20",
                                "Acquire::https::Timeout=20", "APT::Update::Error-Mode=any"):
                     self.assertIn(option, call)
-                self.assertIn("Dir::Etc::sourceparts=" + str(tmp / "runner temp/miseed-apt/empty-parts"), call)
-            sources = tmp / "runner temp/miseed-apt/sources.list"
+                self.assertIn("Dir::Etc::sourceparts=" + str(tmp / "runner temp/umi-apt/empty-parts"), call)
+            sources = tmp / "runner temp/umi-apt/sources.list"
             self.assertTrue((sources.parent / "empty-parts").is_dir())
             text = sources.read_text()
             self.assertEqual(text.count("signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg"), 3)

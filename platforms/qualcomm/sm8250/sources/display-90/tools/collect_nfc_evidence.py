@@ -117,7 +117,7 @@ def main():
     parser.add_argument('--waveform-armed', action='store_true', help='confirm external synchronized capture is armed')
     mode.add_argument("--run-rf", action="store_true",
                         help="explicitly run one authorized RF probe with a non-payment test tag")
-    parser.add_argument("--read-fixture", action="store_true", help="with --run-rf: verify one Type 4 MiSeed test tag")
+    parser.add_argument("--read-fixture", action="store_true", help="with --run-rf: verify one Type 4 Umi test tag")
     args = parser.parse_args()
     if args.first_address != args.waveform_armed:
         parser.error('--first-address and --waveform-armed must be specified together')

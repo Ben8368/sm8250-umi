@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * MiSeed's first board build target for Xiaomi Mi 10 (umi, CSOT reference).
+ * Umi's first board build target for Xiaomi Mi 10 (umi, CSOT reference).
  * The board ID and inherited ABL framebuffer are from the tested upstream
  * headless boot reference at misaka-link/umi-linux@cf83073887899f485a5c606f9842c5e691ea796c.
- * They are reference inputs, not measurements from this MiSeed device.
+ * They are reference inputs, not measurements from this Umi device.
  */
 /dts-v1/;
 
@@ -27,7 +27,7 @@
 /delete-node/ &spss_mem;
 
 / {
-	model = "Xiaomi Mi 10 (CSOT, MiSeed L2)";
+	model = "Xiaomi Mi 10 (CSOT, Umi L2)";
 	compatible = "xiaomi,umi", "qcom,sm8250";
 	chassis-type = "handset";
 	qcom,msm-id = <QCOM_ID_SM8250 0x20001>;

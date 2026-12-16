@@ -30,13 +30,13 @@ POWER_RULES = (
     "obj-$(CONFIG_CHARGER_UMI_RX1619) += rx1619.o",
     "obj-$(CONFIG_UMI_RX_EPP) += ln8282-forward.o umi_rx_epp.o",
     "obj-$(CONFIG_UMI_RX_DIAGNOSTIC) += ln8282-observe.o",
-    "obj-$(CONFIG_BATTERY_MISEED_QCOM_FG) += qcom_fg.o",
-    "obj-$(CONFIG_CHARGER_MISEED_PM8150B) += qcom_pm8150b_charger.o",
+    "obj-$(CONFIG_BATTERY_QCOM_FG_UMI) += qcom_fg.o",
+    "obj-$(CONFIG_CHARGER_QCOM_SMB5_UMI) += qcom_pm8150b_charger.o",
     *(target + "-y := " + " ".join(stem + ".o" for stem in stems)
       for target, stems in POWER_GROUPS.items() if target not in ("umi-bq25970", "bq25970_core")),
     "obj-$(CONFIG_CHARGER_BQ25970_CORE) += bq25970_charger.o",
     "bq25970_charger-y := " + " ".join(stem + ".o" for stem in POWER_GROUPS["bq25970_core"]),
-    "qcom_pm8150b_charger-$(CONFIG_CHARGER_MISEED_UMI_PPS) += " +
+    "qcom_pm8150b_charger-$(CONFIG_CHARGER_UMI_BQ25970_PPS) += " +
     " ".join(stem + ".o" for stem in POWER_GROUPS["umi-bq25970"]),
 )
 RESCUE_FILES = (

@@ -102,7 +102,7 @@ def subtree(tree, path):
 
 def validate_live(expected, actual):
     for name in ("soc", "spmi_bus", "tlmm", "mdss_mdp", "sdhc_2"):
-        prop = "miseed_live_" + name
+        prop = "umi_live_" + name
         live = string(expected.get("/__symbols__", {}).get(prop, b""))
         if not live.startswith("/soc") or actual.get("/__symbols__", {}).get(prop) != expected["/__symbols__"][prop]:
             raise ValueError("live symbol identity changed: " + name)

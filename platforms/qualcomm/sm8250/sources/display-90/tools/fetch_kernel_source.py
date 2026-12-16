@@ -51,9 +51,9 @@ def ensure_locked_source(cache, kernel_url, mirror_url, tag, tag_object, revisio
         git(cache, "remote", "set-url", "origin", mirror_url)
         remote_url = mirror_url
         git(cache, "fetch", "--depth=1", "--filter=blob:none", "origin",
-            f"+refs/tags/{tag}:refs/miseed/{tag}")
+            f"+refs/tags/{tag}:refs/umi/{tag}")
     if remote_url == mirror_url:
-        ref = f"refs/miseed/{tag}"
+        ref = f"refs/umi/{tag}"
         if git(cache, "rev-parse", ref) != tag_object:
             raise ValueError("Linux mirror tag object mismatch")
         if git(cache, "rev-parse", f"{ref}^{{commit}}") != revision:

@@ -164,7 +164,7 @@ setup_acm &
     fi
     dmesg | while IFS= read -r line; do
         case "$line" in
-            *"CSOT prepared"*|*"CSOT brightness="*|*"MiSeed DSI timeout"*|*"SM8250 UBWC"*|*"msm-mdss"*|*simpledrm*|*"switching to colour"*)
+            *"CSOT prepared"*|*"CSOT brightness="*|*"Umi DSI timeout"*|*"SM8250 UBWC"*|*"msm-mdss"*|*simpledrm*|*"switching to colour"*)
                 log "display $line" ;;
         esac
     done

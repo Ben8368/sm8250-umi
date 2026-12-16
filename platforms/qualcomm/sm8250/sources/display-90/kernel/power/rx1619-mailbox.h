@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* RX mailbox fields from colin's NuVolta driver, LineageOS 71b13e62. */
-#ifndef MISEED_RX1619_MAILBOX_H
-#define MISEED_RX1619_MAILBOX_H
+#ifndef UMI_RX1619_MAILBOX_H
+#define UMI_RX1619_MAILBOX_H
 
 #define RX1619_MAILBOX_CMD	0x20
 #define RX1619_MAILBOX_FLAGS	0x21

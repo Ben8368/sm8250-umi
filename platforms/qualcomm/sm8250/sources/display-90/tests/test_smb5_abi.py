@@ -78,7 +78,7 @@ int main(void) {
             start = source.rindex("int " + name + "(")
             functions.append(source[start:source.index("\n}\n", start) + 3])
         harness = (ROOT / "tests/smb5_abi_harness.c").read_text().replace(
-            "/* MISEED_SMB5_ABI_UNDER_TEST */", "\n".join(functions))
+            "/* UMI_SMB5_ABI_UNDER_TEST */", "\n".join(functions))
         with tempfile.TemporaryDirectory() as directory:
             src, binary = Path(directory) / "abi.c", Path(directory) / "abi"
             src.write_text(harness)

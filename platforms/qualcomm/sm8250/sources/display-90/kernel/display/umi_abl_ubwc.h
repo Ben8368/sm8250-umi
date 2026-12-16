@@ -6,7 +6,7 @@
 #if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
 #include <dt-bindings/arm/qcom,ids.h>
 
-static bool miseed_umi_abl_ubwc_root(struct device_node *root)
+static bool umi_umi_abl_ubwc_root(struct device_node *root)
 {
 	u32 board[2], msm[2];
 	const char *model;

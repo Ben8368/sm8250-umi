@@ -13,7 +13,7 @@
 | 迁移前 | 迁移后 | 移动范围 |
 | --- | --- | --- |
 | `make-fnnas/qualcomm/sm8250/kernel/` | `platforms/qualcomm/sm8250/kernel/`、`devices/xiaomi/umi/kernel/` | SoC 选源、补丁、打包工具；板级 DTS、CSOT 配置和验证分开 |
-| `…/sources/` | `platforms/qualcomm/sm8250/sources/`、`distributions/fnos/sources/` | Armbian、MiSeed、TRIM、底包与 ISO 锁；764 个文件的内容完全相同 |
+| `…/sources/` | `platforms/qualcomm/sm8250/sources/`、`distributions/fnos/sources/` | Armbian、设备适配源码、TRIM、底包与 ISO 锁；764 个文件的内容完全相同 |
 | `…/boot/abl-android-v2/` | `boot/formats/android-boot-v2/`、`devices/xiaomi/umi/boot/abl/` | Android v2 packer、基线、板级 DTBO 脚本、RAM 探针和 Recovery 回归 |
 | `…/boot/uefi/` | `boot/loaders/edk2/`、`devices/xiaomi/umi/boot/edk2/` | EDK2 和 Git 子模块锁、构建、封装、FDT 验证及设备专属覆盖；新增 `boot/chains/qualcomm/sm8250/umi.yaml` 描述实际交接状态 |
 | `…/scripts/` | `tools/build/`、`tools/source/`、`tools/verify/`、`tools/device/`、`distributions/fnos/scripts/` | 编译、发布、只读审计、设备工具和发行版编排分开；保留原生镜像实现及回归 |
@@ -26,7 +26,7 @@
 
 - 新入口通过回归后，移除了通用 `renas` / `rekernel`、旧 root composite action、其他 SoC 板级构建文件、通用镜像/内核 Actions 和过期 Release 清理工作流。没有 `make-fnnas/` 活跃目录或兼容转发脚本；无须同步 FnNAS main。
 - **当时的 fnOS 输入**：迁移时使用过 `rockchip_1253` ARM64 磁盘归档；该用户态路径后来退役，当前唯一构建输入是锁定 UEFI ISO 内的 `trimfs.tgz`。下表保留迁移时的只读审计记录，不表示该旧归档仍受支持。
-- `LICENSE`、随代码提供的许可证和保留文件的 SPDX/版权行经逐文件比较未发现丢失。原始 FnNAS GPL 义务、misaka-link、Linux/Armbian、colorgarden、MiSeed 的 AGPL/GPL/BSD、TRIM、EDK2 BSD-2-Clause-Patent 与子模块、QRTR/TFTP BSD-3-Clause 的出处和许可保留。见 [NOTICE](../../NOTICE.md)、[保留许可摘要](../../LICENSES/retained.sha256)、[源码锁](source-locks.md)。这不是对 fnOS 专有用户态或 Xiaomi/Qualcomm 厂商固件的再分发授权。
+- `LICENSE`、随代码提供的许可证和保留文件的 SPDX/版权行经逐文件比较未发现丢失。原始 FnNAS GPL 义务、misaka-link、Linux/Armbian、colorgarden 及设备适配源码的 AGPL/GPL/BSD、TRIM、EDK2 BSD-2-Clause-Patent 与子模块、QRTR/TFTP BSD-3-Clause 的出处和许可保留。见 [NOTICE](../../NOTICE.md)、[保留许可摘要](../../LICENSES/retained.sha256)、[源码锁](source-locks.md)。这不是对 fnOS 专有用户态或 Xiaomi/Qualcomm 厂商固件的再分发授权。
 
 ## 3. 独立入口与 Actions
 

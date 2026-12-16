@@ -29,11 +29,11 @@ class RuntimeDtTests(unittest.TestCase):
   sdhc_2: mmc { status = "disabled"; };
  };
  abl_ovf { status = "disabled";
-  miseed_dtbo_soc: isolated-soc { status = "disabled"; };
-  miseed_dtbo_spmi_bus: isolated-spmi-bus { status = "disabled"; };
-  miseed_dtbo_tlmm: isolated-tlmm { status = "disabled"; };
-  isolated-mdss-mdp { status = "disabled"; miseed_dtbo_mdss_mdp: target { status = "disabled"; }; };
-  isolated-sdhc-2 { status = "disabled"; miseed_dtbo_sdhc_2: target { status = "disabled"; }; };
+  umi_dtbo_soc: isolated-soc { status = "disabled"; };
+  umi_dtbo_spmi_bus: isolated-spmi-bus { status = "disabled"; };
+  umi_dtbo_tlmm: isolated-tlmm { status = "disabled"; };
+  isolated-mdss-mdp { status = "disabled"; umi_dtbo_mdss_mdp: target { status = "disabled"; }; };
+  isolated-sdhc-2 { status = "disabled"; umi_dtbo_sdhc_2: target { status = "disabled"; }; };
  };
 };'''.replace("PMICS", pmics))
         isolation.isolate(self.base)

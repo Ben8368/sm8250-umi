@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-WINDOW = re.compile(r"(\d+\.\d+): [^:\n]+: miseed_fps_(begin|end)$")
+WINDOW = re.compile(r"(\d+\.\d+): [^:\n]+: umi_fps_(begin|end)$")
 TX_DONE = re.compile(r"(\d+\.\d+): dpu_enc_phys_cmd_pp_tx_done: "
                      r"id=(\d+), pp=(\d+), new_count=-?\d+, event=(\d+)$")
 COUNTS = re.compile(r"^# entries-in-buffer/entries-written:\s*(\d+)/(\d+)", re.M)

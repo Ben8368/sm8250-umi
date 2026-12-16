@@ -126,7 +126,7 @@ class BuildLockTests(unittest.TestCase):
         path = self.root / "kernel/power/umi_pps.c"
         path.write_bytes(b"changed\n")
         work, output = self.root / "work", self.root / "output"
-        env = dict(os.environ, MISEED_WORK_ROOT=str(work), MISEED_OUTPUT_ROOT=str(output))
+        env = dict(os.environ, UMI_WORK_ROOT=str(work), UMI_OUTPUT_ROOT=str(output))
         result = subprocess.run(["bash", str(self.root / lock.SCRIPT)], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stderr)

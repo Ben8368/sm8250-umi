@@ -129,12 +129,12 @@ class StagingTests(unittest.TestCase):
 
     def test_known_legacy_cache_is_removed(self):
         self.write('drivers/Kconfig', 'endmenu' + chr(10) + stage.LEGACY_CONFIG)
-        self.write('drivers/nfc/Makefile', 'obj-$(CONFIG_MISEED_NFC_NQ) += nq-nci.o' + chr(10))
+        self.write('drivers/nfc/Makefile', 'obj-$(CONFIG_UMI_NFC_NQ) += nq-nci.o' + chr(10))
         self.write('drivers/nfc/nq-nci.c', 'fixture')
         with patch.dict(stage.LEGACY_HASHES, {'nq-nci.c': hashlib.sha256(b'fixture').hexdigest()}):
             self.apply()
         self.assertFalse((self.root/'drivers/nfc/nq-nci.c').exists())
-        self.assertNotIn('MISEED_NFC_NQ', (self.root/'drivers/Kconfig').read_text())
+        self.assertNotIn('UMI_NFC_NQ', (self.root/'drivers/Kconfig').read_text())
 
     def test_unknown_legacy_or_wrong_revision_fails_before_write(self):
         for path, value in (('drivers/nfc/nq-nci.c', 'changed'),

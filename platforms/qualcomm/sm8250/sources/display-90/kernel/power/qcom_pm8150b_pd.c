@@ -59,7 +59,7 @@ static void smb5_fixed_fault(struct smb5_chip *chip, const char *source,
 	suspend_ret = regmap_update_bits(chip->regmap,
 		chip->base + USBIN_CMD_IL, USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT);
 	dev_err(chip->dev,
-		"miseed-fixed-pd fault source=%s stage=%s rc=%d stop_rc=%d suspend_rc=%d\n",
+		"umi-fixed-pd fault source=%s stage=%s rc=%d stop_rc=%d suspend_rc=%d\n",
 		source, stage, ret, stop_ret, suspend_ret);
 }
 
@@ -82,12 +82,12 @@ static int smb5_fixed_check_current(struct smb5_chip *chip, int contract_ua,
 	if (icl_ua > (unsigned int)contract_ua || measured_ua > contract_ua) {
 		*failed_stage = "input-current-contract-check";
 		dev_err(chip->dev,
-			"miseed-fixed-pd input-overlimit measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
+			"umi-fixed-pd input-overlimit measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
 			measured_ua, icl_ua, contract_ua, source);
 		return -EOVERFLOW;
 	}
 	dev_info(chip->dev,
-		 "miseed-fixed-pd sample measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
+		 "umi-fixed-pd sample measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
 		 measured_ua, icl_ua, contract_ua, source);
 	return 0;
 }
@@ -138,7 +138,7 @@ int smb5_fixed_update(struct smb5_chip *chip)
 	ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_USB_TYPE, &type);
 	if (ret) {
 		dev_err(chip->dev,
-			"miseed-fixed-pd error source=worker stage=%s rc=%d\n",
+			"umi-fixed-pd error source=worker stage=%s rc=%d\n",
 			stage, ret);
 		return ret;
 	}
@@ -151,7 +151,7 @@ int smb5_fixed_update(struct smb5_chip *chip)
 		}
 		if (ret) {
 			dev_err(chip->dev,
-				"miseed-fixed-pd error source=worker stage=%s rc=%d\n",
+				"umi-fixed-pd error source=worker stage=%s rc=%d\n",
 				stage, ret);
 			return ret;
 		}
@@ -180,7 +180,7 @@ int smb5_fixed_update(struct smb5_chip *chip)
 			goto verify;
 		if (ret && ret != -EAGAIN) {
 			dev_err(chip->dev,
-				"miseed-fixed-pd error source=worker stage=%s rc=%d\n",
+				"umi-fixed-pd error source=worker stage=%s rc=%d\n",
 				stage, ret);
 			return ret;
 		}

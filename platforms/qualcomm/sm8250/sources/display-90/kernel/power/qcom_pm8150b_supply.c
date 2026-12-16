@@ -9,7 +9,7 @@
  * Should be merged with the existing charger driver in the future.
  */
 
-/* MiSeed: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
+/* Umi: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
  * fail-closed polling, LOS-derived limits and automatic charge policy.
  */
 

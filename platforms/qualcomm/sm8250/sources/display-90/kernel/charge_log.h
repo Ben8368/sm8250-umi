@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* RAM-only recorder shared by PID 1 and its reconnectable USB console. */
-#ifndef MISEED_CHARGE_LOG_H
-#define MISEED_CHARGE_LOG_H
+#ifndef UMI_CHARGE_LOG_H
+#define UMI_CHARGE_LOG_H
 
 #include <inttypes.h>
 #include <stdarg.h>

@@ -91,19 +91,19 @@ class PowerPortTests(PowerPortFixture):
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX Bash required")
     def test_build_rejects_modular_or_missing_runtime_power_driver(self):
         script = (ROOT / "tools/build_kernel_l2.sh").read_text()
-        start = script.index("for option in BATTERY_MISEED_QCOM_FG")
+        start = script.index("for option in BATTERY_QCOM_FG_UMI")
         stop = script.index("for option in MEMFD_CREATE", start)
         check = 'set -eu\nbuild_tree="$1"\nfail() { exit 42; }\n' + script[start:stop]
         for state, expected in (("y", 0), ("m", 42), ("n", 42)):
             with self.subTest(state=state):
                 (self.source / ".config").write_text(
-                    f"CONFIG_BATTERY_MISEED_QCOM_FG={state}\n"
-                    f"CONFIG_CHARGER_MISEED_PM8150B={state}\n"
+                    f"CONFIG_BATTERY_QCOM_FG_UMI={state}\n"
+                    f"CONFIG_CHARGER_QCOM_SMB5_UMI={state}\n"
                     "CONFIG_MODULES=y\nCONFIG_POWER_SUPPLY=y\nCONFIG_IIO=y\nCONFIG_QCOM_SPMI_ADC5=y\n"
                     "CONFIG_DRM=y\nCONFIG_DRM_SIMPLEDRM=y\nCONFIG_DRM_FBDEV_EMULATION=y\n"
                     "CONFIG_DRM_CLIENT_DEFAULT_FBDEV=y\nCONFIG_FB_CORE=y\nCONFIG_FRAMEBUFFER_CONSOLE=y\n"
                     "CONFIG_GPIOLIB=y\nCONFIG_NET=y\nCONFIG_NFC=y\nCONFIG_NFC_NCI=y\nCONFIG_NFC_SN100X=y\n"
-                    "CONFIG_CHARGER_MISEED_UMI_PPS=y\nCONFIG_I2C_QCOM_GENI=y\n"
+                    "CONFIG_CHARGER_UMI_BQ25970_PPS=y\nCONFIG_I2C_QCOM_GENI=y\n"
                     "CONFIG_TYPEC_TCPM=y\nCONFIG_TYPEC_QCOM_PMIC=y\n"
                     "CONFIG_REGULATOR_QCOM_USB_VBUS=y\nCONFIG_USB=y\n")
                 result = subprocess.run(["bash", "-c", check, "fixture", str(self.source)])

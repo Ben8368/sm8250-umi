@@ -39,7 +39,7 @@ class ExportTests(unittest.TestCase):
                     b"seq=7 boot_ms=100 KERNEL charger inserted\r\n"
                     b"seq=8 boot_ms=200 KERNEL charger removed\r\n"
                     b"CHARGE_LOG_END next=9\r\n")
-        bounds, data = self.receive(b"MiSeed diagnostic\r\n" + snapshot + b"miseed> ")
+        bounds, data = self.receive(b"Umi diagnostic\r\n" + snapshot + b"umi> ")
         self.assertEqual(bounds, (7, 9, 2, 7, 0))
         self.assertEqual(data, snapshot.replace(b"\r\n", b"\n"))
 

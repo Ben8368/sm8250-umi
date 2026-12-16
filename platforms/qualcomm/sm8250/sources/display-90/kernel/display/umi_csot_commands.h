@@ -2,7 +2,7 @@
 /* CSOT j2_mp_42_02_0b data: colorgarden/umi-mainline contributors,
  * 5fa2e0048f89b82355d2a9de89c1d74ab9910959, dts/xiaomi-umi-panels.dtsi.
  * Preserve order/waits. Dtype 0x05 padding is not a DCS parameter.
- * See NOTICE.md; reference data is not MiSeed hardware verification.
+ * See NOTICE.md; reference data is not Umi hardware verification.
  */
 struct umi_csot_cmd { unsigned char delay_ms, len, data[32]; };
 static const struct umi_csot_cmd umi_csot_init[] = {

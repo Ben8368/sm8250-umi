@@ -10,7 +10,7 @@ for group in ('umi-bq25970', 'bq25970_core'):
         copy2(power / (unit + '.c'), dest)
 for rule in POWER_RULES:
     if ('BQ25970_CORE' in rule or 'bq25970_charger-y' in rule
-            or 'CONFIG_CHARGER_MISEED_UMI_PPS' in rule
+            or 'CONFIG_CHARGER_UMI_BQ25970_PPS' in rule
             or (lab and ('CONFIG_CHARGER_UMI_RX1619' in rule or 'CONFIG_UMI_RX_' in rule))):
         append(dest / 'Makefile', rule)
 copy2(power / 'Kconfig', dest / 'Kconfig')

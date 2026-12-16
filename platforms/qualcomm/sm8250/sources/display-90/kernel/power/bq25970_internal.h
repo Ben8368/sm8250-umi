@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Private hardware state; never include from the charging coordinator. */
-#ifndef MISEED_BQ25970_INTERNAL_H
-#define MISEED_BQ25970_INTERNAL_H
+#ifndef UMI_BQ25970_INTERNAL_H
+#define UMI_BQ25970_INTERNAL_H
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
 #include "bq25970.h"

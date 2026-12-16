@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/* Diagnostic PID 1 for the first MiSeed Umi/CSOT RAM boot; no storage is mounted. */
+/* Diagnostic PID 1 for the first Umi Umi/CSOT RAM boot; no storage is mounted. */
 #define _GNU_SOURCE
 #include "rescue_internal.h"
 
@@ -38,14 +38,14 @@ static void usb_console(void) {
     while (reopen_usb_console()) sleep(1);
     for (;;) {
         char line[64];
-        puts("\nMiSeed Umi/CSOT USB diagnostic. Storage is not mounted.");
+        puts("\nUmi Umi/CSOT USB diagnostic. Storage is not mounted.");
         puts("Commands: help, status, dtb, display, display-vblank, display-frame, display-on, display-off, dmesg, thermal, thermal-stop, thermal-clear, nfc-status, nfc-discover, nfc-first, nfc-l3, nfc-ndef, tcpm-log, version, memory, cmdline, mounts, charge, charge-log, logs, charge-stop, pps-status, pps-stop, reboot, bootloader");
         puts("display/display-vblank/display-frame/dmesg are read-only; display-on/off set only the identified CSOT backlight to 1500/0.");
         puts("charge/charge-log/logs show read-only samples and the retained RAM timeline.");
         puts("thermal reads thermal sysfs; thermal-stop/thermal-clear set only umi-wired-pd cooling state 1/0.");
         puts("Wired control: charge-stop uses standard power_supply charge_behaviour.");
         puts("PPS starts automatically on an eligible USB-PD attach when the qualified board profile is enabled; use pps-status or pps-stop.");
-        fputs("miseed> ", stdout);
+        fputs("umi> ", stdout);
         if (!fgets(line, sizeof(line), stdin)) {
             sleep(1);
             while (reopen_usb_console()) sleep(1);
@@ -145,7 +145,7 @@ int main(void) {
         }
         if (child < 0) fprintf(stderr, "USB console fork failed: %s\n", strerror(errno));
     }
-    puts("\nMiSeed Umi/CSOT RAM diagnostic. No storage is mounted.");
+    puts("\nUmi Umi/CSOT RAM diagnostic. No storage is mounted.");
     puts("USB ACM console is available when the gadget binds successfully.");
     /* PID 1 records independently of every USB open/read/write and reconnect. */
     for (;;) {

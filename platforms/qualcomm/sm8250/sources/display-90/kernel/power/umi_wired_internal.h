@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-#ifndef MISEED_UMI_WIRED_INTERNAL_H
-#define MISEED_UMI_WIRED_INTERNAL_H
+#ifndef UMI_UMI_WIRED_INTERNAL_H
+#define UMI_UMI_WIRED_INTERNAL_H
 /* Private to qcom_pm8150b_charger.o; never exported to another module. */
 struct power_supply;
 /* claimed remains true on a post-claim I/O error; unwind before release. */

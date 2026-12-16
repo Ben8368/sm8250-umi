@@ -58,7 +58,7 @@ int umi_pps_stop(struct umi_pps *c, enum umi_pps_state state, int reason)
 	c->last_error = ret ? ret : reason;
 	c->configured = false;
 	c->taper_start = 0;
-	dev_info(c->dev, "miseed-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
+	dev_info(c->dev, "umi-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
 		 c->state, reason, pump_ret, pd_ret, c->claimed);
 	return ret;
 }
@@ -117,7 +117,7 @@ static int umi_pps_begin(struct umi_pps *c, struct umi_pps_sample *s)
 	if (!ret) {
 		c->start_deadline = umi_pps_now() + UMI_PPS_START_MS;
 		c->state = ma < 0 ? PPS_THERMAL : PPS_SETTLE;
-		dev_info(c->dev, "miseed-pps settle request_mv=%d request_ma=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d\n",
+		dev_info(c->dev, "umi-pps settle request_mv=%d request_ma=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d\n",
 			 c->request_mv, c->request_ma, c->caps.min_mv, c->caps.max_mv, c->caps.max_ma);
 	}
 	return ret;
@@ -290,13 +290,13 @@ void umi_pps_work(struct work_struct *work)
 			ret = umi_pps_check_deadline(c);
 			if (ret)
 				goto fail;
-			dev_info(c->dev, "miseed-pps waiting for ADC vbus_mv=%d request_mv=%d vbat_mv=%d pump_vbat_mv=%d\n",
+			dev_info(c->dev, "umi-pps waiting for ADC vbus_mv=%d request_mv=%d vbat_mv=%d pump_vbat_mv=%d\n",
 				 s.vbus_mv, c->request_mv, s.vbat_mv, s.pump_vbat_mv);
 			goto out;
 		}
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
-		dev_err(c->dev, "miseed-pps sample rejected stage=before_control online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d\n",
+		dev_err(c->dev, "umi-pps sample rejected stage=before_control online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d\n",
 			s.online, s.present, s.good, s.temp, s.soc,
 			s.thermal_bat_ma, s.vbus_mv, s.ibus_ma, s.vbat_mv,
 			s.pump_vbat_mv, s.ibat_ma, c->request_mv, c->request_ma);
@@ -359,7 +359,7 @@ void umi_pps_work(struct work_struct *work)
 			if (ret)
 				goto fail;
 			c->state = PPS_RUN;
-			dev_info(c->dev, "miseed-pps pump enabled request_mv=%d request_ma=%d\n",
+			dev_info(c->dev, "umi-pps pump enabled request_mv=%d request_ma=%d\n",
 				 c->request_mv, c->request_ma);
 			goto out;
 		}
@@ -413,7 +413,7 @@ void umi_pps_work(struct work_struct *work)
 	     (c->state == PPS_RUN && (!s.switching || s.bus_low || s.bus_high)))) {
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
-		dev_err(c->dev, "miseed-pps sample rejected stage=after_request online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d request_mv=%d request_ma=%d\n",
+		dev_err(c->dev, "umi-pps sample rejected stage=after_request online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d request_mv=%d request_ma=%d\n",
 			s.online, s.present, s.good, s.temp, s.soc,
 			s.thermal_bat_ma, s.vbus_mv, s.ibus_ma, s.vbat_mv,
 			s.pump_vbat_mv, s.ibat_ma, s.fault, s.alarm,
@@ -426,7 +426,7 @@ void umi_pps_work(struct work_struct *work)
 		ret = umi_pps_validate_cycle(c);
 	if (ret)
 		goto fail;
-	dev_info(c->dev, "miseed-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",
+	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",
 		 c->state, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv, s.ibat_ma,
 		 c->request_mv, c->request_ma,
 		 c->thermal.virtual_mc, c->thermal.level, s.thermal_bat_ma,
@@ -436,14 +436,14 @@ thermal_pause:
 	ret = umi_pps_disable(c);
 	if (!ret) {
 		c->state = PPS_THERMAL;
-		dev_info(c->dev, "miseed-pps thermal pause ibat_ma=%d cap_ma=%d\n",
+		dev_info(c->dev, "umi-pps thermal pause ibat_ma=%d cap_ma=%d\n",
 			 s.ibat_ma, s.thermal_bat_ma);
 		goto out;
 	}
 fail:
 	if (c->state == PPS_WAIT_PLUG && !c->claimed && !c->pps) {
 		if (ret != c->last_error)
-			dev_info(c->dev, "miseed-pps pre-claim error=%d\n", ret);
+			dev_info(c->dev, "umi-pps pre-claim error=%d\n", ret);
 		c->last_error = ret;
 		goto out;
 	}
@@ -461,7 +461,7 @@ fail:
 
 		if (!umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &online) && !online &&
 		    umi_smb5_wired_detached(c->sw)) {
-			dev_info(c->dev, "miseed-pps detached during control cycle error=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
+			dev_info(c->dev, "umi-pps detached during control cycle error=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
 				 ret, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv,
 				 s.ibat_ma, s.fault, s.alarm, s.bus_low, s.bus_high,
 				 s.switching, s.fault_raw, s.latched_raw, s.alarm_raw,
@@ -470,7 +470,7 @@ fail:
 			goto out;
 		}
 	}
-	dev_info(c->dev, "miseed-pps failure stage=%s state=%u error=%d online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d thermal_virtual_mc=%d thermal_step=%d thermal_level=%d cooling_state=%lu target_mw=%d filtered_mw=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d request_mv=%d request_ma=%d max_bat_mv=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
+	dev_info(c->dev, "umi-pps failure stage=%s state=%u error=%d online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d thermal_virtual_mc=%d thermal_step=%d thermal_level=%d cooling_state=%lu target_mw=%d filtered_mw=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d request_mv=%d request_ma=%d max_bat_mv=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
 		 fail_stage, c->state, ret, s.online, s.present, s.good, s.temp,
 		 s.soc, s.thermal_bat_ma, c->thermal.virtual_mc, c->thermal.step,
 		 c->thermal.level, c->cooling_state, c->power.target_mw,
