@@ -154,6 +154,7 @@ class NativeRootfsTests(unittest.TestCase):
                 "session required pam_unix.so\nsession optional pam_systemd.so\n")
             (root / services.PAM_MKHOMEDIR_MODULE).touch()
             wsdd2 = root / services.WSD_DAEMON
+            wsdd2.parent.mkdir(parents=True, exist_ok=True)
             wsdd2.touch(mode=0o755)
             (root / services.WSD_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/wsdd2 -4\n")
             pstore_link = root / native.PSTORE_LINK
@@ -279,25 +280,28 @@ class NativeRootfsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Docker socket enablement changed"):
                 services.remove_docker_socket_autoactivation(root)
 
-    @unittest.skipUnless(os.geteuid() == 0, "module policy checks root-owned files")
+    @unittest.skipUnless(getattr(os, "geteuid", lambda: -1)() == 0, "module policy checks root-owned files")
     def test_post_ota_reconciliation_preserves_unknown_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             modules = root / "etc/modules"
             rockchip = root / "etc/modules-load.d/trim-rk_vcodec.conf"
             rockchip.parent.mkdir(parents=True)
-            modules.write_bytes(b"# vendor\nmsr\n")
+            donor_modules = b"# vendor\nmsr\nftv310_vpu_driver\nftg340\nftd330-drm-dc\n"
+            modules.write_bytes(donor_modules)
             rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\nnew_driver\n")
             with self.assertRaisesRegex(ValueError, "requests changed"):
                 reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
-            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
+            self.assertEqual(modules.read_bytes(), donor_modules)
             rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\n")
             changes = reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
             self.assertEqual(set(changes), {modules, rockchip})
-            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
+            self.assertEqual(modules.read_bytes(), donor_modules)
             for path, change in changes.items():
                 reconcile["replace"](path, *change)
-            self.assertEqual(modules.read_bytes(), b"# vendor\n# Umi: msr\n")
+            self.assertEqual(modules.read_bytes(),
+                             b"# vendor\n# Umi: msr\n# Umi: ftv310_vpu_driver\n"
+                             b"# Umi: ftg340\n# Umi: ftd330-drm-dc\n")
             self.assertEqual(rockchip.read_bytes(), b"# Umi: rga3\n# Umi: rknpu\n# Umi: rk_vcodec\n")
             self.assertEqual(reconcile["plan"](root, services.DONOR_MODULE_REQUESTS), {})
 
