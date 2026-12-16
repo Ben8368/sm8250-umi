@@ -1,21 +1,16 @@
-# Select the checked-in display snapshot using the shared source pins.
-case ${CSOT_REFRESH:-90} in
-    60|90) display_source=$platform/sources/display-${CSOT_REFRESH:-90} ;;
-    *) echo 'CSOT_REFRESH must be 60 or 90' >&2; exit 2 ;;
-esac
-lab_source=$platform/sources/board-lab
+# Select the single checked-in Umi adaptation snapshot.
+display_source=$platform/sources/display-90
 declare -A display_pins=()
 while read -r profile revision extra || [[ -n $profile ]]; do
-    if [[ ! $profile =~ ^(60|90|lab)$ || ! $revision =~ ^[0-9a-f]{40}$ ||
+    if [[ $profile != 90 || ! $revision =~ ^[0-9a-f]{40} ||
           -n $extra || -v 'display_pins[$profile]' ]]; then
         echo 'Invalid or duplicate entry in display-source-revisions.txt' >&2
         exit 1
     fi
     display_pins[$profile]=$revision
 done < "$platform/sources/display-source-revisions.txt"
-if ((${#display_pins[@]} != 3)); then
-    echo 'Missing profile in display-source-revisions.txt' >&2
+if ((${#display_pins[@]} != 1)); then
+    echo 'Expected one 90 Hz source pin in display-source-revisions.txt' >&2
     exit 1
 fi
-display_source_rev=${display_pins[${CSOT_REFRESH:-90}]}
-lab_source_rev=${display_pins[lab]}
+display_source_rev=${display_pins[90]}

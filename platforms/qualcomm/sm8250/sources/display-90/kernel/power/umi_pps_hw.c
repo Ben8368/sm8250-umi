@@ -37,6 +37,7 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 	int ret, raw, i, temp_mc[UMI_PPS_THERMAL_SENSORS];
 	u64 start = umi_pps_now();
 
+	c->thermal_read_timeout = false;
 	ret = umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &s->online);
 	if (!ret)
 		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_PRESENT, &s->present);
@@ -63,7 +64,7 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 		return ret;
 	/* Validate before the deci-C -> milli-C multiplication. */
 	if (s->temp <= -400 || s->temp >= 1250) {
-		dev_err(c->dev, "miseed-pps battery temperature out of range temp_decic=%d\n",
+		dev_err(c->dev, "umi-pps battery temperature out of range temp_decic=%d\n",
 			s->temp);
 		return -ERANGE;
 	}
@@ -71,8 +72,14 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 	for (i = 1; i < UMI_PPS_THERMAL_SENSORS; i++) {
 		ret = iio_read_channel_processed(c->thermal_channels[i - 1], &temp_mc[i]);
 		if (ret < 0) {
-			dev_err(c->dev, "miseed-pps thermal sensor read failed index=%d error=%d battery_mc=%d\n",
-				i, ret, temp_mc[0]);
+			/* Distinguish an unavailable ADC conversion from invalid data or
+			 * failures in the battery, PD and pump interfaces. Never use a
+			 * partial or cached temperature for a charging decision.
+			 */
+			c->thermal_read_timeout = ret == -ETIMEDOUT || ret == -EAGAIN;
+			if (c->state != PPS_SENSOR_WAIT || !c->thermal_read_timeout)
+				dev_err(c->dev, "umi-pps thermal sensor read failed index=%d error=%d battery_mc=%d\n",
+					i, ret, temp_mc[0]);
 			return ret;
 		}
 	}
@@ -82,7 +89,7 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 	 * the more restrictive of both LOS screen-dependent battery limits.
 	 */
 	if (umi_pps_thermal_update(&c->thermal, temp_mc, -1, c->thermal_comp_mc)) {
-		dev_err(c->dev, "miseed-pps thermal sample rejected mc=%d,%d,%d,%d,%d,%d step=%d board_comp_mc=%d\n",
+		dev_err(c->dev, "umi-pps thermal sample rejected mc=%d,%d,%d,%d,%d,%d step=%d board_comp_mc=%d\n",
 			temp_mc[0], temp_mc[1], temp_mc[2], temp_mc[3],
 			temp_mc[4], temp_mc[5], c->thermal.step,
 			c->thermal_comp_mc);

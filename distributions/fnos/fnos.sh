@@ -4,17 +4,9 @@ scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/scripts" && pwd)
 repo=$(cd -- "$scripts/../../.." && pwd)
 
 case "${1:-}" in
-    inspect)
+    verify-userland)
         shift
-        exec bash "$scripts/inspect-base.sh" "$@"
-        ;;
-    extract)
-        shift
-        exec bash "$scripts/extract-rootfs.sh" "$@"
-        ;;
-    download)
-        shift
-        exec bash "$scripts/download-base.sh" "$@"
+        exec "${FNOS_PYTHON:-python3}" -B "$scripts/native-rootfs.py" verify-source "$@"
         ;;
     kernel)
         shift
@@ -49,7 +41,7 @@ case "${1:-}" in
         exec bash "$scripts/build-image.sh" "$@"
         ;;
     -h|--help|'')
-        printf 'Usage: ./distributions/fnos/fnos.sh {inspect|download|extract|kernel|overlay|boot|build|native|native-debug|native-local-debug|native-acceptance} --help\n'
+        printf 'Usage: ./distributions/fnos/fnos.sh {verify-userland|kernel|overlay|boot|build|native|native-debug|native-local-debug|native-acceptance} --help\n'
         ;;
     *)
         printf 'Unknown Xiaomi Umi image command: %s\n' "$1" >&2

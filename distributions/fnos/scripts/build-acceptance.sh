@@ -27,7 +27,7 @@ IFS=$'\t' read -r source_repo source_branch source_sha profile run_id attempt pa
 if [[ ! $source_repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ||
       ! $source_branch =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ ||
       ! $source_sha =~ ^[0-9a-f]{40}$ ||
-      ! $profile =~ ^(release|csot-60|csot-90)$ ||
+      ! $profile =~ ^csot-90$ ||
       ! $run_id =~ ^[1-9][0-9]*$ || ! $attempt =~ ^[1-9][0-9]*$ ||
       ! $package_sha =~ ^[0-9a-f]{64}$ ||
       ${handoff[0]} != "$source_repo"$'\t'"$source_branch"$'\t'"$source_sha"$'\t'"$profile"$'\t'"$run_id"$'\t'"$attempt"$'\t'"$package_sha" ]]; then
@@ -36,7 +36,7 @@ if [[ ! $source_repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ||
 fi
 
 inputs=${2:-${XDG_CONFIG_HOME:-$HOME/.config}/sm8250-umi/acceptance}
-for file in firmware.tar firmware.sha256; do
+for file in trimfs.tgz firmware.tar firmware.sha256; do
     [[ -f $inputs/$file ]] || { echo "Missing acceptance input: $inputs/$file" >&2; exit 2; }
 done
 inputs=$(realpath -e -- "$inputs")
@@ -49,8 +49,7 @@ output=${3:-out/umi-fnos-$profile-$run_id-$attempt}
 [[ ! -e $output && ! -L $output ]] || { echo "Output already exists: $output" >&2; exit 2; }
 printf '%s  %s\n' "$firmware_sha" "$inputs/firmware.tar" | sha256sum -c -
 
-base=-
-if [[ -f $inputs/fnos.img.xz ]]; then base=$inputs/fnos.img.xz; fi
+base=$inputs/trimfs.tgz
 boot=$inputs/boot-donor.img
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -59,6 +58,7 @@ if [[ ! -f $boot ]]; then
     curl --fail --location --retry 4 --retry-all-errors --output "$boot" "$umi_boot_donor_url"
 fi
 printf '%s  %s\n' "$umi_boot_donor_sha256" "$boot" | sha256sum -c -
+"${FNOS_PYTHON:-/usr/bin/python3}" -B "$repo/distributions/fnos/scripts/native-rootfs.py" verify-source "$base"
 
 args=(--debug "$base" "$boot" "$inputs/firmware.tar" "$firmware_sha" "$output"
     lineage-latest all --source "$source_sha" --source-repo "$source_repo" --source-branch "$source_branch" --profile "$profile"

@@ -34,7 +34,7 @@ def require(condition, context):
         raise SystemExit('Unexpected compiled CSOT DTB: ' + context)
 
 
-require(refresh in ('60', '90'), 'refresh selector')
+require(refresh == '90', 'refresh selector')
 require(touch_profile == 'off' or (touch_profile == 'st-fts' and not lab and refresh == '90'), 'touch selector')
 if touch_profile == 'st-fts':
     touch = node('umi_touch')
@@ -102,11 +102,30 @@ if not lab:
             and get(typec, 'vdd-vbus-supply', 'u') == phandle(vbus), 'Type-C VBUS supply')
     require(get(connector, 'data-role') == get(connector, 'power-role') == 'dual'
             and {'source-pdos', 'sink-pdos'} <= set(properties(connector)), 'Type-C dual roles')
+    for suffix, fixed in [('', '2601912c'), ('/capabilities/caps-0', '2601912c'),
+                          ('/capabilities/caps-1', '2601912c 2d12c')]:
+        require(get(connector + suffix, 'source-pdos', 'x') == '2601912c'
+                and get(connector + suffix, 'sink-pdos', 'x') == fixed + ' c0dc213c',
+                'native fixed PD and PPS capabilities')
+    charger = pmic + '/charger@1000'
+    require(get(charger, 'power-supplies', 'u') == phandle(typec)
+            and get(charger, 'qcom,fuel-gauge', 'u') == phandle(pmic + '/fuel-gauge@4000')
+            and get(charger, 'monitored-battery', 'u') == phandle('/battery')
+            and get('/thermal-zones/wired-pd-thermal', 'thermal-sensors', 'u') == phandle(charger),
+            'wired SMB5 inputs')
     usb_endpoint = dwc3 + '/ports/port@0/endpoint'
     typec_endpoint = connector + '/ports/port@0/endpoint'
     require(get(usb_endpoint, 'remote-endpoint', 'u') == phandle(typec_endpoint)
             and get(typec_endpoint, 'remote-endpoint', 'u') == phandle(usb_endpoint),
             'Type-C to DWC3 USB2 endpoint graph')
+    qup = '/soc@0/geniqup@8c0000'
+    bus = node('i2c15')
+    pump = node('umi_pps')
+    require(bus == qup + '/i2c@884000' and pump == bus + '/charger@66'
+            and all(get(path, 'status') == 'okay' for path in (qup, bus, pump)),
+            'native PPS I2C15 bus and device')
+    require(get('/thermal-zones/wired-pps-thermal', 'thermal-sensors', 'u') == phandle(pump),
+            'native PPS thermal sensor')
 if lab:
     port = node('pm8150b_typec') + '/connector'
     require(get(port, 'power-role') == 'sink' and get(port, 'data-role') == 'device', 'USB roles')
@@ -114,23 +133,25 @@ if lab:
     pdos = [int(v, 16) for v in get(port + '/capabilities/caps-1', 'sink-pdos', 'x').split()]
     require(any(v >> 30 == 0 and (v >> 10 & 1023) == 180 for v in pdos), '9 V fixed PDO')
     require(any(v >> 28 == 12 for v in pdos), 'PPS APDO')
-    for label, compatible in [('umi_charger', 'qcom,pm8150b-charger'), ('umi_fg', 'qcom,pm8150b-fg'),
-                              ('umi_pps', 'xiaomi,umi-bq25970'), ('umi_nfc', 'nxp,sn100t'),
-                              ('umi_csot', 'xiaomi,umi-csot')]:
-        require(get(node(label), 'compatible') == compatible, label)
-    pump, charger, gpio = node('umi_pps'), node('umi_charger'), phandle(node('tlmm'))
-    require(pump == node('i2c15') + '/charger@66' and get(pump, 'reg', 'x') == '66'
-            and get(pump, 'interrupt-parent', 'u') == gpio
-            and get(pump, 'interrupts', 'u') == '68 2', 'BQ25970 bus and falling-edge IRQ')
-    require(get(pump, 'power-supplies', 'u') == phandle(node('pm8150b_typec'))
-            and get(pump, 'xiaomi,switch-charger', 'u') == phandle(charger)
-            and get(pump, 'xiaomi,fuel-gauge', 'u') == phandle(node('umi_fg')), 'PPS supply references')
+    require(get(node('umi_nfc'), 'compatible') == 'nxp,sn100t', 'umi_nfc')
     require(get(node('umi_nfc'), 'reg', 'x') == '28', 'NFC I2C address')
+
+for label, compatible in [('umi_charger', 'qcom,pm8150b-charger'), ('umi_fg', 'qcom,pm8150b-fg'),
+                          ('umi_pps', 'xiaomi,umi-bq25970')]:
+    require(get(node(label), 'compatible') == compatible, label)
+pump, charger, gpio = node('umi_pps'), node('umi_charger'), phandle(node('tlmm'))
+require(pump == node('i2c15') + '/charger@66' and get(pump, 'reg', 'x') == '66'
+        and get(pump, 'interrupt-parent', 'u') == gpio
+        and get(pump, 'interrupts', 'u') == '68 2', 'BQ25970 bus and falling-edge IRQ')
+require(get(pump, 'power-supplies', 'u') == phandle(node('pm8150b_typec'))
+        and get(pump, 'xiaomi,switch-charger', 'u') == phandle(charger)
+        and get(pump, 'xiaomi,fuel-gauge', 'u') == phandle(node('umi_fg')), 'PPS supply references')
+if rx_profile == 'off':
     rx_symbols = {'umi_wireless_rx', 'umi_divider'}
-    if rx_profile == 'off':
-        require(not rx_symbols.intersection(properties('/__symbols__'))
-                and 'qcom,wireless-rx' not in properties(charger), 'wireless RX disabled profile')
-    else:
+    require(not rx_symbols.intersection(properties('/__symbols__'))
+            and 'qcom,wireless-rx' not in properties(charger), 'wireless RX disabled profile')
+if lab:
+    if rx_profile != 'off':
         require(rx_profile in ('observe', 'link', 'epp', 'buck'), 'wireless RX profile selector')
         rx = node('umi_wireless_rx')
         divider = node('umi_divider')
@@ -164,14 +185,19 @@ else:
             and get(ramoops, 'console-size', 'x') == '200000', 'ramoops console log')
     pmic = '/soc@0/spmi@c440000/pmic@2'
     charger = pmic + '/charger@1000'
-    adc = pmic + '/adc@3100'
-    require(get(adc, 'compatible') == 'qcom,spmi-adc5'
-            and ('status' not in properties(adc) or get(adc, 'status') == 'okay'),
-            'PM8150B ADC5 provider')
-    adc_phandle = phandle(adc)
+    channels = [('usb_in_i_uv', 2, 7), ('usb_in_v_div_16', 2, 8), ('mid_chg_div6', 2, 0x1e),
+                ('cam_therm1', 4, 0x4d), ('conn_therm', 2, 0x4f), ('quiet_therm', 0, 0x4d),
+                ('wireless_therm', 2, 0x4d), ('xo_therm', 4, 0x4e)]
+    cells = []
+    for name, sid, index in channels:
+        adc = f'/soc@0/spmi@c440000/pmic@{sid}/adc@3100'
+        require(get(adc, 'compatible') == 'qcom,spmi-adc5'
+                and ('status' not in properties(adc) or get(adc, 'status') == 'okay')
+                and get(f'{adc}/channel@{index:x}', 'label') == name, 'ADC5 input ' + name)
+        cells.extend([phandle(adc), str(index)])
     require(get(charger, 'status') == 'okay'
-            and get(charger, 'io-channel-names') == 'usb_in_i_uv usb_in_v_div_16'
-            and get(charger, 'io-channels', 'u').split() == [adc_phandle, '7', adc_phandle, '8'],
+            and get(charger, 'io-channel-names').split() == [c[0] for c in channels]
+            and get(charger, 'io-channels', 'u').split() == cells,
             'PM8150B charger ADC5 channels')
     require(get('/soc@0/gpu@3d00000/zap-shader', 'firmware-name') == 'qcom/sm8250/a650_zap.mbn',
             'Adreno early ZAP firmware path')
@@ -223,13 +249,13 @@ require(get(output, 'data-lanes', 'u') == '0 1 2 3'
 require(get(panel, 'compatible') == 'xiaomi,umi-csot', 'panel compatible')
 gpio = phandle(node('tlmm'))
 require(get(panel, 'reset-gpios', 'u').split() == [gpio, '12', '1'], 'reset GPIO')
-require(('disprate-gpios' in properties(panel)) == (refresh == '90'), 'panel rate-select ownership')
-if refresh == '90':
-    require(get(panel, 'disprate-gpios', 'u').split() == [gpio, '50', '0'], 'rate GPIO')
+require('disprate-gpios' in properties(panel), 'panel rate-select ownership')
+require(get(panel, 'disprate-gpios', 'u').split() == [gpio, '50', '0'], 'rate GPIO')
 reserved = list(map(int, get(node('tlmm'), 'gpio-reserved-ranges', 'u').split()))
 require(len(reserved) % 2 == 0, 'GPIO reservation format')
 ranges = list(zip(reserved[::2], reserved[1::2]))
 require(not any(start <= 12 < start + count for start, count in ranges), 'panel reset GPIO12 is reserved')
-require(any(start <= 50 < start + count for start, count in ranges) == (refresh == '60'),
+require(not any(start <= 68 < start + count for start, count in ranges), 'BQ25970 IRQ GPIO68 is reserved')
+require(not any(start <= 50 < start + count for start, count in ranges),
         'GPIO50 reservation for selected refresh rate')
 print('PASS: compiled native CSOT display profile (' + refresh + ' Hz, RX ' + rx_profile + ')')

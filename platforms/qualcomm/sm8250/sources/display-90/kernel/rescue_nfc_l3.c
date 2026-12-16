@@ -186,7 +186,7 @@ int run_nfc_l3_probe(int read_fixture) {
     if (first_used) { rc = -EALREADY; goto done; }
     rf_used = true;
     puts("NFC L3 base: standard NCI reset/init, RF target discovery and clean reopen.");
-    puts(read_fixture ? "Read-only Type 4 MiSeed test fixture; PM, HCE and eSE are not tested." :
+    puts(read_fixture ? "Read-only Type 4 Umi test fixture; PM, HCE and eSE are not tested." :
          "Scope is NCI/RF discovery/reopen only; NDEF, PM, HCE and eSE are not tested.");
     puts("No firmware download, VEN low pulse, APDU logging or UID logging.");
     rc = nfc_nl_open(&client);

@@ -26,11 +26,11 @@
 ## 可保留的草稿与后续适配入口
 
 - 本次在仓库新增的素材仅为这份带范围的文本审计；没有导入 `trimfs.tgz`、`.deb`、固件、内核二进制、配置、密钥、日志或用户态文件。选列的包名/版本只用于识别候选栈，不证明其来源、许可证或再分发权。
-- fnOS 专有用户态、厂商固件与 donor 内容仍按[来源规则](../../PROVENANCE.md)和 [NOTICE](../../../NOTICE.md)禁止入库。可复用开源组件应回到其上游源码/正式归档逐项锁版本、摘要和许可证，不从这个完整 rootfs 反向复制二进制。
-- 当前原生 fnOS 路径继续使用[已核验 ARM64 底包锁](../../../distributions/fnos/sources/fnos-upstream.lock)，由 [base image 审计入口](../../../distributions/fnos/scripts/base_image.py)与 [native rootfs 适配器](../../../distributions/fnos/scripts/native-rootfs.py)处理；Umi 自有适配放在[设备 rootfs overlay](../../../devices/xiaomi/umi/rootfs-overlay/)。本 ISO 锁明示它是恢复/安装介质，不是原生镜像 donor。
+- fnOS 专有用户态、厂商固件与原始 ISO 内容仍按[来源规则](../../PROVENANCE.md)和 [NOTICE](../../../NOTICE.md)禁止入库。可复用开源组件应回到其上游源码/正式归档逐项锁版本、摘要和许可证，不从这个完整 rootfs 反向复制二进制。
+- 本次审计时，原生 fnOS 构建还使用另一份 ARM64 磁盘归档；这条输入路径已退役。当前构建只从本 ISO 的 `trimfs.tgz` 生成用户态，并由 ISO 来源锁校验。Umi 自有适配仍放在[设备 rootfs overlay](../../../devices/xiaomi/umi/rootfs-overlay/)。
 
 本记录是 L0 静态盘点，不是构建、运行或真机证据。没有从 ISO 提取可执行文件，没有将其接入构建，也没有运行测试。
 
 ## 后续任务范围（2026-12-09）
 
-用户随后明确把当前目标修正为：内核从 SM8250-UMI 项目当前源码构建，用户态逐步切换到本 ISO 的 `trimfs.tgz`，并完成真实全量刷入验收。上文“不是原生镜像 donor”描述的是原有默认流程和分发边界，不构成禁止用户授权的本地实验输入。现在已独立记录内层归档摘要；用户态及固件只用于本地私有实验，不导入 Git、不分发。完整镜像构建和 DTBO 预检前不要求用户接入或等待设备；RAM 启动不代替刷入验收。该目标仍不等同于宣布整个 ISO 用户态、OTA 或正式发布已兼容。
+用户随后明确把目标修正为：内核从 SM8250-UMI 项目源码构建，用户态直接使用本 ISO 的 `trimfs.tgz`，并完成真实全量刷入验收。现在构建入口已固定到该归档摘要；私有用户态与固件不导入 Git、不分发。历史验收范围仍不等同于整个 ISO 服务集、OTA 或正式发布均已通过。

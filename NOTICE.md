@@ -41,15 +41,15 @@
 | Armbian SM8250 6.18 补丁快照 | `platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/sm8250-6.18/` | Armbian build commit `34f492406aed63269c88a5e0063cbac6a029e6a3` | [随附 GPL v2 文本](platforms/qualcomm/sm8250/sources/armbian-34f4924/LICENSE) |
 | `qca6390-pmu` / `pwrseq_qcom_wcn` 配方 | `devices/xiaomi/umi/kernel/dts/` 及相关板级改动 | 上游 `sm8250-xiaomi-elish` 补丁（Jianhua Lu）、Linux 主线 `drivers/power/sequencing/` | **GPL-2.0** |
 | CSOT 原生显示适配（面板、DCS 时序与背光） | `devices/xiaomi/umi/kernel/csot/`、内核 `panel-xiaomi-umi-csot.c` | 参考 [`colorgarden/umi-mainline`](https://github.com/colorgarden/umi-mainline) 的小米 10 主线显示适配，本项目针对 CSOT 配置继续适配 | **GPL-2.0** |
-| 原生显示构建与验证源码 | `platforms/qualcomm/sm8250/sources/` 下的 `display-60/`、`display-90/`、`board-lab/` | 固定源码快照，保留逐文件 SPDX 标识和第三方版权声明 | AGPL-3.0-only、GPL-2.0-only、BSD-3-Clause 等，以随附声明为准。[AGPL-3.0 全文](platforms/qualcomm/sm8250/sources/LICENSES-AGPL-3.0.txt) |
+| Umi 原生显示与充电适配源码 | `platforms/qualcomm/sm8250/sources/display-90/` | 唯一适配源码快照，保留逐文件 SPDX 标识和第三方版权声明 | AGPL-3.0-only、GPL-2.0-only、BSD-3-Clause 等，以随附声明为准。[AGPL-3.0 全文](platforms/qualcomm/sm8250/sources/LICENSES-AGPL-3.0.txt) |
 | UMI 板级移植与构建脚本 | `devices/xiaomi/umi/`、`tools/` 与 `.github/workflows/` | 源自 `misaka-link/umi-linux` 基线思路，现仅维护原生 fnOS 工作流 | GPL v2，逐文件声明优先 |
 | 系统服务与脚本 | `battery-charge-limit`、`umi-venus-enable`、`wifi-connect.sh`、`umi-gpu-maxfreq` 等 | 源自 `misaka-link/umi-linux` 基线并由本项目继续维护 | **GPL-2.0** |
-| UMI CI 工作流 | `build-fnos.yml`、`build-kernel.yml`、`ci.yml` | 本项目原创 | **GPL-2.0** |
+| UMI CI 工作流 | `build-fnos-image.yml`、`build-kernel.yml`、`ci.yml` | 本项目原创 | **GPL-2.0** |
 | UMI 专用文档 | `docs/xiaomi-umi/` | 继承 `misaka-link/umi-linux` 的硬件与引导资料，现按独立项目维护 | GPL v2 |
 | EDK2 / Project Silicium | `boot/loaders/edk2/source-lock.json`；锁定源码独立获取 | `reAAAq/uefi-umi` 与 Mu 子模块 | BSD-2-Clause-Patent 与各子模块自身许可；不以本仓库 GPL 覆盖 |
 | Mesa / Turnip / Freedreno | 镜像内（不在仓库） | freedreno 上游 | MIT 系 |
 | QCA6390 固件 | 镜像内（不在仓库） | `kvalo/ath11k-firmware` / linux-firmware | 见其自带许可 |
-| Debian / fnOS 用户态组件 | fnOS 适配镜像内 | Debian 项目 / 飞牛私有云（fnOS）官方 ARM64 底包 | 各自开源许可 / 专有组件许可 |
+| Debian / fnOS 用户态组件 | fnOS 适配镜像内 | Debian 项目 / 飞牛私有云（fnOS）ARM64 UEFI ISO `trimfs.tgz` | 各自开源许可 / 专有组件许可 |
 | 小米厂商二进制（`dtbo.img`、`a650_zap.mbn` 等） | 使用者从对应来源取得 | 厂商固件 | 适用各自的分发条款 |
 
 ---

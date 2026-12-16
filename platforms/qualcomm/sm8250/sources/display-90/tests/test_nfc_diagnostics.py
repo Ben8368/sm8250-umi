@@ -29,7 +29,7 @@ static int checked_open(const char *path, int flags, ...) {
     return open(path, flags);
 }
 #define open checked_open
-#define main miseed_pid1_main
+#define main umi_pid1_main
 #include "@SOURCE@"
 #undef main
 #undef open

@@ -104,9 +104,9 @@ def main() -> int:
     for name in ISOLATED_TARGETS:
         node = "isolated-" + name.replace("_", "-")
         if name in ("mdss_mdp", "sdhc_2"):
-            content.append(f'\t\t{node} {{ status = "disabled"; miseed_dtbo_{name}: target {{ status = "disabled"; }}; }};')
+            content.append(f'\t\t{node} {{ status = "disabled"; umi_dtbo_{name}: target {{ status = "disabled"; }}; }};')
         else:
-            content.append(f'\t\tmiseed_dtbo_{name}: {node} {{ status = "disabled"; }};')
+            content.append(f'\t\tumi_dtbo_{name}: {node} {{ status = "disabled"; }};')
     content.append("\t};")
     generated = "\n".join(content) + "\n"
     if len(sys.argv) == 7:

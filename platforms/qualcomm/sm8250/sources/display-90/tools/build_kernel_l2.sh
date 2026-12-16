@@ -12,13 +12,13 @@ readonly boot_url="https://github.com/misaka-link/umi-linux/releases/download/v2
 # Same GitHub release asset; API endpoint avoids failing public release redirects.
 readonly boot_api_url="https://api.github.com/repos/misaka-link/umi-linux/releases/assets/592897637"
 readonly boot_sha256="a7e4d341e35a663683bf41a8fe99d472bc6b8568aa1b54b05901dc7e9f2d842a"
-readonly work_root="${MISEED_WORK_ROOT:-${TMPDIR:-/tmp}/miseed-boot-l2}"
-readonly native_dsi="${MISEED_NATIVE_DSI:-0}"
-[[ "$native_dsi" == 0 || "$native_dsi" == 1 ]] || { echo "MISEED_NATIVE_DSI must be 0 or 1" >&2; exit 1; }
-readonly output_root="${MISEED_OUTPUT_ROOT:-${repo_root}/.work/boot-l2}"
+readonly work_root="${UMI_WORK_ROOT:-${TMPDIR:-/tmp}/umi-boot-l2}"
+readonly native_dsi="${UMI_NATIVE_DSI:-0}"
+[[ "$native_dsi" == 0 || "$native_dsi" == 1 ]] || { echo "UMI_NATIVE_DSI must be 0 or 1" >&2; exit 1; }
+readonly output_root="${UMI_OUTPUT_ROOT:-${repo_root}/.work/boot-l2}"
 readonly source_cache="${work_root}/linux-stable.git"
-source_tree="${MISEED_EXTRACTED_SOURCE:-${work_root}/linux-source-${kernel_revision}}"
-build_tree="${MISEED_BUILD_ROOT:-${work_root}/build-${kernel_revision}}"
+source_tree="${UMI_EXTRACTED_SOURCE:-${work_root}/linux-source-${kernel_revision}}"
+build_tree="${UMI_BUILD_ROOT:-${work_root}/build-${kernel_revision}}"
 source_stage=""
 fallback_source_tree=""
 fallback_build_tree=""
@@ -27,7 +27,7 @@ readonly input_dts="${repo_root}/kernel/umi-csot.dts"
 readonly config_fragment="${repo_root}/kernel/umi-l2.config"
 export KBUILD_BUILD_TIMESTAMP="2026-11-05 00:00:00 UTC"
 export KBUILD_BUILD_VERSION=1
-export KBUILD_BUILD_USER=MiSeed
+export KBUILD_BUILD_USER=Umi
 export KBUILD_BUILD_HOST=Ubuntu2404
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -45,10 +45,10 @@ trap cleanup_fallback_trees EXIT
 
 require python3
 if [[ "$native_dsi" == 1 ]]; then
-    [[ -n "${MISEED_OUTPUT_ROOT:-}" ]] || fail "native DSI requires a distinct explicit MISEED_OUTPUT_ROOT"
+    [[ -n "${UMI_OUTPUT_ROOT:-}" ]] || fail "native DSI requires a distinct explicit UMI_OUTPUT_ROOT"
     distinct_output="$(python3 -c 'from pathlib import Path; import sys; print(int(Path(sys.argv[1]).resolve() != Path(sys.argv[2]).resolve()))' \
         "$output_root" "$repo_root/.work/boot-l2")"
-    [[ "$distinct_output" == 1 ]] || fail "native DSI requires a distinct explicit MISEED_OUTPUT_ROOT"
+    [[ "$distinct_output" == 1 ]] || fail "native DSI requires a distinct explicit UMI_OUTPUT_ROOT"
 fi
 # Capture recursive make diagnostics too: make 4.3 may return 0 on clock skew.
 make() { python3 "$repo_root/tools/run_build_command.py" -- make "$@"; }
@@ -61,8 +61,8 @@ python3 "$repo_root/tools/check_build_lock.py" --root "$repo_root" \
 
 for tool in git make tar sha256sum python3 aarch64-linux-gnu-gcc aarch64-linux-gnu-nm dtc fdtget fdtput fdtoverlay; do require "$tool"; done
 require nproc
-readonly jobs="${MISEED_JOBS:-$(nproc)}"
-[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || fail "MISEED_JOBS must be a positive integer"
+readonly jobs="${UMI_JOBS:-$(nproc)}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || fail "UMI_JOBS must be a positive integer"
 [[ -f "$input_dts" && -f "$config_fragment" ]] || fail "board DTS or config fragment is missing"
 [[ -f "$repo_root/kernel/power/umi_smb5_diagnostics.h" && -f "$repo_root/kernel/charge_log.h" ]] || fail "power log source inputs are missing"
 [[ "$(aarch64-linux-gnu-gcc -dumpfullversion)" == "13.3.0" ]] || fail "expected aarch64-linux-gnu-gcc 13.3.0"
@@ -76,15 +76,15 @@ if [[ ! -f "$template" ]]; then
 fi
 [[ "$(sha256sum "$template" | awk '{print $1}')" == "$boot_sha256" ]] || fail "locked Android header-v2 template SHA-256 mismatch"
 
-if [[ -n "${MISEED_KERNEL_SOURCE:-}" ]]; then
-    [[ "$(git -C "$MISEED_KERNEL_SOURCE" rev-parse HEAD)" == "$kernel_revision" ]] || fail "Linux source revision mismatch"
-    [[ -z "$(git -C "$MISEED_KERNEL_SOURCE" status --porcelain)" ]] || fail "Linux source tree must be clean"
+if [[ -n "${UMI_KERNEL_SOURCE:-}" ]]; then
+    [[ "$(git -C "$UMI_KERNEL_SOURCE" rev-parse HEAD)" == "$kernel_revision" ]] || fail "Linux source revision mismatch"
+    [[ -z "$(git -C "$UMI_KERNEL_SOURCE" status --porcelain)" ]] || fail "Linux source tree must be clean"
 else
     python3 "$repo_root/tools/fetch_kernel_source.py" --cache "$source_cache" \
         --kernel-url "$kernel_url" --mirror-url "$kernel_mirror_url" \
         --tag "$kernel_tag" --tag-object "$kernel_tag_object" --revision "$kernel_revision"
 fi
-readonly source_repository="${MISEED_KERNEL_SOURCE:-$source_cache}"
+readonly source_repository="${UMI_KERNEL_SOURCE:-$source_cache}"
 [[ "$(git -C "$source_repository" rev-parse "${kernel_revision}^{commit}")" == "$kernel_revision" ]] || fail "Linux revision mismatch"
 
 source_verified=false
@@ -149,13 +149,13 @@ make -C "$source_tree" O="$build_tree" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gn
 # Regenerate compiler inputs explicitly: host clock skew can otherwise leave
 # allnoconfig's auto.conf newer than the merged .config and skip this step.
 make -C "$source_tree" O="$build_tree" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- syncconfig
-for option in BATTERY_MISEED_QCOM_FG CHARGER_MISEED_PM8150B; do
+for option in BATTERY_QCOM_FG_UMI CHARGER_QCOM_SMB5_UMI; do
     grep -q "^CONFIG_${option}=y$" "$build_tree/.config" || fail "runtime power driver must be built-in: ${option}"
 done
 for option in DRM DRM_SIMPLEDRM DRM_FBDEV_EMULATION DRM_CLIENT_DEFAULT_FBDEV FB_CORE FRAMEBUFFER_CONSOLE MODULES POWER_SUPPLY IIO QCOM_SPMI_ADC5 GPIOLIB NET NFC NFC_NCI NFC_SN100X; do
     grep -q "^CONFIG_${option}=y$" "$build_tree/.config" || fail "power compile test lost CONFIG_${option}"
 done
-for option in CHARGER_MISEED_UMI_PPS I2C_QCOM_GENI TYPEC_TCPM TYPEC_QCOM_PMIC REGULATOR_QCOM_USB_VBUS USB; do
+for option in CHARGER_UMI_BQ25970_PPS I2C_QCOM_GENI TYPEC_TCPM TYPEC_QCOM_PMIC REGULATOR_QCOM_USB_VBUS USB; do
     grep -q "^CONFIG_${option}=y$" "$build_tree/.config" || fail "PPS compile coverage lost CONFIG_${option}"
 done
 for option in MEMFD_CREATE FILE_LOCKING; do
@@ -194,7 +194,7 @@ for driver in "${power_drivers[@]}"; do
     install -m 0644 "$build_tree/drivers/power/supply/${driver}.o" "$output_root/${driver}.o"
     power_objects+=("$output_root/${driver}.o")
 done
-install -m 0644 "$source_tree/.miseed-pd-diagnostics.json" "$output_root/pd-diagnostics-inputs.json"
+install -m 0644 "$source_tree/.umi-pd-diagnostics.json" "$output_root/pd-diagnostics-inputs.json"
 install -m 0644 "$build_tree/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.o" "$output_root/qcom_pmic_typec_pdphy.o"
 cp "$build_tree/.config" "$output_root/resolved.config"
 aarch64-linux-gnu-nm "$build_tree/vmlinux" > "$output_root/vmlinux.symbols"
@@ -249,7 +249,7 @@ readonly symbol_count="$(fdtget -p "$dtb" /__symbols__ | wc -l)"
 (( symbol_count >= 152 )) || fail "DTB has only $symbol_count overlay symbols"
 python3 "$repo_root/tools/extract_abl_anchors.py" \
     "$reference_dtb" "$anchor_dtsi" "$input_dts" "$qcom_dts_dir" "$dtbo_targets" "$dtb"
-[[ "$(fdtget "$dtb" / model)" == "Xiaomi Mi 10 (CSOT, MiSeed L2)" ]] || fail "unexpected board DTB model"
+[[ "$(fdtget "$dtb" / model)" == "Xiaomi Mi 10 (CSOT, Umi L2)" ]] || fail "unexpected board DTB model"
 
 readonly rescue_bin="$output_root/rescue-init"
 readonly initramfs="$output_root/rescue-initramfs.cpio.gz"
@@ -272,7 +272,7 @@ python3 "$repo_root/tools/pack_android_boot_v2.py" \
     --output "$output_root/boot.img"
 
 cp "$repo_root/manifests/sources.lock.json" "$output_root/build-source-lock.json"
-printf '\nMiSeed boot L2 input and artifact hashes:\n'
+printf '\nUmi boot L2 input and artifact hashes:\n'
 sha256sum "$input_dts" "$anchor_dtsi" "$repo_root/tools/extract_abl_anchors.py" \
     "$repo_root/tools/extract_boot_v2_dtb.py" "$repo_root/tools/download_locked.py" "$repo_root/tools/isolate_abl_targets.py" "$repo_root/tests/test_abl_isolation.py" "$config_fragment" \
     "${rescue_sources[@]}" "$repo_root/kernel/charge_log.h" "$repo_root/kernel/rescue_internal.h" \

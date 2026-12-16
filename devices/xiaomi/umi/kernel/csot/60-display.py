@@ -5,7 +5,7 @@ import runpy
 import subprocess
 from shutil import copy2
 
-source = work / 'display-inputs'
+source = work / 'source-inputs'
 lab = os.environ.get('CSOT_LAB') == '1'
 out = work / ('csot-out' if lab else 'kernel-out')
 # Select the display and console settings from the integrated common config.
@@ -86,12 +86,7 @@ append(csot, f'''/ {{
 &uart12 {{ status = "okay"; }};
 ''')
 append(csot, '#include "umi-native-dsi.dtsi"')
-# Keep fnOS's board-wide pin reservations and reserve GPIO50 in the 60 Hz
-# profile, as required when the native panel has no rate GPIO.
-reserved = '<28 4>, <40 4>, <52 4>'
-if os.environ.get('CSOT_REFRESH', '60') == '60':
-    reserved += ', <50 1>'
-append(csot, f'&tlmm {{ gpio-reserved-ranges = {reserved}; }};')
+append(csot, '&tlmm { gpio-reserved-ranges = <28 4>, <40 4>, <52 4>; };')
 append(csot, '''
 /* Use the mainline DSI PHY and RPMh supplies. */
 &mdss_dsi0 { /delete-property/ refgen-supply; };

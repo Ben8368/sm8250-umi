@@ -11,13 +11,13 @@ from pathlib import Path
 from tools.check_wired_dt import check, SCHEMAS
 
 
-@unittest.skipUnless(os.environ.get("MISEED_WIRED_DTB") and os.environ.get("MISEED_DT_SCHEMA")
+@unittest.skipUnless(os.environ.get("UMI_WIRED_DTB") and os.environ.get("UMI_DT_SCHEMA")
                      and shutil.which("dt-validate") and shutil.which("fdtget"),
                      "compiled Umi DTB and dtschema required")
 class WiredDtTests(unittest.TestCase):
     def setUp(self):
-        self.dtb = Path(os.environ["MISEED_WIRED_DTB"])
-        self.schema = Path(os.environ["MISEED_DT_SCHEMA"])
+        self.dtb = Path(os.environ["UMI_WIRED_DTB"])
+        self.schema = Path(os.environ["UMI_DT_SCHEMA"])
 
     def test_final_dtb_and_supply_relationships(self):
         nodes = check(self.dtb, self.schema)

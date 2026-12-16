@@ -14,7 +14,7 @@ lock=$(realpath -e -- "$lock")
 mkdir -- "$work"
 cd "$work"
 release=$(< "$obj/include/config/kernel.release")
-[[ $release =~ ^6\.18\.[0-9]+(-csot(60|90)-sm8250)$ ]]
+[[ $release =~ ^6\.18\.[0-9]+(-csot90-sm8250)$ ]]
 export LOCALVERSION=${BASH_REMATCH[1]} ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 # Keep the locked source compatible with the native ARM64 donor's ZFS userspace.
 cp -- "$source_archive" "$archive"

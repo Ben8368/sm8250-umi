@@ -24,6 +24,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-15 | [Umi 固定 PD 充电长测](../xiaomi-umi/evidence/charging-fixed-long-20261215/README.md) | Linux 6.18.68 上固定 5 V / 3 A 合约持续 3320.188 秒，PPS 与充电阈值未验证 |
+| 2026-12-14 | [Umi 原生有线充电短测](../xiaomi-umi/evidence/charging-fixed-short-20261214/README.md) | 有线输入与电池净充电的 180 秒限定 L3 观察；PD 合约、充电阈值和 OTG 仍未验证 |
 | 2026-12-09 至 2026-12-10 | [fnOS UEFI ISO 用户态全量刷写与串口验收](../xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md) | 早期有挂载、SSH、TLS 依赖服务及 Docker 首启失败。全量刷入 `d64d056` 后，SSH 首登创建 home、WebDAV 启动及 TLS 证书身份检查通过限定 L3，配置存储后的 Docker 在该包上未验证 |
 | 2026-11-26 | [Btrfs P0 RAM 验收](../xiaomi-umi/evidence/btrfs-p0/README.md) | Linux 6.18.60 的 Btrfs 内核支持与 RAM 启动 |
 | 2026-12-02 | [OTA 观察](../xiaomi-umi/evidence/ota-20261202/README.md) | 原生 fnOS 混合包 OTA 的单次观察 |

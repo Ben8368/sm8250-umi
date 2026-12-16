@@ -66,12 +66,12 @@ class EvidenceTests(unittest.TestCase):
     def test_dpu_counts_only_selected_engine_inside_window(self):
         sample = """# entries-in-buffer/entries-written: 8/8   #P:8
 a [001] ... 10.00001: dpu_enc_phys_cmd_pp_tx_done: id=35, pp=0, new_count=0, event=1
-a [001] ... 10.10000: tracing_mark_write: miseed_fps_begin
+a [001] ... 10.10000: tracing_mark_write: umi_fps_begin
 a [001] ... 10.20000: dpu_enc_phys_cmd_pp_tx_done: id=35, pp=0, new_count=0, event=1
 a [001] ... 10.20001: dpu_enc_phys_cmd_pp_tx_done: id=36, pp=0, new_count=0, event=1
 a [001] ... 10.40000: dpu_enc_phys_cmd_pp_tx_done: id=35, pp=1, new_count=0, event=1
 a [001] ... 11.10000: dpu_enc_phys_cmd_pp_tx_done: id=35, pp=0, new_count=1, event=1
-a [001] ... 12.10000: tracing_mark_write: miseed_fps_end
+a [001] ... 12.10000: tracing_mark_write: umi_fps_end
 a [001] ... 12.21000: dpu_enc_phys_cmd_pp_tx_done: id=35, pp=0, new_count=0, event=1
 """
         result = report_fps(sample, 35, 0)

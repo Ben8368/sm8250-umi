@@ -35,7 +35,7 @@ static int regmap_write(void *map, unsigned int reg, unsigned int value) {
 }
 static void power_supply_changed(struct power_supply *p) { notifications++; }
 static int smb5_inhibit_with_fallback(struct smb5_chip *c,const char *why) {return stop_error;}
-/* MISEED_SMB5_ABI_UNDER_TEST */
+/* UMI_SMB5_ABI_UNDER_TEST */
 int main(void) {
  struct smb5_chip c={0};struct power_supply psy={.chip=&c};
  union power_supply_propval v={.intval=1500000};

@@ -114,7 +114,7 @@ class RescueInitTests(RescueFixture):
             root = Path(directory)
             device = root / "15-0066"
             (device / "of_node").mkdir(parents=True)
-            (device / "of_node/compatible").write_bytes(b"miseed,umi-bq25970-pps\0")
+            (device / "of_node/compatible").write_bytes(b"xiaomi,umi-bq25970-pps\0")
             (device / "driver").symlink_to("../../drivers/umi-bq25970-pps")
             env = dict(os.environ, TEST_I2C_ROOT=str(root))
             result = subprocess.run([self.program, "i2c-report"], env=env,
@@ -122,7 +122,7 @@ class RescueInitTests(RescueFixture):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("I2C device 15-0066", result.stdout)
             self.assertIn("driver=../../drivers/umi-bq25970-pps", result.stdout)
-            self.assertIn("compatible=miseed,umi-bq25970-pps", result.stdout)
+            self.assertIn("compatible=xiaomi,umi-bq25970-pps", result.stdout)
 
 
     def test_tcpm_log_exports_all_lines_without_a_count_limit(self):
@@ -200,7 +200,7 @@ class RescueInitTests(RescueFixture):
     def test_kernel_overrun_and_hardware_observer_events_are_retained(self):
         output = self.run_log("log-kernel")
         self.assertIn("kernel_ring_overrun", output)
-        self.assertIn("miseed-power usb_present=1 hw_phase=fullon", output)
+        self.assertIn("umi-power usb_present=1 hw_phase=fullon", output)
         self.assertIn("battery temperature unavailable", output)
 
 
@@ -236,7 +236,7 @@ class RescueInitTests(RescueFixture):
                                        stderr=subprocess.DEVNULL, start_new_session=True)
             os.close(slave)
             try:
-                self.read_until(master, b"miseed> ")
+                self.read_until(master, b"umi> ")
                 os.close(master)
                 master = None
                 phase.write_text("charger-inserted")
@@ -247,7 +247,7 @@ class RescueInitTests(RescueFixture):
                 link.unlink()
                 link.symlink_to(os.ttyname(slave))
                 os.close(slave)
-                self.read_until(master, b"miseed> ")
+                self.read_until(master, b"umi> ")
                 os.write(master, b"charge-log\n")
                 output = self.read_until(master, b"CHARGE_LOG_END")
                 self.assertIn(b"charger-inserted", output)

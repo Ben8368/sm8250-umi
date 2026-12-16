@@ -17,9 +17,9 @@ UBWC_PATH = "drivers/soc/qcom/ubwc_config.c"
 UBWC_SHA256 = "54351cbd9cad8293c312ef519fb227aeaa6d8f5abb90b0bbc694e7e8ea3752c0"
 UBWC_CALL = '\tmatch = of_match_node(qcom_ubwc_configs, root);\n'
 UBWC_QUIRK = '''#if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
-	if (!match && miseed_umi_abl_ubwc_root(root)) {
+	if (!match && umi_umi_abl_ubwc_root(root)) {
 		of_node_put(root);
-		pr_warn_once("MiSeed ABL Umi root: using standard SM8250 UBWC data\\n");
+		pr_warn_once("Umi ABL Umi root: using standard SM8250 UBWC data\\n");
 		return &sm8250_data;
 	}
 #endif
@@ -29,7 +29,7 @@ DSI_SHA256 = "9afe6c379338c04f05df7d53cdcc7de1c3e6be9bc327fc0fb31954752439eba8"
 DSI_TIMEOUT = '''#if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
 		if (!ret)
 			dev_err(&msm_host->pdev->dev,
-				"MiSeed DSI timeout: iova=%#llx len=%d ctrl=%#x status=%#x intr=%#x power=%d enabled=%d pclk=%lu byteclk=%lu escclk=%lu\\n",
+				"Umi DSI timeout: iova=%#llx len=%d ctrl=%#x status=%#x intr=%#x power=%d enabled=%d pclk=%lu byteclk=%lu escclk=%lu\\n",
 				(unsigned long long)dma_base, len,
 				dsi_read(msm_host, REG_DSI_CTRL),
 				dsi_read(msm_host, REG_DSI_STATUS0),
@@ -42,7 +42,7 @@ DSI_TIMEOUT = '''#if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
 DSI_FIFO = '''#if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
 	if (status)
 		dev_err_ratelimited(&msm_host->pdev->dev,
-			"MiSeed DSI FIFO before clear: %#x\\n", status);
+			"Umi DSI FIFO before clear: %#x\\n", status);
 #endif
 '''
 DSI_INSERTIONS = {

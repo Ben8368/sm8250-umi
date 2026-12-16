@@ -24,7 +24,7 @@ class Smb5StatusTests(unittest.TestCase):
             start = source.index("int " + name + "(")
             functions.append(source[start:source.index("\n}\n", start) + 3])
         harness = (ROOT / "tests/smb5_status_harness.c").read_text().replace(
-            "/* MISEED_SMB5_STATUS_UNDER_TEST */", phases + "\n" + "\n".join(functions))
+            "/* UMI_SMB5_STATUS_UNDER_TEST */", phases + "\n" + "\n".join(functions))
         with tempfile.TemporaryDirectory() as directory:
             entry, binary = Path(directory) / "status.c", Path(directory) / "status"
             entry.write_text(harness)

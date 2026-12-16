@@ -47,14 +47,14 @@ def repack(template, kernel, ramdisk, dtb, root_uuid, *, append_cmdline=b"", nat
         raise ValueError("expected exactly one root UUID in template")
     if native_cmdline is not None:
         if any(c < 32 or c > 126 for c in native_cmdline):
-            raise ValueError("MiSeed command line must be printable ASCII")
+            raise ValueError("Umi command line must be printable ASCII")
         args = native_cmdline.split()
         if args.count(b"rdinit=/init") != 1:
-            raise ValueError("unexpected MiSeed rescue command line")
+            raise ValueError("unexpected Umi rescue command line")
         args.remove(b"rdinit=/init")
         storage = {b"root", b"rootwait", b"rootdelay", b"swiotlb", b"loop.max_part", b"pstore.backend"}
         if any(arg.split(b"=", 1)[0] in storage | {b"rdinit", b"init", b"consoleblank"} for arg in args):
-            raise ValueError("unexpected MiSeed rescue command line")
+            raise ValueError("unexpected Umi rescue command line")
         cmdline = b" ".join(args + [
             arg for arg in cmdline.split() if arg.split(b"=", 1)[0] in storage
         ])
@@ -94,7 +94,7 @@ def main():
         parser.add_argument(path, type=Path)
     parser.add_argument("root_uuid")
     parser.add_argument("--native-btrfs", action="store_true")
-    parser.add_argument("--native-cmdline", type=Path, help="command line from the pinned MiSeed build")
+    parser.add_argument("--native-cmdline", type=Path, help="command line from the pinned Umi build")
     args = parser.parse_args()
     with args.template.open("rb") as template:
         header = template.read(4096)

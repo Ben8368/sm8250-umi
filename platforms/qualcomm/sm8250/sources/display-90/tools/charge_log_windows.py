@@ -34,7 +34,7 @@ def receive_windows(serial_port, stream, timeout, *, max_bytes, end_mark, unavai
                 with lock:
                     data.extend(chunk)
 
-    thread = threading.Thread(target=reader, name="miseed-charge-log-rx", daemon=True)
+    thread = threading.Thread(target=reader, name="umi-charge-log-rx", daemon=True)
     thread.start()
     deadline = time.monotonic() + timeout
     scan = 0

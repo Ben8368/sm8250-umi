@@ -1,0 +1,13 @@
+Subject: power: supply: Ignore transient EAGAIN in synthetic uevents
+
+During coldplug, a power supply may be registered before its properties are
+initialized. Omit the temporarily unavailable attribute from this synthetic
+uevent; a later power_supply_changed() announces the initialized state. Normal
+sysfs reads keep returning -EAGAIN.
+
+--- a/drivers/power/supply/power_supply_sysfs.c
++++ b/drivers/power/supply/power_supply_sysfs.c
+@@ -759 +759,2 @@
+-	if (ret == -ENODEV || ret == -ENODATA || ret == -EINVAL) {
++	if (ret == -ENODEV || ret == -ENODATA || ret == -EINVAL ||
++	    ret == -EAGAIN) {

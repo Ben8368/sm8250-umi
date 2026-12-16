@@ -18,7 +18,7 @@
 | 产物 | 位置或名称 | 使用方式 |
 |---|---|---|
 | Umi 内核候选 | 本地编译包或 `Build Umi kernel` 附件 | 验证同一源码、Linux 提交和 profile |
-| 已发布 Umi 内核 | `umi-kernel-*` Release 的 `<6.18.x>-qualcomm-sm8250-xiaomi-umi-csot<60或90>.tar.gz` | 由 `./tools/build/image.sh kernel query/fetch` 选择 |
+| 已发布 Umi 内核 | `umi-kernel-*` Release 的 `<6.18.x>-qualcomm-sm8250-xiaomi-umi-csot90.tar.gz` | 由 `./tools/build/image.sh kernel query/fetch` 选择 |
 | 原生 fnOS 镜像 | `native-local-debug`、`native-debug` 或 `native-acceptance` 输出 | 按随包 `FLASH.md` 写入并验收 |
 | 历史 Debian 包（已退役） | `misaka-link/umi-linux` 的 `v2026-09-27` | 仅外链，见 [legacy-debian.md](legacy-debian.md) |
 
@@ -54,7 +54,7 @@ python3 tools/build/kernel-release.py promote \
 标签格式：
 
 ```text
-umi-kernel-6.18.x-csot<60或90>-<40位源码SHA>
+umi-kernel-6.18.x-csot90-<40位源码SHA>
 ```
 
 可用 `--release-repo OWNER/REPO` 发布到专用公开仓库，新仓库由维护者预先建立；工具只推准确标签，不推开发分支。镜像构建时传 `--repo OWNER/REPO`；若源码仓库不同，也须传 `--source-repo OWNER/SOURCE`。
@@ -64,7 +64,7 @@ umi-kernel-6.18.x-csot<60或90>-<40位源码SHA>
 同一发布必须使用同一次构建的 Boot、RootFS、DTBO 和内核包，并附：
 
 - 源码 SHA、Linux SHA、profile、包与镜像 SHA-256。
-- 构建和底包审计日志；使用 CI 时附 Run ID、Attempt 和实际结果。
+- 构建和 ISO 用户态摘要校验日志；使用 CI 时附 Run ID、Attempt 和实际结果。
 - `FLASH.md`、实际刷写范围、WebUI、存储、Fastboot 往返及已知未验收项。
 - 根目录 [LICENSE](../../LICENSE)、[NOTICE](../../NOTICE.md) 和对应源码义务。
 

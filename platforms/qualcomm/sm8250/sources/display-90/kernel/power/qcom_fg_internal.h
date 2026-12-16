@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2020, The Linux Foundation. All rights reserved. */
 
-#ifndef MISEED_QCOM_FG_INTERNAL_H
-#define MISEED_QCOM_FG_INTERNAL_H
+#ifndef UMI_QCOM_FG_INTERNAL_H
+#define UMI_QCOM_FG_INTERNAL_H
 
 #include <linux/device.h>
 #include <linux/interrupt.h>
@@ -18,7 +18,7 @@
 #include <linux/types.h>
 #include <linux/workqueue.h>
 
-/* MiSeed: Linux 6.18 provides devm_power_supply_get_by_reference(). */
+/* Umi: Linux 6.18 provides devm_power_supply_get_by_reference(). */
 
 /* SOC */
 #define BATT_MONOTONIC_SOC		0x009
@@ -101,6 +101,9 @@ struct qcom_fg_chip {
 	int voltage_max_design_uv;
 	int charge_full_design_uah;
 	struct delayed_work status_changed_work;
+#ifdef CONFIG_UMI_RX_BUCK
+	bool dma_release_failed;
+#endif
 	bool initialized;
 	bool notifier_registered;
 

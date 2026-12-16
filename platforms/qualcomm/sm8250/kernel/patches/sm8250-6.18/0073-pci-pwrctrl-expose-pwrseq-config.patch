@@ -1,0 +1,16 @@
+Subject: [PATCH] PCI: pwrctrl: allow built-in power sequencing
+
+The PCI power sequencer is normally selected at the same tristate as the
+wireless driver. Allow platforms to build the power controller in even
+when the PCI wireless driver is a module. The PCI core can then create the
+endpoint power controller during host enumeration and rescan after power-on.
+The Qualcomm PMU provider must also be built in.
+
+diff --git a/drivers/pci/pwrctrl/Kconfig b/drivers/pci/pwrctrl/Kconfig
+--- a/drivers/pci/pwrctrl/Kconfig
++++ b/drivers/pci/pwrctrl/Kconfig
+@@ -9,3 +9,3 @@
+ config PCI_PWRCTRL_PWRSEQ
+-	tristate
++	tristate "PCI power control using power sequencing"
+ 	select POWER_SEQUENCING

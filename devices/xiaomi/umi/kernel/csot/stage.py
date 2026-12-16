@@ -8,7 +8,7 @@ here = Path(__file__).resolve().parent
 work = Path(sys.argv[1]).resolve()
 linux = work / 'linux'
 linux_rev = (work / 'kernel-source.tsv').read_text().split()[1]
-inputs = work / 'board-lab-inputs'
+inputs = work / 'source-inputs'
 board = linux / 'arch/arm64/boot/dts/qcom'
 csot = board / 'sm8250-xiaomi-umi-csot.dts'
 sys.path.insert(0, str(inputs / 'tools'))
@@ -20,8 +20,10 @@ def append(path, text):
 
 
 lab = os.environ.get('CSOT_LAB', '0') == '1'
-steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py'] if lab else []
-steps += ['60-display.py']
+# Native display replaces the board DTS with the verified flattened donor.
+steps = ['60-display.py', '10-pd.py', '20-pps.py', '30-watchdog.py']
+if lab:
+    steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py', '60-display.py']
 if os.environ.get('CSOT_TOUCH') == 'st-fts':
     steps.append('65-touch.py')
 if os.environ.get('CSOT_AUDIO') == '1':
@@ -31,6 +33,5 @@ if os.environ.get('CSOT_MODEM') == '1':
 for name in steps:
     runpy.run_path(str(here / name), init_globals=globals().copy())
 
-if lab:
-    checks = runpy.run_path(str(here / 'charging-staged-check.py'))
-    checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))
+checks = runpy.run_path(str(here / 'charging-staged-check.py'))
+checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))

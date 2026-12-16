@@ -9,6 +9,12 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$work"
 read -r _ linux_rev < kernel-source.tsv
 [[ $(git -C linux rev-parse HEAD) == "$linux_rev" ]]
+stable_btrfs_fixes=false
+linux_6_18_68=a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
+case "$linux_rev" in
+    18432203ad73e7a43af5a25973d8c8f0746a8121|"$linux_6_18_68")
+        stable_btrfs_fixes=true ;;
+esac
 trim="$platform/sources/trim-community-6e24d881/patches/kernel"
 manifest="$work/trim-patches.tsv"
 : > "$manifest"
@@ -19,24 +25,36 @@ while IFS= read -r patch || [[ -n $patch ]]; do
     }
     digest=$(sha256sum "$trim/$patch"); digest=${digest%% *}
     rebase= reason=
-    # 6.18.67 retains the fs.h and zoned.c context reviewed for 6.18.66.
-    if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||
-          $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+    # 6.18.67 and 6.18.68 retain the writeback and zoned context from 6.18.66.
+    if [[ $linux_rev == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 || $stable_btrfs_fixes == true ]]; then
         case "$patch:$digest" in
             0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch:80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0)
                 rebase=trimacl; reason='super_block writeback context' ;;
             0043-btrfs-7.0.9-btrfs.patch:55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799)
                 rebase=btrfs; reason='retain zoned write-pointer reset and retry/error handling'
-                if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                if [[ $stable_btrfs_fixes == true ]]; then
                     rebase=btrfs-67
                     reason+='; preserve Stable task-work accounting, reflink locking, and RCU rollback'
+                    if [[ $linux_rev == "$linux_6_18_68" ]]; then
+                        rebase=btrfs-68
+                        reason+='; match Stable fs-verity verification context'
+                    fi
                 fi ;;
             0045-btrfs-6.18-API-7.0-btrfs-6.19-7.0.patch:81da8f483d0320b59a3f49a77fa39dcadb07da4d35df1b0aece682b4e1eaaaf9)
-                if [[ $linux_rev == 18432203ad73e7a43af5a25973d8c8f0746a8121 ]]; then
+                if [[ $stable_btrfs_fixes == true ]]; then
                     rebase=btrfs-api-67
                     reason='retain Stable io_tw_req ABI and positive-only accounting'
+                    if [[ $linux_rev == "$linux_6_18_68" ]]; then
+                        rebase=btrfs-api-68
+                        reason+='; retain Stable block-range fs-verity verification'
+                    fi
                 fi ;;
         esac
+    fi
+    if [[ $linux_rev == "$linux_6_18_68" &&
+          $patch:$digest == 0022-r8169-Realtek-RSS-MSI-X-RFC-v1-RTL8127.patch:7b99ae7df76e41f09c0a62736e4d48dcc189300fab6b8d5532df2b7e843a1b39 ]]; then
+        rebase=r8169-rx-overflow
+        reason='preserve Stable RX overflow acknowledgement during NAPI polling'
     fi
     if [[ $rebase ]]; then
         rebased="$work/$patch.$linux_rev"

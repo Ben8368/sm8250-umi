@@ -42,10 +42,10 @@ GENERATED = {
     "Documentation/devicetree/bindings/power/supply/xiaomi,umi-bq25970.yaml",
     "Documentation/devicetree/bindings/power/supply/ti,bq25970.yaml",
     ".display-source-revision",
-    ".miseed-pd-diagnostics.json",
+    ".umi-pd-diagnostics.json",
     "arch/arm64/boot/dts/qcom/umi-csot.dts",
     "arch/arm64/boot/dts/qcom/umi-csot-abl-anchors.dtsi",
-    "drivers/power/supply/miseed-power.Kconfig",
+    "drivers/power/supply/umi-power.Kconfig",
     "drivers/power/supply/umi_charge_policy.h",
     "arch/arm64/boot/dts/qcom/umi-pm8150b.dtsi",
     "arch/arm64/boot/dts/qcom/umi-pps.dtsi",
@@ -65,7 +65,7 @@ OVERLAY_RULES = {
                (b"", b"DTC_FLAGS_umi-csot += -@")],
     "drivers/power/supply/Makefile": [(b"\n", rule.encode()) for rule in POWER_RULES],
     "drivers/power/supply/Kconfig": [
-        (b"\n", b'source "drivers/power/supply/miseed-power.Kconfig"')],
+        (b"\n", b'source "drivers/power/supply/umi-power.Kconfig"')],
 }
 
 
@@ -81,7 +81,7 @@ def blob_hash(data):
 
 
 def verify_source(repository, revision, source):
-    """Reject changed, missing, or extra inputs; allow only known MiSeed overlays."""
+    """Reject changed, missing, or extra inputs; allow only known Umi overlays."""
     source = Path(source)
     if source.is_symlink() or not source.is_dir():
         raise ValueError("cached source is not a regular directory")
@@ -93,7 +93,7 @@ def verify_source(repository, revision, source):
     if git(repository, "rev-parse", revision + "^{commit}").decode().strip() != revision:
         raise ValueError("Linux revision mismatch")
     patched_pd = {}
-    pd_marker = source / ".miseed-pd-diagnostics.json"
+    pd_marker = source / ".umi-pd-diagnostics.json"
     if pd_marker.exists() or pd_marker.is_symlink():
         receive = (Path(__file__).resolve().parents[1] / "kernel/power/pmic_pdphy_receive.inc").read_text(encoding="utf-8")
         for name, expected in pd.ORIGINAL.items():
@@ -103,7 +103,7 @@ def verify_source(repository, revision, source):
             patched_pd[name] = pd.transform(name, original.decode("utf-8"), receive).encode("utf-8")
             if pd.regular_path(source, name).read_bytes() != patched_pd[name]:
                 raise ValueError(f"cached PD overlay changed: {name}")
-        if json.loads(pd.regular_path(source, ".miseed-pd-diagnostics.json").read_text()) != pd.manifest_for(patched_pd, receive):
+        if json.loads(pd.regular_path(source, ".umi-pd-diagnostics.json").read_text()) != pd.manifest_for(patched_pd, receive):
             raise ValueError("cached PD diagnostic manifest changed")
     tracked = set()
     records = git(repository, "ls-tree", "-rz", "--full-tree", revision)

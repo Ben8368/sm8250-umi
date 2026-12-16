@@ -34,7 +34,7 @@ static int regmap_bulk_read(void *map, unsigned int reg, void *value, unsigned i
  memcpy(value, snapshot, count);
  return 0;
 }
-/* MISEED_SMB5_STATUS_UNDER_TEST */
+/* UMI_SMB5_STATUS_UNDER_TEST */
 int main(void)
 {
  struct smb5_chip chip = { .base = 0x1000 };

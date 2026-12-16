@@ -57,7 +57,7 @@ static int smb5_get_prop_usb_online(struct smb5_chip *c,int *v) { *v=1;return 0;
 static int smb5_power_limit(struct smb5_chip *c,int soc) {
  assert(soc==71 && c->power_stage>=2 && !charge && input);return 0;
 }
-/* MISEED_SMB5_UNDER_TEST */
+/* UMI_SMB5_UNDER_TEST */
 int main(void) {
  struct smb5_chip c={.base=0x1000,.max_fv_uv=4380000};
  int stage;

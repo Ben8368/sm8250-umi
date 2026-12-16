@@ -8,7 +8,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     exit 0
 fi
 profile=${1:?specify a Umi kernel profile}
-case $profile in release|csot-60|csot-90|csot-90-touch|csot-90-audio|csot-90-touch-audio|csot-90-touch-audio-lte|lab-60|lab-90) ;; *) exit 2 ;; esac
+case $profile in csot-90|csot-90-touch|csot-90-audio|csot-90-touch-audio|csot-90-touch-audio-lte|lab-90) ;; *) exit 2 ;; esac
 [[ $# == 2 ]] || { echo "Usage: $0 PROFILE NEW_NATIVE_WORK_DIR" >&2; exit 2; }
 work=$(realpath -m -- "$2")
 case $work in /mnt/*) echo 'Use a native Linux filesystem for kernel builds.' >&2; exit 2 ;; esac
@@ -66,17 +66,15 @@ fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     printf '%s\t%s\t%s\t%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/evidence/actions.tsv"
 fi
-unset CSOT_REFRESH CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
+unset CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
 if [[ $profile != lab-* ]]; then
     unset CSOT_RX_PROFILE
 fi
 case $profile in
-    release) export CSOT_REFRESH=60 ;;
-    csot-90-touch) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts ;;
-    csot-90-audio) export CSOT_REFRESH=90 CSOT_AUDIO=1 ;;
-    csot-90-touch-audio) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
-    csot-90-touch-audio-lte) export CSOT_REFRESH=90 CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
-    *) export CSOT_REFRESH=${profile#*-} ;;
+    csot-90-touch) export CSOT_TOUCH=st-fts ;;
+    csot-90-audio) export CSOT_AUDIO=1 ;;
+    csot-90-touch-audio) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
+    csot-90-touch-audio-lte) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
 esac
 fetch "$boot"
 if [[ $package == true ]]; then
@@ -113,9 +111,6 @@ install -m644 "$kernel_out/modem-profile" "$work/evidence/modem-profile"
 for file in kernel-source.tsv display-source.sha staged-source.sha256 kernel-inputs.sha256; do
     install -m644 "$kernel_out/$file" "$work/evidence/$file"
 done
-if [[ $profile == lab-* ]]; then
-    install -m644 "$kernel_out/lab-source.sha" "$work/evidence/lab-source.sha"
-fi
 if [[ -f $work/kernel/trim-patches.tsv ]]; then
     install -m644 "$work/kernel/trim-patches.tsv" "$work/evidence/trim-patches.tsv"
 fi
@@ -129,7 +124,7 @@ if [[ $package == true ]]; then
     module_root=$work/kernel-modules
     krel=$(< "$kernel_out/include/config/kernel.release")
     make -s -C "$work/kernel/linux" O="$kernel_out" ARCH=arm64 \
-        CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION="-csot${CSOT_REFRESH}-sm8250" \
+        CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION="-csot90-sm8250" \
         -j"${JOBS:-$(nproc)}" INSTALL_MOD_PATH="$module_root" INSTALL_MOD_STRIP=1 modules_install
     rm -f "$module_root/lib/modules/$krel/build" "$module_root/lib/modules/$krel/source"
     depmod -b "$module_root" "$krel"

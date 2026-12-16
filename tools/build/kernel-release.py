@@ -20,13 +20,13 @@ DEFAULT_BRANCH = "main"
 WORKFLOW = ".github/workflows/build-kernel.yml"
 SHA = r"[0-9a-f]{40}"
 HASH = r"[0-9a-f]{64}"
-PROFILE_RATE = {"release": "60", "csot-60": "60", "csot-90": "90"}
+PROFILE_RATE = {"csot-90": "90"}
 LOCAL_MODEM_PROFILE = "csot-90-touch-audio-lte"
 LOCAL_TOUCH_PROFILES = {"csot-90-touch", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
 LOCAL_AUDIO_PROFILES = {"csot-90-audio", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
 LOCAL_PROFILE_RATE = {**PROFILE_RATE, **dict.fromkeys(LOCAL_TOUCH_PROFILES | LOCAL_AUDIO_PROFILES, "90")}
 VERSION = r"6\.18\.(?:0|[1-9][0-9]*)"
-ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot(?P<rate>60|90)\.tar\.gz")
+ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot(?P<rate>90)\.tar\.gz")
 BOOT_FILES = ("arch/arm64/boot/Image", "boot-csot.dtb", "native-display-cmdline")
 FILES = (*BOOT_FILES, "include/config/kernel.release", ".config", "System.map",
          "SHA256SUMS", "refresh", "kernel-source.tsv", "armbian-patches.tsv", "display-source.sha", "build.json")
@@ -45,7 +45,7 @@ def read_kernel(root):
     rate = (root / "refresh").read_text().strip()
     release = f"{version}-csot{rate}-sm8250"
     if (not re.fullmatch(VERSION, version) or not re.fullmatch(r"[0-9a-f]{40}", commit)
-            or rate not in ("60", "90")
+            or rate != "90"
             or (root / "include/config/kernel.release").read_text().strip() != release):
         raise ValueError("Umi kernel source, refresh rate and kernel.release do not agree")
     expected = {name: sha256(root / name) for name in BOOT_FILES}
@@ -451,7 +451,7 @@ def main():
         request = commands.add_parser(command)
         request.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"),
                              required=not os.environ.get("GITHUB_REPOSITORY"), help="release catalog OWNER/REPO")
-        request.add_argument("--refresh", choices=("60", "90"), default="90")
+        request.set_defaults(refresh="90")
         request.add_argument("--version", default="auto")
         if command == "fetch":
             request.add_argument("output", type=Path)
@@ -521,7 +521,7 @@ def main():
         if args.version != "auto" and not re.fullmatch(VERSION, args.version):
             raise ValueError("Select auto or a concrete 6.18.x release")
         if args.command == "audit-tag":
-            tag_match = re.fullmatch(r"umi-kernel-(6\.18\.[0-9]+)-csot(60|90)-([0-9a-f]{40})", args.tag)
+            tag_match = re.fullmatch(r"umi-kernel-(6\.18\.[0-9]+)-csot(90)-([0-9a-f]{40})", args.tag)
             if not tag_match:
                 raise ValueError("Require an exact promoted Umi kernel tag")
             release = release_api(args.repo, f"releases/tags/{args.tag}")

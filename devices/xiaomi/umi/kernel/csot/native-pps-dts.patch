@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+Subject: [PATCH] Keep native DRP and shared ADC wiring when adding PPS
+
+The native board already supplies these nodes through wired-pd.dtsi.
+Keep the pinned pump and thermal policy with the native connector roles.
+
+--- a/umi-pps.dtsi
++++ b/umi-pps.dtsi
+@@ -56,6 +56,7 @@
+ 	};
+ };
+ 
++#ifndef UMI_NATIVE_DRP
+ /* Fixed LOS Umi ADC wiring. Conversion/scale is recorded during device L3. */
+ &pm8150_adc {
+ 	channel@4d {
+@@ -149,6 +150,7 @@
+ 	regulator-max-microamp = <3000000>;
+ 	status = "okay";
+ };
++#endif
+ 
+ /* Wired PPS only. wireless_therm above is a shared ADC name, not wireless RX/TX.
+  * The in-driver protection path remains active independently of this governor.

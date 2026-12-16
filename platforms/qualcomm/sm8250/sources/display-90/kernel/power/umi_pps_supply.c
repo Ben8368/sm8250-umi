@@ -79,7 +79,7 @@ static int umi_pps_get_property(struct power_supply *psy,
 	}
 	switch (prop) {
 	case POWER_SUPPLY_PROP_MANUFACTURER:
-		val->strval = "MiSeed";
+		val->strval = "Umi";
 		break;
 	case POWER_SUPPLY_PROP_MODEL_NAME:
 		val->strval = "Umi wired PPS coordinator";

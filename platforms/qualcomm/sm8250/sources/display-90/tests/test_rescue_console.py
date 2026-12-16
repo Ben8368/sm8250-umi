@@ -57,7 +57,7 @@ class RescueConsoleTests(RescueFixture):
             os.close(slave)
             try:
                 for connection in range(3):
-                    self.read_until(master, b"miseed> ")
+                    self.read_until(master, b"umi> ")
                     os.write(master, b"unknown-command\n")
                     self.read_until(master, b"Unknown command")
                     if connection != 2:
@@ -89,7 +89,7 @@ class RescueConsoleTests(RescueFixture):
                                        stderr=subprocess.DEVNULL, start_new_session=True)
             os.close(slave)
             try:
-                banner = self.read_until(master, b"miseed> ")
+                banner = self.read_until(master, b"umi> ")
                 self.assertIn(b"read-only samples", banner)
                 self.assertIn(b"standard power_supply charge_behaviour", banner)
                 self.assertNotIn(b"charge-test", banner)
@@ -156,7 +156,7 @@ class RescueConsoleTests(RescueFixture):
                                        stderr=subprocess.DEVNULL, start_new_session=True)
             os.close(slave)
             try:
-                self.read_until(master, b"miseed> ")
+                self.read_until(master, b"umi> ")
                 for command, value, message in (
                     (b"pps-status\n", "auto\n", b"POWER_SUPPLY_STATUS=Charging"),
                     (b"pps-stop\n", "inhibit-charge", b"PPS stopped; SMB5 fallback policy resumed."),

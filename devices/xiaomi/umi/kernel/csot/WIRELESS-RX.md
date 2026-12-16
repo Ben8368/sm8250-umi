@@ -1,8 +1,8 @@
 # Umi wireless RX lab path
 
-The main project previously had USB-C PD/PPS support but no RX1619 receiver, LN8282 divider, or wireless input arbitration path. This lab-only port adds those pieces to the board source snapshot. The receiver driver reports power-good, voltage, current, temperature and mailbox events through the kernel power-supply interface. The board charger code adds USB-C/wireless source ownership checks and optional guarded RX policies.
+The single pinned `display-90` adaptation source contains the Umi USB-C PD/PPS and RX1619/LN8282 experiments. The receiver driver reports power-good, voltage, current, temperature and mailbox events through the kernel power-supply interface. The board charger code adds USB-C/wireless source ownership checks and optional guarded RX policies.
 
-The profile is off by default. It is available only with `CSOT_LAB=1`; release image assembly rejects the board-lab kernel. Select one profile explicitly when building:
+The profile is off by default. It is available only with `CSOT_LAB=1`; release image assembly rejects the lab kernel profile. Select one profile explicitly when building:
 
 | `CSOT_RX_PROFILE` | Included path | Battery charging |
 |---|---|---|
@@ -16,7 +16,7 @@ For example, `CSOT_LAB=1 CSOT_RX_PROFILE=observe` selects the read-only receiver
 
 The `buck` profile holds the wired BQ25970 off. Use `off` to exercise wired PPS with its own hardware protection and watchdog. Before qualifying `buck`, measure current, thermal shutdown, wired/wireless handoff and reverse-current isolation on the target. See the [build guide](../../../../../docs/xiaomi-umi/build.md) for RAM image assembly and the [capability table](../../../../../docs/xiaomi-umi/capabilities.md) for verification status.
 
-## Charging source comparison
+## Charging input paths
 
 Compared against [LineageOS 23.2 Umi](https://github.com/LineageOS/android_kernel_xiaomi_sm8250/tree/71b13e62f057a649b77fe4062feb73ee72ad609c) and [Xiaomi MiCode `umi-q-oss`](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/db67ca6001320efc1f945c270635434fc403a9d4). The board wiring comes from LOS `umi-sm8250.dtsi` and `umi-pinctrl.dtsi`. MiCode supplies an independent driver reference. The Umi board DTS was unavailable in that snapshot.
 

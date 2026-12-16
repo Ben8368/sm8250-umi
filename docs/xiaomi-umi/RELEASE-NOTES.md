@@ -7,9 +7,9 @@
 | 项目 | 填写内容 |
 |---|---|
 | 设备 | 小米 10（`xiaomi-umi`，Qualcomm SM8250） |
-| 面板与刷新率 | CSOT 60 Hz 或 90 Hz，填写实际配置 |
+| 面板 | CSOT，填写实际面板变体 |
 | 内核 | 填写 Linux 版本及源码提交 |
-| 用户态 | 填写已经实机验证的 fnOS ARM64 底包版本 |
+| 用户态 | fnOS ARM64 UEFI ISO 版本及 `trimfs.tgz` SHA-256 |
 | RootFS | 填写文件系统、UUID 和镜像格式。仅发布内核时填「无」 |
 | 构建来源 | 填写本仓库源码完整 SHA、Linux SHA、构建 Run ID、Attempt 和配置 |
 

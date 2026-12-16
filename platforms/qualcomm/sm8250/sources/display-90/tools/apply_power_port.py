@@ -1,4 +1,4 @@
-"""Stage the pinned FG/SMB5 Umi runtime integration."""
+"""Stage the pinned Umi power integration."""
 
 # SPDX-License-Identifier: AGPL-3.0-only
 
@@ -14,7 +14,7 @@ else:
 
 REVISION = "f45ed76d6791cf72ff1265ee93511175bbbc2f18"
 RULES = POWER_RULES
-KCONFIG_RULE = 'source "drivers/power/supply/miseed-power.Kconfig"'
+KCONFIG_RULE = 'source "drivers/power/supply/umi-power.Kconfig"'
 # rpmhpd_probe() reads OPP tables while registering its genpd provider.
 RPMHPD_KCONFIG_RULE = (
     'config QCOM_RPMHPD\n'
@@ -48,12 +48,12 @@ def stage(source, inputs):
         raise ValueError("source is not the pinned Linux revision")
 
     target = destination_dir(source, "drivers/power/supply")
-    for name in (*POWER_FILES, "Kconfig", "Makefile", "miseed-power.Kconfig"):
+    for name in (*POWER_FILES, "Kconfig", "Makefile", "umi-power.Kconfig"):
         if (target / name).is_symlink():
             raise ValueError(f"refusing symlink target: {name}")
     for name in POWER_FILES:
         (target / name).write_bytes((inputs / name).read_bytes())
-    (target / "miseed-power.Kconfig").write_bytes((inputs / "Kconfig").read_bytes())
+    (target / "umi-power.Kconfig").write_bytes((inputs / "Kconfig").read_bytes())
     for name, rules in (("Makefile", RULES), ("Kconfig", (KCONFIG_RULE,))):
         path = target / name
         text = path.read_text(encoding="utf-8")
@@ -87,10 +87,10 @@ def main():
         board_dir = destination_dir(args.source, "arch/arm64/boot/dts/qcom")
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    for name in ("umi-pm8150b.dtsi", "umi-pps.dtsi"):
+    for name in ("umi-pm8150b.dtsi", "umi-pps.dtsi", "umi-rx1619.dtsi"):
         if (board_dir / name).is_symlink():
             parser.error("refusing board include symlink")
-    for name in ("umi-pm8150b.dtsi", "umi-pps.dtsi"):
+    for name in ("umi-pm8150b.dtsi", "umi-pps.dtsi", "umi-rx1619.dtsi"):
         (board_dir / name).write_bytes(
             (Path(__file__).resolve().parents[1] / "kernel/power" / name).read_bytes())
     binding_dir = destination_dir(args.source, "Documentation/devicetree/bindings/power/supply")

@@ -23,12 +23,12 @@ class NativePanelTests(unittest.TestCase):
     def test_native_panel_rejects_missing_wrong_or_inverted_gpio(self):
         fixture = '''/dts-v1/;
 / {
-    miseed_live_tlmm: pinctrl { #gpio-cells = <2>; gpio-controller; };
+    umi_live_tlmm: pinctrl { #gpio-cells = <2>; gpio-controller; };
     other: other-pinctrl { #gpio-cells = <2>; gpio-controller; };
     umi_csot: panel {
         compatible = "xiaomi,umi-csot";
-        reset-gpios = <&miseed_live_tlmm 12 1>;
-        disprate-gpios = <&miseed_live_tlmm 50 0>;
+        reset-gpios = <&umi_live_tlmm 12 1>;
+        disprate-gpios = <&umi_live_tlmm 50 0>;
     };
 };
 '''
@@ -115,7 +115,7 @@ static int of_property_read_u32_array(struct device_node *n, const char *p, u32 
 int main(void) {
 #if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
  struct device_node base={{"qcom,kona-mtp","qcom,kona","qcom,mtp"},"Qualcomm Technologies, Inc. xiaomi umi",3,1,2,2,{0x2b,0},{356,0x20001}};
- assert(miseed_umi_abl_ubwc_root(&base));
+ assert(umi_umi_abl_ubwc_root(&base));
  for(int i=0;i<10;i++) {
   struct device_node n=base;
   switch(i) {
@@ -130,7 +130,7 @@ int main(void) {
    case 8: n.nm=2; break;
    case 9: n.model=0; break;
   }
-  assert(!miseed_umi_abl_ubwc_root(&n));
+  assert(!umi_umi_abl_ubwc_root(&n));
  }
 #endif
  return 0;

@@ -1,0 +1,2 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* The charger consumes this fuel gauge; avoid a reverse DT dependency cycle. */

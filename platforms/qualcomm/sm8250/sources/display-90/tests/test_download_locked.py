@@ -25,7 +25,7 @@ class LockedDownloadTests(unittest.TestCase):
             fetch.download(URL, DIGEST, self.output)
         self.assertEqual(self.output.read_bytes(), DATA)
         self.assertEqual(call.call_count, 2)
-        self.assertTrue(call.call_args_list[1].args[0].full_url.startswith(URL + "?miseed_retry="))
+        self.assertTrue(call.call_args_list[1].args[0].full_url.startswith(URL + "?umi_retry="))
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
 
     def test_reviewed_api_fallback_still_requires_identical_digest(self):

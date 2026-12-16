@@ -38,7 +38,7 @@ def verify_native_reset(dtb):
 
 def verify_native_panel(dtb):
     panel = get(dtb, "/__symbols__", "umi_csot")
-    tlmm = get(dtb, "/__symbols__", "miseed_live_tlmm")
+    tlmm = get(dtb, "/__symbols__", "umi_live_tlmm")
     def cells(node, prop):
         return subprocess.check_output(
             ["fdtget", "-t", "x", str(dtb), node, prop], text=True).split()
@@ -64,14 +64,14 @@ def _isolate(dtb, native=False):
     plan = []
     for name in TARGETS:
         live = get(dtb, "/__symbols__", name)
-        sink = get(dtb, "/__symbols__", "miseed_dtbo_" + name)
+        sink = get(dtb, "/__symbols__", "umi_dtbo_" + name)
         if not live.startswith("/soc") or not sink.startswith("/abl_ovf/isolated-"):
             raise ValueError(f"unexpected target paths for {name}: {live}, {sink}")
         if get(dtb, sink, "status") != "disabled":
             raise ValueError(f"overlay quarantine is not disabled: {name}")
         plan.append((name, live, sink))
     for name, live, sink in plan:
-        put(dtb, "/__symbols__", "miseed_live_" + name, live)
+        put(dtb, "/__symbols__", "umi_live_" + name, live)
         put(dtb, "/__symbols__", name, sink)
     verify(dtb, native)
 
@@ -83,18 +83,18 @@ def verify(dtb, native=False):
     if get(dtb, "/abl_ovf", "status") != "disabled":
         raise ValueError("overlay container must be disabled")
     for name in TARGETS:
-        live = get(dtb, "/__symbols__", "miseed_live_" + name)
-        sink = get(dtb, "/__symbols__", "miseed_dtbo_" + name)
+        live = get(dtb, "/__symbols__", "umi_live_" + name)
+        sink = get(dtb, "/__symbols__", "umi_dtbo_" + name)
         if not live.startswith("/soc") or not sink.startswith("/abl_ovf/isolated-"):
             raise ValueError(f"invalid isolation identity: {name}")
         guard = sink.rsplit("/", 1)[0] if name in ("mdss_mdp", "sdhc_2") else sink
         if get(dtb, "/__symbols__", name) != sink or get(dtb, guard, "status") != "disabled":
             raise ValueError(f"vendor target escaped isolation: {name}")
-    spmi = get(dtb, "/__symbols__", "miseed_live_spmi_bus")
+    spmi = get(dtb, "/__symbols__", "umi_live_spmi_bus")
     children = subprocess.check_output(["fdtget", "-l", str(dtb), spmi], text=True).split()
     if sorted(children) != [f"pmic@{i}" for i in ("0", "1", "2", "3", "4", "5", "a", "b")]:
         raise ValueError(f"unexpected live SPMI children: {children}")
-    tlmm = get(dtb, "/__symbols__", "miseed_live_tlmm")
+    tlmm = get(dtb, "/__symbols__", "umi_live_tlmm")
     if get(dtb, tlmm, "status") != "okay":
         raise ValueError("allowlisted Umi TLMM is not enabled")
     ranges = subprocess.check_output(

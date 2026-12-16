@@ -1,4 +1,4 @@
-name: Build and audit fnOS image fixtures
+name: Audit generated fnOS RootFS image
 on:
   workflow_dispatch:
   push:
@@ -20,9 +20,9 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-guestfs linux-image-virtual btrfs-progs
-      - name: Assemble and audit disposable ext4/Btrfs fixtures (no vendor payload)
+      - name: Audit disposable generated Btrfs RootFS (no vendor payload)
         run: |
           tools/build/image.sh native --help
           sudo env LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
             FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v \
-            -s distributions/fnos/scripts/tests -p test_base_image.py
+            -s distributions/fnos/scripts/tests -p test_native_rootfs_btrfs.py

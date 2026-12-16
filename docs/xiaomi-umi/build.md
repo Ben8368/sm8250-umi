@@ -39,7 +39,7 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 `auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
 
 ```bash
-./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto --refresh 90
+./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto
 ```
 
 本地编译可复用 CI 构建脚本，但不依赖 Actions：
@@ -63,26 +63,11 @@ unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
 
 字节对照还需锁定构建目录、工具版本及并行度。`pahole` 1.25 的并行 BTF 编码对同一 ELF 可产生不同字节，导致 `Image`、模块和 Boot 镜像摘要变化；需要排除该变量时，两侧均设 `JOBS=1`，不要据配置或模块清单相同判定二进制相同。
 
-内核打包及 lab 构建要求同一干净的源码提交。有未提交改动时，使用默认关闭打包的内核开发构建输出进行主机对比。原生镜像可用 `FNOS_OFFLINE=1` 强制选择本地内核包、官方底包归档、指定索引的本地 DTBO，以及通过 `UMI_RAID_GLIBC_DEB` 和 `UMI_BLUEZ_DEB` 提供的 RAID glibc 与 BlueZ 缓存归档；两者均须预先存在。配合 `native-local-debug` 和已校验的固件归档使用。
+内核打包要求同一干净的源码提交。有未提交改动时，使用默认关闭打包的内核开发构建输出进行主机对比。原生镜像可用 `FNOS_OFFLINE=1` 强制选择本地内核包、锁定的 ISO `trimfs.tgz`、指定索引的本地 DTBO，以及通过 `UMI_RAID_GLIBC_DEB`、`UMI_BLUEZ_DEB` 和 `UMI_REGDB_DEB` 提供的缓存归档；三者均须预先存在。配合 `native-local-debug` 和已校验的固件归档使用。
 
-## 充电实验镜像
+## ISO 用户态和原生镜像
 
-在 Linux 本地文件系统内用 `ci-build.sh lab-90` 构建。`CSOT_RX_PROFILE=off` 测有线 PD/PPS，`buck` 测 RX1619 通过 SMB5 给电池充电。其余模式与硬件边界见[充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md)。
-
-```bash
-unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
-  UMI_BASE_INPUT_DIR="$BASE_INPUTS" CSOT_RX_PROFILE=off \
-  bash tools/build/ci-build.sh lab-90 "$NEW_LAB_WORK"
-unshare -n bash tools/build/pack-charging-lab.sh "$NEW_LAB_WORK" "$STOCK_DTBO" "$DTBO_INDEX" "$NEW_RAM_OUTPUT"
-```
-
-构建另一档时须换用新的工作目录和输出目录，并将 `CSOT_RX_PROFILE` 改为 `buck`。构建与打包须使用同一干净提交；旧实验构建若没有完整清单，应重建，不能用手工补写的元数据替代。打包需 `unpack_bootimg`，常规 gzip 超出 ABL 加载窗口时还需 `libdeflate-gzip`。
-
-打包先核验构建证据、有效配置和 RX 档位，从同一提交编译 RAM 诊断 initramfs，对最终 DTB 做指定原厂 DTBO 预检，并解包复核内核、initramfs 与 DTB。验证全部通过才生成最终目录，其清单覆盖镜像及同目录证据。分别归档 `off` 和 `buck` 的构建日志及输出清单，按[证据模板](../templates/evidence-record.md)记录源码和 Linux SHA、有效配置、工具链、预检和镜像 SHA-256。主机检查不代替真机验收；这里只用于授权后的临时 RAM 验收。
-
-## 官方底包和原生镜像
-
-原生镜像使用已核验的官方 fnOS ARM64 底包、校验过的 Umi ABL donor 和用户有权取得的固件。`sources/fnos-upstream.lock` 固定已真实下载和核验的 `rockchip_1253`；仅有待核验 URL 的锁文件不能作为构建输入。
+原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。先从 ISO 提取该归档，再用[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验。Rockchip 磁盘镜像不作为构建输入。
 
 安装依赖：
 
@@ -94,24 +79,19 @@ sudo apt-get install -y python3-guestfs libguestfs-tools btrfs-progs rsync \
 
 构建机还需可用的 libguestfs appliance 内核。工作目录使用原生 Linux 文件系统，不要放在 WSL 的 `/mnt/c`、`/mnt/d` 等挂载点。
 
-下载、只读审计并组装：
+校验 ISO 用户态归档并组装：
 
 ```bash
-./tools/build/image.sh download /path/to/fnos.img.xz
-
-sudo env FNOS_PYTHON=/usr/bin/python3 \
-  LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
-  ./tools/build/image.sh inspect /path/to/fnos.img.xz --sha256 locked \
-    --output /path/to/audit --rootfs-archive /path/to/rootfs.tar
+./tools/build/image.sh verify-userland /path/to/trimfs.tgz
 
 sudo ./tools/build/image.sh native \
-  /path/to/fnos.img.xz /path/to/umi-boot-donor.img \
-  /path/to/firmware.tar "$FIRMWARE_SHA256" /path/to/new-output --repo "$RELEASE_REPO" --refresh 90
+  /path/to/trimfs.tgz /path/to/umi-boot-donor.img \
+  /path/to/firmware.tar "$FIRMWARE_SHA256" /path/to/new-output --repo "$RELEASE_REPO"
 
 (cd /path/to/new-output && sha256sum -c SHA256SUMS)
 ```
 
-`native` 只消耗已提升的内核；没有符合版本和 profile 的 Release 时停止。输出目录必须不存在。`build` 是面向手工目录的低层入口，不等于官方底包审计。
+`native` 只消耗已提升的内核；没有符合版本和 profile 的 Release 时停止。输出目录必须不存在。RootFS policy 会记录 ISO 与 `trimfs.tgz` 的锁定摘要，镜像校验会再次核对该来源。
 
 固件归档只允许包含用户有权取得的 `qcom/`、`ath11k/` 常规文件和明确允许的 QCA6390 蓝牙固件。最低要求包括：
 
@@ -130,7 +110,7 @@ qca/htnv20.bin
 
 ```bash
 sudo ./tools/build/image.sh native-local-debug \
-  "$FNOS_BASE" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
+  "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   --local-package "$PACKAGE" --source "$FULL_SHA" --linux-commit "$LINUX_SHA" \
   --profile csot-90 --package-sha256 "$PACKAGE_SHA256"
 ```
@@ -139,14 +119,14 @@ CI 来源使用：
 
 ```bash
 sudo ./tools/build/image.sh native-debug \
-  "$FNOS_BASE" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
+  "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   "$STOCK_DTBO" "$DTBO_INDEX" \
   --source-repo "$SOURCE_REPO" --source-branch main \
   --source "$FULL_SHA" --profile csot-90 --run-id "$RUN_ID" \
   --run-attempt "$ATTEMPT" --package-sha256 "$PACKAGE_SHA256"
 ```
 
-两者使用相同的底包审计、DTBO 预检、布局及模块校验；镜像组装与真机安装分开执行。
+两者使用相同的 ISO 用户态摘要校验、DTBO 预检、布局及模块校验；镜像组装与真机安装分开执行。
 
 ## USB 首次配置与启动日志
 

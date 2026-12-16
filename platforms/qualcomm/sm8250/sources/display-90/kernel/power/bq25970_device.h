@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Opaque in-kernel pump interface. No PD, SMB5, thermal policy or regmap. */
-#ifndef MISEED_BQ25970_DEVICE_H
-#define MISEED_BQ25970_DEVICE_H
+#ifndef UMI_BQ25970_DEVICE_H
+#define UMI_BQ25970_DEVICE_H
 #include <linux/types.h>
 struct bq25970_device;
 struct i2c_client;

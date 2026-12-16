@@ -8,16 +8,16 @@
 
 ## 与 LOS Umi 的策略对照
 
-| 项目 | 固定 LOS Umi | MiSeed 主线适配 |
+| 项目 | 固定 LOS Umi | Umi 主线适配 |
 | --- | --- | --- |
 | 入口 | SE15 I2C、0x66 BQ25970、GPIO68；`usbpd_pm` 自动管理 PPS | 主线 TCPM + 本控制器；测试镜像 enabled，RPMh/I2C15/BQ 绑定已 L3 |
 | BQ 配置 | BAT_OVP 4550 mV；battery OVP alarm 禁用；battery OCP/UCP alarm 禁用；BUS_OVP 12000/11000 mV、BUS_OCP 3750/3500 mA、AC OVP 14 V；电池 OCP 与 BQ 三路 TS 比较器禁用，sense 属性留注释；watchdog 30 秒档启用；本地 HEAD 正常运行刷新 L3 已验收 | 限值继续按 LOS；watchdog 刷新方式参考同系列 BQ25968，依靠成功 I²C 事务，不设独立喂狗任务。sense 位沿用本机读到的 0xd0 配置，不推断实物电阻 |
-| 热控与电量 | `mi_thermald` 通过 SMB5 thermal FCC 投票；常规 Umi PPS 上限表为 16 档；PD 策略在 95% SOC 退出 charge pump | 已移植六路虚拟温度及 FCC 表；本地11–70% PPS、71%起固定5V、80/71旁路复充，95%原安全边界保留 |
+| 热控与电量 | `mi_thermald` 通过 SMB5 thermal FCC 投票；常规 Umi PPS 上限表为 16 档；PD 策略在 95% SOC 退出 charge pump | 已移植六路虚拟温度及 FCC 表；本地低电量使用固定 PD，11–79% 可用 PPS，80/71 旁路复充 |
 | 运行方式 | USB/PD 事件驱动，符合条件即进入持续策略，拔线/故障/高电量时退出 | 驱动 probe 后轮询 PD attach；TCPM 报告 `PD_PPS`（已发现源 APDO）才尝试 PPS，普通 `PD` 保持固定 PDO 与 SMB5；拔线回到等待态，故障回固定 PDO 并恢复 SMB5 策略 |
 
 来源证据为固定 LOS `umi-sm8250.dtsi`、`bq2597x_charger.c`、`pd_policy_manager.c/.h` 与 `smb5-lib.c`。自动 attach、SOC/温控策略、LOS SMB5 限流与 PPS 退出回退已移植；节点绑定已 L3；镜像 `44854093…e98a89f94c` 的 PD/PPS 分别约 10 分钟真机通过并宣告稳定。本地 HEAD `2bdb266` 另完成 watchdog 正常刷新及 PPS thermal cooling state 8 停泵/固定 PDO/SMB5 恢复 L3，见[2026-11-11 记录](../../docs/archive/hardware/2026-11-11-umi-wired-pd-pps-recovery-l3.md)。其余保护故障注入、完整板级温标和发布验收仍开放。
 
-仅接受独立 BQ25970、完整 ID `0x10`；参考驱动兼容的 SC8551/SC8551A/NU2105/BQ25968 不作相同 ADC/寄存器处理。本机 Android 定点读取已确认 `0x10`，不替代 MiSeed probe。默认固定 PDO 为 5 V / 3 A，另有9V/3A profile；PPS sink APDO 为 3.3–11 V / 3 A，运行限制9.5 V、3 A总线和6 A电池，SMB5 与 LOS 相同设为 3 A USB ICL、6 A FCC、4.45 V FV。这些是 LOS 配置，不是实测充电功率。
+仅接受独立 BQ25970、完整 ID `0x10`；参考驱动兼容的 SC8551/SC8551A/NU2105/BQ25968 不作相同 ADC/寄存器处理。本机 Android 定点读取已确认 `0x10`，不替代 Umi probe。默认固定 PDO 为 5 V / 3 A，另有9V/3A profile；PPS sink APDO 为 3.3–11 V / 3 A，运行限制9.5 V、3 A总线和6 A电池，SMB5 与 LOS 相同设为 3 A USB ICL、6 A FCC、4.45 V FV。这些是 LOS 配置，不是实测充电功率。
 
 ## 状态与安全退出
 
@@ -27,9 +27,9 @@
 | --- | --- | --- |
 | 0–10% | 固定5V/SMB5，输入≤2A，标称10W | 同左 |
 | 11–70% | 30W期望目标，输入≤3A，电压随2:1工作点调整 | 优先9V/3A合约，ICL≤2A、18W；无匹配9V档时5V/≤3A、15W |
-| 71–79% | 退出PPS，固定5V/≤2A、10W补电 | 同左 |
+| 71–79% | 保持 PPS，10W 目标，仍受温控限额约束 | 固定5V/≤2A、10W补电 |
 | ≥80%或硬件Full | 停止电池充电，固定5V供系统，输入预算≤10W/2A | 同左 |
-| 旁路后≤71% | 固定5V/≤2A复充至80%；周期锁定10W | 同左 |
+| 旁路后≤71% | 有 PPS 源时以 PPS 复充至80%，周期锁定10W | 固定5V/≤2A复充至80% |
 
 旁路在72–79%保持；复充采样跨到70%以下也不恢复快充。SOC限充不伪报硬件Full，旁路不承诺电池电气隔离或高负载下完全不补电。27W固定PD仅为后续评估目标；匹配LOS协议出于电感等器件安全考虑将9V限制为2A，本版保持该限额。
 
@@ -45,23 +45,25 @@ PPS电压基准保留`2×VBAT+400mV`启动值，BMS/泵VBAT取高，运行按20m
 
 TCPM本地通用化提案以标准`power_supply/input_voltage_limit`（µV）选择firmware已声明的sink profile，同时限制固定PDO和PPS请求；不新增私有sysfs。capabilities/caps-0为5V+PPS的接入默认，caps-1增加9V/3A；通过该属性选择的profile在断开/协议复位时恢复默认。PPS启用后显式设置9.5V上限，退出确认固定5V后恢复5V上限。该扩展未上游合入，复核/退出路径归TD-004/TD-007。
 
-`WAIT_PLUG → SETTLE → RUN`只用于11–70%且未锁定复充周期；TCPM 报告 `USB_TYPE_PD_PPS` 表示已发现源 APDO，只有该值才接管 SMB5。普通 `USB_TYPE_PD` 保持 fixed PD，不先暂停输入再试探 PPS。71%起交回固定PD。`THERMAL`用于已确认的单纯热限额越限：核实停泵、保留SMB5独占与PPS合约刷新，全部非热条件通过后重新SETTLE/启泵。该暂停期间SMB5输入仍暂停，不声称系统正由外部旁路供电。
+`WAIT_PLUG → SETTLE → RUN` 用于 11–79%；TCPM 报告 `USB_TYPE_PD_PPS` 表示已发现源 APDO，只有该值才接管 SMB5。普通 `USB_TYPE_PD` 保持固定 PD。71% 进入低功率补电阶段，80% 停充。`THERMAL` 核实停泵并保留 PPS 合约，温度恢复且其他条件通过后重新启泵；恢复电流每秒最多增加 50mA。暂停期间 SMB5 输入仍暂停。电池温度超出充电窗口时不启泵。
+
+热传感器转换超时或暂不可用时立即停泵，安全恢复固定合约后等待完整的新温度样本；连续三次有效采样并经过冷却等待才尝试恢复，每次插线最多恢复三次。硬件故障和无效温度数据仍走故障处理。此恢复策略和新的 SOC 策略尚需真机验证。
 
 真实错误进入FAULT；停泵和固定合约恢复失败时保留所有权并重试。独立SMB5故障锁不被auto/cooling清除；无APDO的`-EOPNOTSUPP`允许普通PD承接。8秒PPS刷新、5秒SETTLE、10秒操作窗口、传感器新鲜度、watchdog和绝对保护保持原边界。旧PD/PPS及旁路L3保留其原镜像证据范围，新9V、80/71循环与本版3A另验。无线RX/TX未改。
 
 ## 板级属性与固定 LOS 差异
 
-固定 LOS DTS 明确禁用的保护不再以“必须启用”作为 probe 条件；MiSeed 复用其外部 thermal-FCC 路径。其余电气限制使用 LOS Umi 的有效配置值：
+固定 LOS DTS 明确禁用的保护不再以“必须启用”作为 probe 条件；Umi 复用其外部 thermal-FCC 路径。其余电气限制使用 LOS Umi 的有效配置值：
 
-| 属性 / 项目 | 固定 LOS 行为与 MiSeed 处理 |
+| 属性 / 项目 | 固定 LOS 行为与 Umi 处理 |
 | --- | --- |
-| sense resistor | LOS 没有启用 DT 属性；MiSeed 保持本机读到的 0xd0 配置，不推断电阻实值或改写 sense 位 |
-| 电池 OCP / alarm | LOS 明确禁用且阈值属性注释；MiSeed 同样禁用，走 BMS 电流采样与 LOS thermal-FCC 上限，不添加猜测阈值 |
-| TSBAT / TSBUS / TDIE | LOS 明确禁用；MiSeed 同样禁用，走已移植的五路 PMIC 温度、BMS 温度与 thermal-FCC 策略 |
+| sense resistor | LOS 没有启用 DT 属性；Umi 保持本机读到的 0xd0 配置，不推断电阻实值或改写 sense 位 |
+| 电池 OCP / alarm | LOS 明确禁用且阈值属性注释；Umi 同样禁用，走 BMS 电流采样与 LOS thermal-FCC 上限，不添加猜测阈值 |
+| TSBAT / TSBUS / TDIE | LOS 明确禁用；Umi 同样禁用，走已移植的五路 PMIC 温度、BMS 温度与 thermal-FCC 策略 |
 | OVP / 总线 OCP / AC OVP | 采用 LOS Umi 明确设置的编码值，并在启泵前及控制循环中读回 |
 | thermal board compensation | 只接受本机已观测的 0；五路命名 IIO 输入必须是温度类型 |
 
-软件温控来自固定 LOS Umi 常规 profile 与动作链；主线 ADC 实际标度仍未在 MiSeed 真机验证。测试文件里的 synthetic 数值不是板级参数，不得复制到设备树。
+软件温控来自固定 LOS Umi 常规 profile 与动作链；主线 ADC 实际标度仍未在 Umi 真机验证。测试文件里的 synthetic 数值不是板级参数，不得复制到设备树。
 
 0x2b 的 bit3 不写入，读回必须保持本机 Android `0xd0` 对应的 0；翻转即拒绝继续。此不变量不构成 VOUT_OVP 极性、阈值和失效动作的完整证明。
 
@@ -109,12 +111,12 @@ sudo python3 tools/wired_power.py --action auto
 
 DT 使用 `monitored-battery` 只指向 simple-battery；`qcom,fuel-gauge`/`xiaomi,fuel-gauge` 指向遥测提供者，`power-supplies` 表示 TCPM 电源。三份本地 binding 位于 [bindings](bindings/)，属于可校验的本地提案，未宣称上游已接受。内核内部 `umi_smb5_*` 原子互锁仍保留：通用属性不能表达失败保留所有权，不能用用户空间分步写入取代它。完整接口审查与本轮验证见[记录](../../docs/archive/reviews/2026-11-10-wired-mainline-power.md)。
 
-`miseed-pps` 状态、请求和错误进入已有断线 RAM 日志。日志从启动后动态扩展，RAM 文件预算为 64 MiB，不覆盖旧记录；预算用尽或分配/写入失败时丢弃新增记录并累计 `storage_errors`；导出读取不可变前缀，每次仅用一条记录缓冲，重启仍会清空 RAM 日志。相同电压/电流不再每个 200 ms 控制周期重复发送 APDO；参数变化立即请求，稳定时每 8 秒刷新，为 USB-IF 的 10 秒 SPR PPS 请求超时留出调度余量（[USB-IF overview](https://www.usb.org/sites/default/files/D2T2-1%20-%20USB%20Power%20Delivery.pdf)）。PD PHY 的 `rx_irq_signal` 只表示收到 RX 中断，不表示 reset；异常失败会记录 BQ 当前/锁存故障、报警、状态、看门狗和控制寄存器原值，保持原有停泵/回退行为。TCPM 指针表用可回退到非连续内存的 kvcalloc 分配，分配失败只停用日志；环保留 262144 条，覆盖更长的协议时间线；它仍有界，`tcpm-log` 读到 EOF 也不代表环溢出前后的完整历史。详见[接收修正](../../docs/archive/research/2026-11-09-pd-receive-guard.md)。SMB5 配置沿用 LOS 3 A ICL、6 A FCC、4.45 V FV；PPS 占用期间拒绝并发普通充电命令，PPS 正常退出后恢复 SMB5 worker。挂起/关机/移除停止循环；挂起失败拒绝休眠，恢复时仅重启原可运行会话，保留手动停止与故障状态；手动停止后继续只读观察拔线。SMB5 inhibit 时拒绝 PPS 接管。
+`umi-pps` 状态、请求和错误进入已有断线 RAM 日志。日志从启动后动态扩展，RAM 文件预算为 64 MiB，不覆盖旧记录；预算用尽或分配/写入失败时丢弃新增记录并累计 `storage_errors`；导出读取不可变前缀，每次仅用一条记录缓冲，重启仍会清空 RAM 日志。相同电压/电流不再每个 200 ms 控制周期重复发送 APDO；参数变化立即请求，稳定时每 8 秒刷新，为 USB-IF 的 10 秒 SPR PPS 请求超时留出调度余量（[USB-IF overview](https://www.usb.org/sites/default/files/D2T2-1%20-%20USB%20Power%20Delivery.pdf)）。PD PHY 的 `rx_irq_signal` 只表示收到 RX 中断，不表示 reset；异常失败会记录 BQ 当前/锁存故障、报警、状态、看门狗和控制寄存器原值，保持原有停泵/回退行为。TCPM 指针表用可回退到非连续内存的 kvcalloc 分配，分配失败只停用日志；环保留 262144 条，覆盖更长的协议时间线；它仍有界，`tcpm-log` 读到 EOF 也不代表环溢出前后的完整历史。详见[接收修正](../../docs/archive/research/2026-11-09-pd-receive-guard.md)。SMB5 配置沿用 LOS 3 A ICL、6 A FCC、4.45 V FV；PPS 占用期间拒绝并发普通充电命令，PPS 正常退出后恢复 SMB5 worker。挂起/关机/移除停止循环；挂起失败拒绝休眠，恢复时仅重启原可运行会话，保留手动停止与故障状态；手动停止后继续只读观察拔线。SMB5 inhibit 时拒绝 PPS 接管。
 
 ## 验证入口
 
 - `python -m unittest discover -s tests -v`：策略、实际控制代码的合成传输故障、原充电/日志回归。
-- `python3 tools/check_wired_dt.py --dtb <L2-DTB> --schema <processed-schema.json>`：定向 schema 与实际 phandle 校验，任何诊断均失败；测试需配置 MISEED_WIRED_DTB/MISEED_DT_SCHEMA 并安装 dtschema，命令见本轮记录。
+- `python3 tools/check_wired_dt.py --dtb <L2-DTB> --schema <processed-schema.json>`：定向 schema 与实际 phandle 校验，任何诊断均失败；测试需配置 UMI_WIRED_DTB/UMI_DT_SCHEMA 并安装 dtschema，命令见本轮记录。
 - Windows 日志导出需可选依赖 `pyserial`：`python tools/collect_charge_log.py --port COM6 --output local/charging-session.log`（端口按实际枚举选择）。专用读线程持续排空 CDC-ACM，先收齐后再校验；COM RX 缓冲优先 8 MiB。救援端 `charge-log` 每 4 行 pacing/`fflush`。修复镜像 `b4026d67…d44e9` 真机全量 1102 条无缺段。检查 VID/PID、诊断身份和连续序列；缺段/超时保留原始 `.partial`，换文件名重试且不重启；最终 `.log` 不覆盖旧文件。macOS/Linux 使用实际 ACM 端口，无此依赖。
 - `bash tools/build_kernel_l2.sh`：固定基线 ARM64 内核/DTB/救援镜像；校验 PPS 内建配置、对象和链接符号。
 - 本机 L3：PD 与 PPS 分别约 10 分钟稳定运行见[本轮记录](../../docs/archive/hardware/2026-11-09-umi-pps-windows-l2.md)；旧 QUP/RPMh、SMB5 回退和电压样本问题见[续查记录](../../docs/archive/hardware/2026-11-08-umi-pps-quruntime-followup.md)。本版源码须对应镜像哈希的 L3，不沿用更早短时 switching 证据。

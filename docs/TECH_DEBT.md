@@ -18,7 +18,6 @@
 | --- | --- | --- |
 | `boot/loaders/edk2/prepare-linux-profile.py` | 引导维护者 | 有 EFI 交接夹具时分离配置与 DTB 生成 |
 | `devices/xiaomi/umi/boot/abl/tools/rebuild-boot.py` | 引导维护者 | 镜像格式扩展时提取布局校验，回归打包字节 |
-| `distributions/fnos/scripts/base_image.py` | fnOS 维护者 | 镜像审计变更时分离布局识别与内容盘点 |
 | `distributions/fnos/scripts/native-rootfs.py` | fnOS 维护者 | 补镜像验证夹具后分离制备与产物审计 |
 | `distributions/fnos/scripts/tests/test_native_rootfs.py` | fnOS 维护者 | 继续扩展服务策略覆盖时拆分 RootFS staging 与服务策略夹具 |
 | `distributions/fnos/scripts/umi-ota.py` | fnOS 维护者 | OTA 策略变更时拆分检查与执行，并保持安装入口 |

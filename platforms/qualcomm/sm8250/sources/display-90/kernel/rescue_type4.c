@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/* Read the public MiSeed text fixture on one Type 4 v2 test tag. */
+/* Read the public Umi text fixture on one Type 4 v2 test tag. */
 #include "rescue_internal.h"
 #include <linux/nfc.h>
 #include <sys/socket.h>

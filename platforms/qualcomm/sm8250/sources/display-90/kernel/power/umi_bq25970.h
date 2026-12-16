@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Legacy Umi DT adapter. Not part of the generic chip interface. */
-#ifndef MISEED_UMI_BQ25970_H
-#define MISEED_UMI_BQ25970_H
+#ifndef UMI_UMI_BQ25970_H
+#define UMI_UMI_BQ25970_H
 #include <linux/auxiliary_bus.h>
 struct bq25970_device;
 struct umi_bq25970 {

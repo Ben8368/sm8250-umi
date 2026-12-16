@@ -18,6 +18,6 @@
 ## 记录与分发
 
 - 每个产物记录源码 SHA、Linux SHA、profile、包 SHA-256，保留日志；CI 来源另记仓库、Run ID、Attempt。Actions 产物有保留期，晋升前取走。
-- 导入的源码快照保持原样，保留许可文本与逐文件 SPDX；[LICENSES/retained.sha256](../LICENSES/retained.sha256) 校验保留的许可文本。
+- 导入的第三方源码快照保持原样；设备适配源码记录上游基线与本地改动。两者均保留许可文本与逐文件 SPDX；[LICENSES/retained.sha256](../LICENSES/retained.sha256) 校验保留的许可文本。
 - 外部项目的来源、版本和结果作为外部证据另行记录，不转为本项目验收。
 - 公开二进制前核对源码与再分发义务；发布只经受控本地工具，绑定准确标签、源码与真机证据。

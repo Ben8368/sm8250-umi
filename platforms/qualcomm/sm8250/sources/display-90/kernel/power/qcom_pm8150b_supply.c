@@ -9,7 +9,7 @@
  * Should be merged with the existing charger driver in the future.
  */
 
-/* MiSeed: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
+/* Umi: Umi runtime integration. Standard CHARGE_BEHAVIOUR API,
  * fail-closed polling, LOS-derived limits and automatic charge policy.
  */
 
@@ -185,6 +185,9 @@ int smb5_set_property(struct power_supply *psy,
 	struct smb5_chip *chip = power_supply_get_drvdata(psy);
 	int rc = 0;
 
+#ifdef CONFIG_UMI_RX_DIAGNOSTIC
+	return -EPERM;
+#endif
 	switch (psp) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT: {
 		unsigned int applied;
@@ -192,13 +195,20 @@ int smb5_set_property(struct power_supply *psy,
 		if (val->intval < 0 || val->intval > UMI_CHARGE_USB_ICL_UA)
 			return -EINVAL;
 		mutex_lock(&chip->lock);
-		if (chip->pps_owned || chip->stopping) {
+		if (chip->pps_owned || chip->stopping || chip->stop_pending) {
 			rc = -EBUSY;
 			goto limit_out;
 		}
 		rc = smb5_get_current_limit(chip, &applied);
 		if (rc)
 			goto limit_out;
+		/* This supply is wired. An inactive RX alone does not identify USBIN. */
+		rc = smb5_usbin_owner(chip);
+		if (rc != SMB5_INPUT_WIRED) {
+			rc = rc < 0 ? rc : -EBUSY;
+			goto limit_out;
+		}
+		rc = 0;
 		/* A user request is a ceiling, never permission to override the
 		 * live PD/thermal/power policy. Tighten immediately; increases
 		 * require a fresh worker safety sample and its normal ramp.
@@ -206,6 +216,12 @@ int smb5_set_property(struct power_supply *psy,
 		if ((unsigned int)val->intval < applied) {
 			applied = val->intval / CURRENT_SCALE_FACTOR * CURRENT_SCALE_FACTOR;
 			rc = smb5_set_current_limit(chip, applied);
+			if (rc) {
+				/* Do not continue charging against an unverified tighter cap. */
+				chip->inhibit = true;
+				smb5_inhibit_with_fallback(chip, "icl-readback");
+				chip->enabled = false;
+			}
 		}
 		if (!rc) {
 			chip->saved_icl_ua = val->intval / CURRENT_SCALE_FACTOR * CURRENT_SCALE_FACTOR;
@@ -244,6 +260,9 @@ limit_out:
 static int smb5_property_is_writable(struct power_supply *psy,
 				     enum power_supply_property psp)
 {
+#ifdef CONFIG_UMI_RX_DIAGNOSTIC
+	return 0;
+#endif
 	switch (psp) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:

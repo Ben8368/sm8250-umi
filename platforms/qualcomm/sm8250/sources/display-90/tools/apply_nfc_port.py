@@ -9,7 +9,7 @@ from pathlib import Path
 REVISION = "f45ed76d6791cf72ff1265ee93511175bbbc2f18"
 RULE = "obj-$(CONFIG_NFC_SN100X) += sn100x.o"
 KCONFIG_RULE = 'source "drivers/nfc/sn100x.Kconfig"'
-LEGACY_CONFIG = 'config MISEED_NFC_NQ\n\tbool "MiSeed NQ-NCI Android compatibility driver"\n\tdepends on I2C && GPIOLIB\n\thelp\n\t  Build the QTI/NXP NQ-NCI character device interface used by the\n\t  Android NXP NFC HAL. This driver exposes /dev/nq-nci and the\n\t  downstream ioctl ABI; it does not provide an Android HAL or framework.\n\n'
+LEGACY_CONFIG = 'config UMI_NFC_NQ\n\tbool "Umi NQ-NCI Android compatibility driver"\n\tdepends on I2C && GPIOLIB\n\thelp\n\t  Build the QTI/NXP NQ-NCI character device interface used by the\n\t  Android NXP NFC HAL. This driver exposes /dev/nq-nci and the\n\t  downstream ioctl ABI; it does not provide an Android HAL or framework.\n\n'
 LEGACY_HASHES = {
     "nq-nci.c": "2d89abff8dc325b189b83dc26d4d524a8106486c2509838661162f5b651d8bbc",
     "nq-nci.h": "8997712b2848ae6831b4dcfd08fa9382a567af67303db2510b2bf36e0329b0dd",
@@ -52,7 +52,7 @@ def apply(root: Path, project_root: Path) -> None:
     kconfig = safe(root, "drivers/nfc/Kconfig", True)
     makefile = safe(root, "drivers/nfc/Makefile", True)
     top_text = top.read_text(encoding="utf-8")
-    if "config MISEED_NFC_NQ" in top_text and top_text.count(LEGACY_CONFIG) != 1:
+    if "config UMI_NFC_NQ" in top_text and top_text.count(LEGACY_CONFIG) != 1:
         raise ValueError("legacy NFC Kconfig changed; refusing removal")
     kt = kconfig.read_text(encoding="utf-8")
     if KCONFIG_RULE not in kt.splitlines():
@@ -60,7 +60,7 @@ def apply(root: Path, project_root: Path) -> None:
             raise ValueError("NFC Kconfig menu changed")
         kt = kt.replace("endmenu", KCONFIG_RULE + "\nendmenu")
     mt = makefile.read_text(encoding="utf-8")
-    mt = mt.replace("obj-$(CONFIG_MISEED_NFC_NQ) += nq-nci.o\n", "")
+    mt = mt.replace("obj-$(CONFIG_UMI_NFC_NQ) += nq-nci.o\n", "")
     if RULE not in mt.splitlines():
         mt = mt.rstrip("\n") + "\n" + RULE + "\n"
     obsolete = []

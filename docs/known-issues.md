@@ -2,6 +2,17 @@
 
 本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源码修复只在对应新镜像完成全量刷写并按明确范围复验后，计入该范围的真机结果，不外推到未测试功能。原始设备日志留在本地，不随本文件提交。
 
+## 2026-12-15 WebDAV 配置文件缺失（源码修复待复验）
+
+本次设备日志显示，WebUI 开启 WebDAV 时，`share_service` 的
+`WriteGlobalConfig` 打开 `/usr/trim/etc/webdav.conf` 失败，系统返回文件不存在。
+启动期间还观察到服务前置等待被停止。现有服务策略已移除 donor 自动启动链接，
+由 `share_service` 管理启停。
+
+原生镜像组装现会在配置缺失时创建默认配置，保持 HTTP 和 HTTPS 关闭，
+并保留已有配置。镜像检查同时要求配置文件存在且可写。设备上已补建同一默认配置，
+未改变服务启停状态。WebUI 开关、认证文件操作和新镜像冷启动仍待真机复验。
+
 ## 2026-12-10 USB boot-summary 的 blockdev 参数错误（2eb66a4 L3 运行时修复确认）
 
 源码 `devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-bootlog` 的 `dtbo_digest()` 原先执行 `blockdev --getsize64 -- "$part"`。Umi 真机的 util-linux `blockdev` 将独立的 `--` 解析成未知命令，journal 每约 10 秒记录 `blockdev: Unknown command: --`，`dtbo_sha256` 因此保持 `unavailable`。周期摘要仍输出，其余服务字段可读；本次启动摘要的内核 warning 分类为 USB、storage、display 均为 0。

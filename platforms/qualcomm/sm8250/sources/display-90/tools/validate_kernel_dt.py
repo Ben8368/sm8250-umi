@@ -41,7 +41,7 @@ def checked(command, env, *, silent=False):
 
 def run_regressions(dtb, schema, env):
     # A specialized entry point must never count skipped tests as success.
-    os.environ.update(env, MISEED_WIRED_DTB=str(dtb), MISEED_DT_SCHEMA=str(schema))
+    os.environ.update(env, UMI_WIRED_DTB=str(dtb), UMI_DT_SCHEMA=str(schema))
     sys.path.insert(0, str(ROOT))
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), "test_wired_dt.py")
     result = unittest.TextTestRunner(verbosity=2).run(suite)

@@ -65,8 +65,14 @@
 			interrupt-names = "usbin-plugin", "bat-ov", "wdog-bark", "usbin-icl-change";
 			io-channels = <&pm8150b_adc ADC5_USB_IN_I>,
 				      <&pm8150b_adc ADC5_USB_IN_V_16>,
-				      <&pm8150b_adc ADC5_MID_CHG_DIV6>;
-			io-channel-names = "usb_in_i_uv", "usb_in_v_div_16", "mid_chg_div6";
+				      <&pm8150b_adc ADC5_MID_CHG_DIV6>,
+				      <&pm8150l_adc ADC5_AMUX_THM1_100K_PU>,
+			      <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>,
+			      <&pm8150_adc ADC5_AMUX_THM1_100K_PU>,
+			      <&pm8150b_adc ADC5_AMUX_THM1_100K_PU>,
+			      <&pm8150l_adc ADC5_AMUX_THM2_100K_PU>;
+			io-channel-names = "usb_in_i_uv", "usb_in_v_div_16", "mid_chg_div6",
+				"cam_therm1", "conn_therm", "quiet_therm", "wireless_therm", "xo_therm";
 			monitored-battery = <&umi_battery>;
 			qcom,fuel-gauge = <&umi_fg>;
 			power-supplies = <&pm8150b_typec>;

@@ -47,7 +47,7 @@ class PpsTests(unittest.TestCase):
         harness = (ROOT / "tests/pps_harness.c").read_text()
         power = re.search(r"op-sink-microwatt = <(\d+)>", (ROOT / "kernel/power/umi-pps.dtsi").read_text()).group(1)
         harness = harness.replace("@OPERATING_SINK_MW@", str(int(power) // 1000))
-        harness = harness.replace("/* MISEED_DRIVER_UNDER_TEST */", source)
+        harness = harness.replace("/* UMI_DRIVER_UNDER_TEST */", source)
         with tempfile.TemporaryDirectory() as directory:
             entry = Path(directory) / "pps.c"
             binary = Path(directory) / ("pps.exe" if os.name == "nt" else "pps")
@@ -72,7 +72,7 @@ class PpsTests(unittest.TestCase):
             end = source.index("\n}\n", start) + 3
             parts.append(source[start:end])
         harness = (ROOT / "tests/pps_smb5_harness.c").read_text().replace(
-            "/* MISEED_SMB5_UNDER_TEST */", "\n".join(parts))
+            "/* UMI_SMB5_UNDER_TEST */", "\n".join(parts))
         with tempfile.TemporaryDirectory() as directory:
             entry, binary = Path(directory) / "smb5.c", Path(directory) / "smb5"
             entry.write_text(harness)
@@ -91,7 +91,7 @@ class PpsTests(unittest.TestCase):
         self.assertNotIn('status = "disabled"', board)
         for unknown in ("ti,sense-resistor-micro-ohms", "ti,bat-ocp-milliamp",
                         "ti,tsbat-threshold-code", "ti,tsbus-threshold-code",
-                        "ti,die-alarm-decicelsius", "miseed,die-max-decicelsius"):
+                        "ti,die-alarm-decicelsius", "xiaomi,umi-die-max-decicelsius"):
             self.assertNotIn(unknown + " =", board)
         self.assertIn('power-role = "sink"', board)
         self.assertNotIn("source-pdos", board)

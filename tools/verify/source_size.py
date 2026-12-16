@@ -13,7 +13,7 @@ DEBT = "docs/TECH_DEBT.md"
 DEBT_HEADING = "源码行数黄灯（TD-005）"
 SNAPSHOTS = tuple(
     f"platforms/qualcomm/sm8250/sources/{name}/"
-    for name in ("armbian-34f4924", "trim-community-6e24d881", "board-lab", "display-60", "display-90")
+    for name in ("armbian-34f4924", "trim-community-6e24d881", "display-90")
 )
 # Reference DTS files are inputs to baseline verification, not editable board modules.
 BASELINES = {

@@ -47,7 +47,8 @@ void smb5_thermal_limit(struct smb5_chip *chip, int temp)
  * Do not compare a live ADC sample against a just-lowered thermal ICL:
  * those observations are not simultaneous and no settling model is qualified.
  */
-static void smb5_fixed_fault(struct smb5_chip *chip, int ret)
+static void smb5_fixed_fault(struct smb5_chip *chip, const char *source,
+			    const char *stage, int ret)
 {
 	int stop_ret, suspend_ret;
 
@@ -57,8 +58,9 @@ static void smb5_fixed_fault(struct smb5_chip *chip, int ret)
 	stop_ret = smb5_inhibit_with_fallback(chip, "fixed-pd-fault");
 	suspend_ret = regmap_update_bits(chip->regmap,
 		chip->base + USBIN_CMD_IL, USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT);
-	dev_err(chip->dev, "miseed-fixed-pd fault rc=%d stop_rc=%d suspend_rc=%d\n",
-		ret, stop_ret, suspend_ret);
+	dev_err(chip->dev,
+		"umi-fixed-pd fault source=%s stage=%s rc=%d stop_rc=%d suspend_rc=%d\n",
+		source, stage, ret, stop_ret, suspend_ret);
 }
 
 /* All callers hold chip->lock. Preserve every sample, including the one
@@ -66,22 +68,26 @@ static void smb5_fixed_fault(struct smb5_chip *chip, int ret)
  * happened to observe an excursion between worker polls.
  */
 static int smb5_fixed_check_current(struct smb5_chip *chip, int contract_ua,
-				  int measured_ua, const char *source)
+				  int measured_ua, const char *source,
+				  const char **failed_stage)
 {
 	unsigned int icl_ua;
 	int ret;
 
 	ret = smb5_get_current_limit(chip, &icl_ua);
-	if (ret)
+	if (ret) {
+		*failed_stage = "input-icl-register-read";
 		return ret;
+	}
 	if (icl_ua > (unsigned int)contract_ua || measured_ua > contract_ua) {
+		*failed_stage = "input-current-contract-check";
 		dev_err(chip->dev,
-			"miseed-fixed-pd input-overlimit measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
+			"umi-fixed-pd input-overlimit measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
 			measured_ua, icl_ua, contract_ua, source);
 		return -EOVERFLOW;
 	}
 	dev_info(chip->dev,
-		 "miseed-fixed-pd sample measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
+		 "umi-fixed-pd sample measured_ua=%d icl_ua=%u contract_ua=%d source=%s\n",
 		 measured_ua, icl_ua, contract_ua, source);
 	return 0;
 }
@@ -89,21 +95,28 @@ static int smb5_fixed_check_current(struct smb5_chip *chip, int contract_ua,
 int smb5_get_input_current_now(struct smb5_chip *chip, int *current_ua)
 {
 	int contract_ua, ret, check_ret = 0;
+	const char *stage = "input-current-sample";
 
 	mutex_lock(&chip->lock);
 	ret = smb5_get_input_current(chip, current_ua);
 	if (!chip->pps_owned && !chip->pd_transition && !chip->pps_fault &&
 	    !chip->stopping && chip->pd_limit_uv) {
 		/* The source may renegotiate between worker polls. */
-		check_ret = ret ? ret : smb5_pd_get(chip,
-			POWER_SUPPLY_PROP_CURRENT_NOW, &contract_ua);
-		if (!check_ret && (contract_ua <= 0 || contract_ua > UMI_CHARGE_USB_ICL_UA))
+		check_ret = ret;
+		if (!check_ret) {
+			stage = "tcpm-contract-current-read";
+			check_ret = smb5_pd_get(chip,
+				POWER_SUPPLY_PROP_CURRENT_NOW, &contract_ua);
+		}
+		if (!check_ret && (contract_ua <= 0 || contract_ua > UMI_CHARGE_USB_ICL_UA)) {
 			check_ret = -EPROTO;
+			stage = "contract-current-validation";
+		}
 		if (!check_ret)
 			check_ret = smb5_fixed_check_current(chip, contract_ua,
-				*current_ua, "power_supply");
+				*current_ua, "power_supply", &stage);
 		if (check_ret)
-			smb5_fixed_fault(chip, check_ret);
+			smb5_fixed_fault(chip, "power_supply", stage, check_ret);
 	}
 	/* Queue before dropping the lock: teardown sets stopping under this
 	 * same lock, then cancels work. A late queue after unlock could escape it.
@@ -120,20 +133,33 @@ int smb5_fixed_update(struct smb5_chip *chip)
 	union power_supply_propval limit;
 	int type, online, selected, voltage, input_ua, ret, input;
 	bool fast;
+	const char *stage = "tcpm-usb-type-read";
 
 	ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_USB_TYPE, &type);
-	if (ret)
+	if (ret) {
+		dev_err(chip->dev,
+			"umi-fixed-pd error source=worker stage=%s rc=%d\n",
+			stage, ret);
 		return ret;
+	}
 	if (type != POWER_SUPPLY_USB_TYPE_PD && type != POWER_SUPPLY_USB_TYPE_PD_PPS) {
+		stage = "fallback-adapter-allowance-write";
 		ret = regmap_write(chip->regmap, chip->base + 0x344, BIT(0));
-		if (!ret)
+		if (!ret) {
+			stage = "fallback-fsw-write";
 			ret = regmap_write(chip->regmap, chip->base + 0x150, 15);
-		if (ret)
+		}
+		if (ret) {
+			dev_err(chip->dev,
+				"umi-fixed-pd error source=worker stage=%s rc=%d\n",
+				stage, ret);
 			return ret;
+		}
 		chip->pd_voltage_uv = 5000000;
 		chip->pd_current_ua = UMI_CHARGE_USB_ICL_UA;
 		if (chip->pd_transition) {
 			ret = -EAGAIN;
+			stage = "fallback-transition-validation";
 			goto failed;
 		}
 		return 0;
@@ -148,71 +174,105 @@ int smb5_fixed_update(struct smb5_chip *chip)
 		chip->thermal_last_decic <= UMI_CHARGE_WARM_DECIC;
 	limit.intval = fast ? 9000000 : 5000000;
 	if (!chip->pd_transition && chip->pd_limit_uv == limit.intval) {
+		stage = "tcpm-input-voltage-limit-read";
 		ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT, &selected);
 		if (!ret && selected == limit.intval)
 			goto verify;
-		if (ret && ret != -EAGAIN)
+		if (ret && ret != -EAGAIN) {
+			dev_err(chip->dev,
+				"umi-fixed-pd error source=worker stage=%s rc=%d\n",
+				stage, ret);
 			return ret;
+		}
 	}
 	if (!chip->pd_transition) {
 		chip->pd_transition = true;
 		chip->pd_deadline = jiffies + 10 * HZ;
 	}
+	stage = "pd-transition-charge-inhibit";
 	ret = smb5_inhibit_with_fallback(chip, "pd-transition");
 	chip->enabled = false;
-	if (!ret)
+	if (!ret) {
+		stage = "pd-transition-input-suspend";
 		ret = regmap_update_bits(chip->regmap, chip->base + USBIN_CMD_IL,
 					 USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT);
+	}
 	/* At 9 V: 1050 kHz => raw 8; retain that FSW through a downshift. */
-	if (!ret)
+	if (!ret) {
+		stage = "pd-transition-fsw-write";
 		ret = regmap_write(chip->regmap, chip->base + 0x150, 8);
-	if (!ret)
+	}
+	if (!ret) {
+		stage = "pd-transition-adapter-allowance-write";
 		ret = regmap_write(chip->regmap, chip->base + 0x344, BIT(3));
-	if (!ret)
+	}
+	if (!ret) {
+		stage = "tcpm-input-voltage-limit-request";
 		ret = power_supply_set_property(chip->pd, POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT, &limit);
-	if (!ret)
+	}
+	if (!ret) {
+		stage = "tcpm-input-voltage-limit-readback";
 		ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT, &selected);
-	if (!ret && selected != limit.intval)
+	}
+	if (!ret && selected != limit.intval) {
 		ret = -EAGAIN;
+		stage = "tcpm-input-voltage-limit-validation";
+	}
 	if (ret)
 		goto failed;
 	chip->pd_limit_uv = limit.intval;
 verify:
+	stage = "tcpm-online-read";
 	ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_ONLINE, &online);
-	if (!ret)
+	if (!ret) {
+		stage = "tcpm-voltage-now-read";
 		ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_VOLTAGE_NOW, &voltage);
-	if (!ret)
+	}
+	if (!ret) {
+		stage = "tcpm-current-now-read";
 		ret = smb5_pd_get(chip, POWER_SUPPLY_PROP_CURRENT_NOW, &input_ua);
+	}
 	if (!ret && (online != 1 || (voltage != 5000000 && voltage != 9000000) ||
 		voltage > limit.intval || input_ua <= 0 ||
-		input_ua > UMI_CHARGE_USB_ICL_UA))
+		input_ua > UMI_CHARGE_USB_ICL_UA)) {
 		ret = -EPROTO;
+		stage = "tcpm-contract-validation";
+	}
 	/* Loaded PM8150B USBIN has the same erratum as the public getter.
 	 * The common selector uses MID while loaded, USBIN only when suspended.
 	 */
-	if (!ret)
+	if (!ret) {
+		stage = "input-voltage-sample";
 		ret = smb5_get_input_voltage(chip, &input);
+	}
 	/* Reuse the existing no-load settle tolerance, not a new cable model. */
-	if (!ret && chip->pd_transition && (input <= 0 || abs(input - voltage) > 200000))
+	if (!ret && chip->pd_transition && (input <= 0 || abs(input - voltage) > 200000)) {
 		ret = -ERANGE;
+		stage = "input-voltage-transition-validation";
+	}
 	/* A transition is deliberately unloaded; apply its new ICL before the
 	 * worker restores input. Only monitor the previous limit under load.
 	 */
 	if (!ret && !chip->pd_transition) {
 		int measured_ua;
 
+		stage = "input-current-sample";
 		ret = smb5_get_input_current(chip, &measured_ua);
 		if (!ret)
-			ret = smb5_fixed_check_current(chip, input_ua, measured_ua, "worker");
+			ret = smb5_fixed_check_current(chip, input_ua, measured_ua,
+						       "worker", &stage);
 	}
 	if (ret)
 		goto failed;
 	if (chip->pd_transition) {
+		stage = "adapter-allowance-apply";
 		ret = regmap_write(chip->regmap, chip->base + 0x344,
 				   voltage == 9000000 ? BIT(1) : BIT(0));
-		if (!ret)
+		if (!ret) {
+			stage = "fsw-apply";
 			ret = regmap_write(chip->regmap, chip->base + 0x150,
 					   voltage == 9000000 ? 8 : 15);
+		}
 		if (ret)
 			goto failed;
 	}
@@ -223,6 +283,6 @@ verify:
 failed:
 	if (ret == -EAGAIN && time_before(jiffies, chip->pd_deadline))
 		return ret;
-	smb5_fixed_fault(chip, ret);
+	smb5_fixed_fault(chip, "worker", stage, ret);
 	return ret == -EAGAIN ? -ETIMEDOUT : ret;
 }

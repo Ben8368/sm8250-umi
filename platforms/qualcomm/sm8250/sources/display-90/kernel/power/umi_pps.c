@@ -10,6 +10,15 @@
  */
 #include "umi_pps_internal.h"
 
+/* A missing thermal reading stops the pump immediately. Recovery requires
+ * fresh complete samples, a cooldown and a bounded number of restarts per
+ * physical attachment. Hardware/protection faults never use this path.
+ */
+#define UMI_PPS_SENSOR_COOLDOWN_MS 5000
+#define UMI_PPS_SENSOR_SAMPLE_MS 1000
+#define UMI_PPS_SENSOR_GOOD_SAMPLES 3
+#define UMI_PPS_SENSOR_MAX_RESTARTS 3
+
 int umi_pps_disable(struct umi_pps *c)
 {
 	return bq25970_stop(c->chip);
@@ -58,7 +67,7 @@ int umi_pps_stop(struct umi_pps *c, enum umi_pps_state state, int reason)
 	c->last_error = ret ? ret : reason;
 	c->configured = false;
 	c->taper_start = 0;
-	dev_info(c->dev, "miseed-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
+	dev_info(c->dev, "umi-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
 		 c->state, reason, pump_ret, pd_ret, c->claimed);
 	return ret;
 }
@@ -67,14 +76,15 @@ static int umi_pps_begin(struct umi_pps *c, struct umi_pps_sample *s)
 {
 	int ret, mv, ma;
 
-	ret = umi_smb5_claim(c->sw, &c->power.stage);
-	if (ret == -EBUSY || ret == -ENODEV)
-		return ret;
-	c->claimed = true;
+	ret = umi_smb5_claim(c->sw, &c->power.stage, &c->claimed);
 	if (ret)
 		return ret;
 	c->power = (struct umi_pps_power){ .stage = c->power.stage };
 	ret = umi_smb5_check(c->sw, c->power.stage);
+	if (ret == -EBUSY) {
+		umi_pps_stop(c, PPS_WAIT_PLUG, 0);
+		return 0;
+	}
 	if (ret < 0)
 		return ret;
 	c->max_bat_mv = ret / 1000;
@@ -116,7 +126,7 @@ static int umi_pps_begin(struct umi_pps *c, struct umi_pps_sample *s)
 	if (!ret) {
 		c->start_deadline = umi_pps_now() + UMI_PPS_START_MS;
 		c->state = ma < 0 ? PPS_THERMAL : PPS_SETTLE;
-		dev_info(c->dev, "miseed-pps settle request_mv=%d request_ma=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d\n",
+		dev_info(c->dev, "umi-pps settle request_mv=%d request_ma=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d\n",
 			 c->request_mv, c->request_ma, c->caps.min_mv, c->caps.max_mv, c->caps.max_ma);
 	}
 	return ret;
@@ -149,6 +159,48 @@ static bool umi_pps_pump_lost(struct umi_pps *c, struct umi_pps_sample *s)
 				 c->request_mv, false);
 }
 
+/* A valid battery temperature outside the charging window permits holding
+ * the contract with the pump off, never charging. All other limits still
+ * apply; the adjusted copy is used only to validate a paused sample.
+ */
+static bool umi_pps_pause_sample_ok(struct umi_pps *c,
+		const struct umi_pps_sample *s)
+{
+	struct umi_pps_sample safe = *s;
+
+	if (s->ibat_ma < -UMI_PPS_BAT_MAX_MA || s->ibat_ma > UMI_PPS_BAT_MAX_MA)
+		return false;
+	if (safe.temp <= UMI_CHARGE_COOL_DECIC)
+		safe.temp = UMI_CHARGE_COOL_DECIC + 1;
+	if (safe.temp > UMI_CHARGE_WARM_DECIC)
+		safe.temp = UMI_CHARGE_WARM_DECIC;
+	safe.ibat_ma = min(safe.ibat_ma, safe.thermal_bat_ma);
+	return umi_pps_sample_ok(&safe, c->max_bat_mv, c->request_ma,
+				 c->request_mv, 0) && !s->alarm && !s->bus_low && !s->bus_high;
+}
+
+static void umi_pps_sensor_pause(struct umi_pps *c, int error)
+{
+	enum umi_pps_state state;
+
+	state = ++c->sensor_restarts > UMI_PPS_SENSOR_MAX_RESTARTS ?
+		PPS_FAULT : PPS_SENSOR_WAIT;
+	/* A failed stop must retain ownership and its fault block. Only a
+	 * successful stop may return charging to the fixed-PD SMB5 path.
+	 */
+	if (c->claimed || c->pps) {
+		if (umi_pps_stop(c, state, 0))
+			return;
+	} else {
+		c->state = state;
+	}
+	c->last_error = error;
+	c->sensor_good_samples = 0;
+	c->sensor_next_sample_ms = umi_pps_now() + UMI_PPS_SENSOR_COOLDOWN_MS;
+	dev_info(c->dev, "umi-pps thermal unavailable error=%d state=%u interruptions=%u\n",
+		 error, c->state, c->sensor_restarts);
+}
+
 void umi_pps_work(struct work_struct *work)
 {
 	struct umi_pps *c = container_of(to_delayed_work(work), struct umi_pps, work);
@@ -159,6 +211,7 @@ void umi_pps_work(struct work_struct *work)
 	bool changed;
 
 	mutex_lock(&c->lock);
+	c->thermal_read_timeout = false;
 	if (c->removing || c->suspended)
 		goto out;
 	if (c->stop_pending) {
@@ -171,16 +224,43 @@ void umi_pps_work(struct work_struct *work)
 	if (!online) {
 		if (c->state == PPS_SETTLE || c->state == PPS_RUN || c->pps || c->claimed)
 			umi_pps_stop(c, PPS_WAIT_PLUG, 0);
-		else {
+		if (umi_smb5_wired_detached(c->sw) && !c->stop_pending) {
 			c->state = PPS_WAIT_PLUG;
-		}
-		if (!umi_pps_get(c->sw, POWER_SUPPLY_PROP_ONLINE, &online) && !online)
 			c->power = (struct umi_pps_power){0};
+			c->sensor_restarts = 0;
+			c->sensor_good_samples = 0;
+			c->sensor_next_sample_ms = 0;
+			c->last_error = 0;
+		}
 		goto out;
 	}
+	ret = umi_smb5_wireless_rx_state(c->sw);
+	if (ret < 0)
+		goto fail;
+	if (ret)
+		goto rx_pause;
 	if (c->manual_stop || c->state == PPS_DONE || c->state == PPS_FAULT ||
 	    c->state == PPS_OFF)
 		goto out;
+	if (c->state == PPS_SENSOR_WAIT) {
+		if (umi_pps_now() < c->sensor_next_sample_ms)
+			goto out;
+		fail_stage = "thermal_recovery";
+		ret = umi_pps_battery(c, &s);
+		c->sensor_next_sample_ms = umi_pps_now() + UMI_PPS_SENSOR_SAMPLE_MS;
+		if (ret && !c->thermal_read_timeout)
+			goto fail;
+		if (ret || !umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000)) {
+			c->sensor_good_samples = 0;
+			goto out;
+		}
+		if (++c->sensor_good_samples >= UMI_PPS_SENSOR_GOOD_SAMPLES) {
+			c->state = PPS_WAIT_PLUG;
+			c->last_error = 0;
+			dev_info(c->dev, "umi-pps thermal sensors recovered\n");
+		}
+		goto out;
+	}
 	if (c->state == PPS_WAIT_PLUG) {
 		int usb_type;
 
@@ -201,7 +281,7 @@ void umi_pps_work(struct work_struct *work)
 	if (c->state == PPS_WAIT_PLUG) {
 		/* Wait without claiming SMB5 until the LOS PPS entry conditions hold. */
 		if (!umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000) ||
-		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_PPS_FINISH_SOC)
+		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_CHARGE_END_SOC)
 			goto out;
 		c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
 		fail_stage = "begin_pps";
@@ -215,6 +295,8 @@ void umi_pps_work(struct work_struct *work)
 	c->power.stage = umi_pps_max(c->power.stage, umi_pps_soc_stage(s.soc));
 	fail_stage = "smb5_limit_check";
 	ret = umi_smb5_check(c->sw, c->power.stage);
+	if (ret == -EBUSY)
+		goto rx_pause;
 	if (ret < 0)
 		goto fail;
 	if (ret / 1000 != c->max_bat_mv) {
@@ -234,7 +316,13 @@ void umi_pps_work(struct work_struct *work)
 	}
 	if (ret)
 		goto fail;
-	if (c->power.stage >= 2 || s.soc >= UMI_PPS_FINISH_SOC) {
+	if (s.soc >= UMI_CHARGE_END_SOC) {
+		ret = umi_smb5_check(c->sw, UMI_WIRED_BYPASS_STAGE);
+		if (ret == -EBUSY)
+			goto rx_pause;
+		if (ret < 0)
+			goto fail;
+		c->power.stage = UMI_WIRED_BYPASS_STAGE;
 		umi_pps_stop(c, PPS_WAIT_PLUG, 0);
 		goto out;
 	}
@@ -242,27 +330,53 @@ void umi_pps_work(struct work_struct *work)
 		umi_pps_stop(c, PPS_DONE, 0);
 		goto out;
 	}
+	if (c->state != PPS_THERMAL &&
+	    (s.temp <= UMI_CHARGE_COOL_DECIC || s.temp > UMI_CHARGE_WARM_DECIC)) {
+		if (!umi_pps_pause_sample_ok(c, &s) ||
+		    (c->state == PPS_RUN && !s.switching) ||
+		    (c->state == PPS_SETTLE && s.switching)) {
+			ret = -ERANGE;
+			goto fail;
+		}
+		ret = umi_pps_disable(c);
+		if (ret)
+			goto fail;
+		c->state = PPS_THERMAL;
+		goto out;
+	}
 	if (c->state == PPS_THERMAL) {
-		struct umi_pps_sample safe = s;
-
-		safe.ibat_ma = min(s.ibat_ma, s.thermal_bat_ma);
-		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
-		    !umi_pps_sample_ok(&safe, c->max_bat_mv, c->request_ma, c->request_mv, 0) ||
+		if (!umi_pps_pause_sample_ok(c, &s) ||
 		    s.switching || s.bus_low || s.bus_high) {
 			ret = -ERANGE;
 			goto fail;
 		}
 		umi_pps_power_update(&c->power, &s, c->thermal.virtual_mc, now);
 		next = umi_pps_request_current(&s, &c->caps, &c->power);
-		if (s.ibat_ma > s.thermal_bat_ma || next < 0) {
-			ret = umi_pps_request(c, c->request_mv); /* Keep PPS alive, pump OFF. */
+		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
+		    s.ibat_ma > s.thermal_bat_ma || next < 0) {
+			/* Keep PPS at its minimum current limit while the pump is off.
+			 * This is a source limit, not a request to charge the battery.
+			 */
+			if (c->request_ma != UMI_PPS_MIN_MA) {
+				ret = umi_pps_negotiate(c, POWER_SUPPLY_PROP_CURRENT_NOW,
+							UMI_PPS_MIN_MA * 1000);
+				if (ret)
+					goto fail;
+				c->request_ma = UMI_PPS_MIN_MA;
+				c->last_current_step_ms = c->last_pps_request_ms = umi_pps_now();
+			}
+			ret = umi_pps_request(c, umi_pps_target(&c->caps, umi_pps_control_vbat(&s)));
 			if (ret)
 				goto fail;
 			goto out;
 		}
+		/* Cooling recovery must not jump to the newly available limit. */
+		if (next > c->request_ma)
+			next = min(next, c->request_ma + UMI_PPS_STEP_MA);
 		ret = umi_pps_negotiate(c, POWER_SUPPLY_PROP_CURRENT_NOW, next * 1000);
 		if (!ret) {
 			c->request_ma = next;
+			c->last_current_step_ms = c->last_pps_request_ms = umi_pps_now();
 			ret = umi_pps_request(c, umi_pps_target(&c->caps, umi_pps_control_vbat(&s)));
 		}
 		if (ret)
@@ -283,13 +397,13 @@ void umi_pps_work(struct work_struct *work)
 			ret = umi_pps_check_deadline(c);
 			if (ret)
 				goto fail;
-			dev_info(c->dev, "miseed-pps waiting for ADC vbus_mv=%d request_mv=%d vbat_mv=%d pump_vbat_mv=%d\n",
+			dev_info(c->dev, "umi-pps waiting for ADC vbus_mv=%d request_mv=%d vbat_mv=%d pump_vbat_mv=%d\n",
 				 s.vbus_mv, c->request_mv, s.vbat_mv, s.pump_vbat_mv);
 			goto out;
 		}
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
-		dev_err(c->dev, "miseed-pps sample rejected stage=before_control online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d\n",
+		dev_err(c->dev, "umi-pps sample rejected stage=before_control online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d\n",
 			s.online, s.present, s.good, s.temp, s.soc,
 			s.thermal_bat_ma, s.vbus_mv, s.ibus_ma, s.vbat_mv,
 			s.pump_vbat_mv, s.ibat_ma, c->request_mv, c->request_ma);
@@ -334,6 +448,17 @@ void umi_pps_work(struct work_struct *work)
 			ret = umi_pps_validate_cycle(c);
 			if (!ret)
 				ret = umi_pps_check_deadline(c);
+			/* Fresh RX/ownership check, not a hardware exclusion against
+			 * an RX edge during the following I2C transaction.
+			 */
+			if (!ret) {
+				fail_stage = "before_pump_start";
+				ret = umi_smb5_check(c->sw, c->power.stage);
+				if (ret == -EBUSY)
+					goto rx_pause;
+			}
+			if (ret >= 0)
+				ret = umi_pps_check_deadline(c);
 			if (!ret)
 				ret = bq25970_start(c->chip);
 			if (!ret)
@@ -341,7 +466,7 @@ void umi_pps_work(struct work_struct *work)
 			if (ret)
 				goto fail;
 			c->state = PPS_RUN;
-			dev_info(c->dev, "miseed-pps pump enabled request_mv=%d request_ma=%d\n",
+			dev_info(c->dev, "umi-pps pump enabled request_mv=%d request_ma=%d\n",
 				 c->request_mv, c->request_ma);
 			goto out;
 		}
@@ -383,6 +508,8 @@ void umi_pps_work(struct work_struct *work)
 	if (!ret && s.soc >= UMI_CHARGE_END_SOC) {
 		c->power.stage = UMI_WIRED_BYPASS_STAGE;
 		ret = umi_smb5_check(c->sw, c->power.stage);
+		if (ret == -EBUSY)
+			goto rx_pause;
 		if (ret >= 0) {
 			umi_pps_stop(c, PPS_WAIT_PLUG, 0);
 			goto out;
@@ -393,7 +520,7 @@ void umi_pps_work(struct work_struct *work)
 	     (c->state == PPS_RUN && (!s.switching || s.bus_low || s.bus_high)))) {
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
-		dev_err(c->dev, "miseed-pps sample rejected stage=after_request online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d request_mv=%d request_ma=%d\n",
+		dev_err(c->dev, "umi-pps sample rejected stage=after_request online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d request_mv=%d request_ma=%d\n",
 			s.online, s.present, s.good, s.temp, s.soc,
 			s.thermal_bat_ma, s.vbus_mv, s.ibus_ma, s.vbat_mv,
 			s.pump_vbat_mv, s.ibat_ma, s.fault, s.alarm,
@@ -406,7 +533,7 @@ void umi_pps_work(struct work_struct *work)
 		ret = umi_pps_validate_cycle(c);
 	if (ret)
 		goto fail;
-	dev_info(c->dev, "miseed-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",
+	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",
 		 c->state, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv, s.ibat_ma,
 		 c->request_mv, c->request_ma,
 		 c->thermal.virtual_mc, c->thermal.level, s.thermal_bat_ma,
@@ -416,14 +543,18 @@ thermal_pause:
 	ret = umi_pps_disable(c);
 	if (!ret) {
 		c->state = PPS_THERMAL;
-		dev_info(c->dev, "miseed-pps thermal pause ibat_ma=%d cap_ma=%d\n",
+		dev_info(c->dev, "umi-pps thermal pause ibat_ma=%d cap_ma=%d\n",
 			 s.ibat_ma, s.thermal_bat_ma);
 		goto out;
 	}
 fail:
+	if (c->thermal_read_timeout && (ret == -ETIMEDOUT || ret == -EAGAIN)) {
+		umi_pps_sensor_pause(c, ret);
+		goto out;
+	}
 	if (c->state == PPS_WAIT_PLUG && !c->claimed && !c->pps) {
 		if (ret != c->last_error)
-			dev_info(c->dev, "miseed-pps pre-claim error=%d\n", ret);
+			dev_info(c->dev, "umi-pps pre-claim error=%d\n", ret);
 		c->last_error = ret;
 		goto out;
 	}
@@ -439,8 +570,9 @@ fail:
 		      (ret == -ERANGE && umi_pps_pump_lost(c, &s)))) {
 		int online;
 
-		if (!umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &online) && !online) {
-			dev_info(c->dev, "miseed-pps detached during control cycle error=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
+		if (!umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &online) && !online &&
+		    umi_smb5_wired_detached(c->sw)) {
+			dev_info(c->dev, "umi-pps detached during control cycle error=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
 				 ret, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv,
 				 s.ibat_ma, s.fault, s.alarm, s.bus_low, s.bus_high,
 				 s.switching, s.fault_raw, s.latched_raw, s.alarm_raw,
@@ -449,7 +581,7 @@ fail:
 			goto out;
 		}
 	}
-	dev_info(c->dev, "miseed-pps failure stage=%s state=%u error=%d online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d thermal_virtual_mc=%d thermal_step=%d thermal_level=%d cooling_state=%lu target_mw=%d filtered_mw=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d request_mv=%d request_ma=%d max_bat_mv=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
+	dev_info(c->dev, "umi-pps failure stage=%s state=%u error=%d online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d thermal_virtual_mc=%d thermal_step=%d thermal_level=%d cooling_state=%lu target_mw=%d filtered_mw=%d apdo_min_mv=%d apdo_max_mv=%d apdo_max_ma=%d request_mv=%d request_ma=%d max_bat_mv=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
 		 fail_stage, c->state, ret, s.online, s.present, s.good, s.temp,
 		 s.soc, s.thermal_bat_ma, c->thermal.virtual_mc, c->thermal.step,
 		 c->thermal.level, c->cooling_state, c->power.target_mw,
@@ -460,6 +592,10 @@ fail:
 		 s.fault_raw, s.latched_raw, s.alarm_raw, s.status_raw,
 		 s.watchdog_raw, s.control_raw);
 	umi_pps_stop(c, PPS_FAULT, ret);
+	goto out;
+rx_pause:
+	if (c->pps || c->claimed)
+		umi_pps_stop(c, PPS_WAIT_PLUG, 0);
 out:
 	/* Keep observing unplug after manual stop without active requests. */
 	if (!c->removing && !c->suspended)

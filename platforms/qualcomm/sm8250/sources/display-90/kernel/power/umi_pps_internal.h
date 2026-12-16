@@ -8,8 +8,8 @@
  * Policy header credits: a0220433 (Mar 27, 2017). See NOTICE.md.
  * No vendor power_supply ABI, pmic-voter, charger authentication or QC writes.
  */
-#ifndef MISEED_UMI_PPS_INTERNAL_H
-#define MISEED_UMI_PPS_INTERNAL_H
+#ifndef UMI_UMI_PPS_INTERNAL_H
+#define UMI_UMI_PPS_INTERNAL_H
 
 #include <linux/delay.h>
 #include <linux/i2c.h>
@@ -33,7 +33,7 @@
 #define PPS_PROGRAMMABLE 2
 
 enum umi_pps_state { PPS_OFF, PPS_WAIT_PLUG,
-	PPS_SETTLE, PPS_RUN, PPS_DONE, PPS_FAULT, PPS_THERMAL };
+	PPS_SETTLE, PPS_RUN, PPS_DONE, PPS_FAULT, PPS_THERMAL, PPS_SENSOR_WAIT };
 
 /* Discrete wired supply state last queued for a power_supply notification. */
 struct umi_pps_report {
@@ -64,6 +64,10 @@ struct umi_pps {
 	u64 deadline, start_deadline, taper_start, last_pps_request_ms, last_current_step_ms;
 	int request_mv, request_ma, max_bat_mv;
 	int last_error;
+	/* Only a failed thermal IIO conversion may enter sensor recovery. */
+	bool thermal_read_timeout;
+	unsigned int sensor_restarts, sensor_good_samples;
+	u64 sensor_next_sample_ms;
 	struct umi_pps_report reported;
 	bool reported_valid;
 };

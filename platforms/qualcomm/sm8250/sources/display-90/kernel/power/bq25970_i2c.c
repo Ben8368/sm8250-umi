@@ -10,6 +10,9 @@ int bq25970_subscribe(struct bq25970_device *bq, void (*event)(void *), void *da
 {
 	int ret = 0;
 
+#ifdef CONFIG_UMI_RX_DIAGNOSTIC
+	return -EPERM;
+#endif
 	if (!event)
 		return -EINVAL;
 	mutex_lock(&bq->event_lock);
@@ -144,5 +147,4 @@ static struct i2c_driver bq25970_driver = {
 };
 module_i2c_driver(bq25970_driver);
 MODULE_DESCRIPTION("BQ25970 independent hardware driver and telemetry");
-MODULE_AUTHOR("Texas Instruments; MiSeed contributors");
 MODULE_LICENSE("GPL");

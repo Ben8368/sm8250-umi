@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tarfile
 import runpy
@@ -15,7 +16,9 @@ from unittest.mock import patch
 scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
 import native_rootfs_firmware as firmware_policy
+import native_rootfs_rpc as rpc
 import native_rootfs_services as services
+import native_rootfs_webdav as webdav_config
 
 spec = importlib.util.spec_from_file_location("native_rootfs", scripts / "native-rootfs.py")
 native = importlib.util.module_from_spec(spec)
@@ -25,6 +28,49 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_module_policy_matches_locked_fnOS_donor_requests(self):
+        self.assertEqual(services.DONOR_MODULE_REQUESTS["etc/modules"],
+                         ("msr", "ftv310_vpu_driver", "ftg340", "ftd330-drm-dc"))
+
+    def test_wsdd2_policy_uses_the_locked_fnOS_executable_path(self):
+        self.assertEqual(services.WSD_DAEMON, "usr/trim/bin/wsdd2")
+        self.assertEqual(services.WSD_CONFIG,
+                         "[Service]\nExecStart=\nExecStart=/usr/trim/bin/wsdd2 -4\n")
+
+    def test_module_policy_only_lists_files_in_the_locked_fnOS_donor(self):
+        self.assertEqual(set(services.DONOR_MODULE_REQUESTS), {
+            "etc/modules",
+            "etc/modules-load.d/trim-fullconenat-nft.conf",
+            "etc/modules-load.d/trim-phytium-d3000m-drivers.conf",
+            "etc/modules-load.d/trim-zfs.conf",
+        })
+
+    def test_verify_source_cli_does_not_require_uuid_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "missing-trimfs.tgz"
+            result = subprocess.run(
+                [sys.executable, "-B", str(scripts / "native-rootfs.py"),
+                 "verify-source", str(archive)],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Native fnOS RootFS:", result.stderr)
+            self.assertNotIn("AttributeError", result.stderr)
+
+    def test_webdav_config_initialization_preserves_existing_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            config = root / webdav_config.WEB_DAV_CONFIG
+            config.parent.mkdir(parents=True)
+            webdav_config.initialize_webdav_config(root)
+            self.assertEqual(config.read_text(), webdav_config.WEB_DAV_DEFAULT)
+            config.write_text("[server]\nhttps = true\n")
+            webdav_config.initialize_webdav_config(root)
+            self.assertEqual(config.read_text(), "[server]\nhttps = true\n")
+            config.unlink()
+            config.symlink_to("missing")
+            with self.assertRaisesRegex(ValueError, "Unexpected WebDAV configuration"):
+                webdav_config.initialize_webdav_config(root)
+
     def test_early_api_mountpoints_are_created_and_not_replaced_by_links(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -52,13 +98,14 @@ class NativeRootfsTests(unittest.TestCase):
                         address.unlink()
                         address.symlink_to("missing")
                     with self.assertRaisesRegex(ValueError, "Bluetooth address file.*staging image"):
-                        native.prepare(root, root, None, "", "")
+                        with patch.object(native, "verify_iso_rootfs_archive", return_value={}):
+                            native.prepare(root, root, None, "", "")
 
     def test_bluez_archive_digest_fails_before_staging_or_running_package(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             root = work / "staging"
-            for entry in ("tmp", "dev", "usr/sbin"):
+            for entry in ("usr/sbin",):
                 (root / entry).mkdir(parents=True, exist_ok=True)
             archive = work / "bad-bluez.deb"
             archive.write_bytes(b"not the pinned Debian package")
@@ -66,7 +113,11 @@ class NativeRootfsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "BlueZ ARM64 archive SHA-256 mismatch"):
                     native.install_bluez(root, archive)
             run.assert_not_called()
-            for entry in ("tmp", "dev", "usr/sbin"):
+            self.assertTrue((root / "tmp").is_dir())
+            self.assertTrue((root / "run").is_dir())
+            self.assertTrue((root / "var/log/dpkg.log").is_file())
+            self.assertTrue((root / "dev").is_dir())
+            for entry in ("tmp", "run", "dev", "usr/sbin"):
                 self.assertEqual(list((root / entry).iterdir()), [])
 
     def test_prepare_preserves_vendor_userspace_and_drops_donor_mounts(self):
@@ -75,8 +126,8 @@ class NativeRootfsTests(unittest.TestCase):
             root = work / "staging"
             for name in ("etc/systemd/system", "etc/initramfs-tools", "etc/apt", "etc/pam.d",
                          "usr/lib/systemd/system", "usr/lib/aarch64-linux-gnu/security",
-                         "usr/lib/modules/old",
-                         "usr/trim", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
+                         "usr/lib/modules/old", "var/lib/dpkg",
+                         "usr/trim/etc", "usr/src/linux-headers-old", "boot/extlinux", "root", "etc/kernel/postinst.d"):
                 (root / name).mkdir(parents=True)
             for name in (native.CONSOLE_FILES | native.NATIVE_SUPPORT_FILES):
                 target = root / name
@@ -116,6 +167,7 @@ class NativeRootfsTests(unittest.TestCase):
                 "session required pam_unix.so\nsession optional pam_systemd.so\n")
             (root / services.PAM_MKHOMEDIR_MODULE).touch()
             wsdd2 = root / services.WSD_DAEMON
+            wsdd2.parent.mkdir(parents=True, exist_ok=True)
             wsdd2.touch(mode=0o755)
             (root / services.WSD_UNIT).write_text("[Service]\nExecStart=/usr/trim/bin/wsdd2 -4\n")
             pstore_link = root / native.PSTORE_LINK
@@ -129,11 +181,9 @@ class NativeRootfsTests(unittest.TestCase):
                                           "/dev/mmcblk0p1 /boot ext4 defaults 0 2\n"
                                           "tmpfs /tmp tmpfs defaults,nosuid 0 0\n")
             (root / "etc/initramfs-tools/update-initramfs.conf").write_text("update_initramfs=yes\n")
-            (work / "partitions.json").write_text(json.dumps({"partitions": [
-                {"number": 2, "filesystem": "btrfs", "default_subvolume": 5, "subvolumes": []}]}))
-            (work / "image-info.json").write_text(json.dumps({"root_partition": 2, "root_subvolume": 5,
-                "expected_sha256_checked": True, "rootfs": {"kernel_module_versions": ["old"]}}))
-            (work / "packages.txt").write_text("linux-image-old\t1\tarm64\ntrim\t1\tall\n")
+            (root / "var/lib/dpkg/status").write_text(
+                "Package: linux-image-old\nStatus: install ok installed\n\n"
+                "Package: trim\nStatus: install ok installed\n")
             firmware = work / "firmware.tar"
             with tarfile.open(firmware, "w") as archive:
                 for path in sorted(firmware_policy.REQUIRED_FIRMWARE | firmware_policy.QCA6390_FIRMWARE):
@@ -146,7 +196,11 @@ class NativeRootfsTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
                 path.chmod(0o755)
-            with patch.object(native, "install_bluez", return_value={}), patch.object(native, "install_raid_glibc") as glibc:
+            userland_source = {"kind": "fnos-uefi-iso-trimfs", "version": "1.2.1011"}
+            with patch.object(native, "verify_iso_rootfs_archive", return_value=userland_source), \
+                    patch.object(native, "install_bluez", return_value={}), \
+                    patch.object(native, "install_regdb", return_value={}), \
+                    patch.object(native, "install_raid_glibc") as glibc:
                 native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             glibc.assert_called_once_with(root, None)
             for name in native.EARLY_API_MOUNTPOINTS:
@@ -156,6 +210,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual(ota_tool.read_bytes(), (scripts / "umi-ota.py").read_bytes())
             self.assertEqual((root / "etc/fstab").read_text(), native.FSTAB.format(uuid=uuid))
             self.assertTrue((root / "usr/trim").is_dir())
+            policy = json.loads((root / "etc/umi-build/rootfs-policy.json").read_text())
+            self.assertEqual(policy["userland_source"], userland_source)
             self.assertEqual(hook.stat().st_mode & 0o111, 0)
             self.assertEqual((root / "root").stat().st_mode & 0o777, 0o700)
             self.assertFalse(list((root / "usr/lib/modules").iterdir()))
@@ -181,6 +237,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertFalse(docker_socket_want.is_symlink())
             self.assertFalse(webdav_want.exists())
             self.assertFalse(webdav_want.is_symlink())
+            self.assertEqual((root / webdav_config.WEB_DAV_CONFIG).read_text(), webdav_config.WEB_DAV_DEFAULT)
+            self.assertEqual((root / webdav_config.WEB_DAV_CONFIG).stat().st_mode & 0o777, 0o644)
             self.assertEqual((root / "etc/systemd/system" / services.DONOR_GETTY).readlink(), Path("/dev/null"))
             self.assertEqual((root / services.WSD_DROPIN).read_text(), services.WSD_CONFIG)
             for path, (command, dropin) in services.NATIVE_SERVICE_POLICY.items():
@@ -191,17 +249,15 @@ class NativeRootfsTests(unittest.TestCase):
             webdav = (root / services.service_dropin("etc/systemd/system/webdav.service")).read_text()
             self.assertIn("Wants=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
             self.assertIn("After=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
-            for socket in services.WEB_DAV_RPC_SOCKETS:
+            for socket in rpc.WEB_DAV_RPC_SOCKETS:
                 self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", webdav)
-            self.assertIn(f"done; sleep {services.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
+            self.assertIn(f"done; sleep {rpc.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
             pam_session = (root / services.PAM_COMMON_SESSION).read_text()
             self.assertIn(services.PAM_MKHOMEDIR_LINE, pam_session)
             self.assertLess(pam_session.index(services.PAM_MKHOMEDIR_LINE),
                             pam_session.index("pam_systemd.so"))
             tfa = root / services.service_dropin("etc/systemd/system/trim_tfa.service")
-            self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
-            self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
-                          "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n", tfa.read_text())
+            self.assertEqual(tfa.read_text(), rpc.TRIM_TFA_RPC_STARTUP)
             docker = root / services.service_dropin("etc/systemd/system/docker.service")
             self.assertIn("ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n", docker.read_text())
             self.assertNotIn("wait_resolv_nameserver.sh", docker.read_text())
@@ -236,26 +292,33 @@ class NativeRootfsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Docker socket enablement changed"):
                 services.remove_docker_socket_autoactivation(root)
 
-    @unittest.skipUnless(os.geteuid() == 0, "module policy checks root-owned files")
+    @unittest.skipUnless(getattr(os, "geteuid", lambda: -1)() == 0, "module policy checks root-owned files")
     def test_post_ota_reconciliation_preserves_unknown_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             modules = root / "etc/modules"
-            rockchip = root / "etc/modules-load.d/trim-rk_vcodec.conf"
-            rockchip.parent.mkdir(parents=True)
-            modules.write_bytes(b"# vendor\nmsr\n")
-            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\nnew_driver\n")
+            phytium = root / "etc/modules-load.d/trim-phytium-d3000m-drivers.conf"
+            phytium.parent.mkdir(parents=True)
+            unrelated = phytium.parent / "local.conf"
+            unrelated.write_bytes(b"local_driver\n")
+            donor_modules = b"# vendor\nmsr\nftv310_vpu_driver\nftg340\nftd330-drm-dc\n"
+            modules.write_bytes(donor_modules)
+            phytium.write_bytes(b"phytium_npu_heap\nnew_driver\n")
             with self.assertRaisesRegex(ValueError, "requests changed"):
                 reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
-            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
-            rockchip.write_bytes(b"rga3\nrknpu\nrk_vcodec\n")
+            self.assertEqual(modules.read_bytes(), donor_modules)
+            self.assertEqual(phytium.read_bytes(), b"phytium_npu_heap\nnew_driver\n")
+            phytium.write_bytes(b"phytium_npu_heap\n")
             changes = reconcile["plan"](root, services.DONOR_MODULE_REQUESTS)
-            self.assertEqual(set(changes), {modules, rockchip})
-            self.assertEqual(modules.read_bytes(), b"# vendor\nmsr\n")
+            self.assertEqual(set(changes), {modules, phytium})
+            self.assertEqual(modules.read_bytes(), donor_modules)
             for path, change in changes.items():
                 reconcile["replace"](path, *change)
-            self.assertEqual(modules.read_bytes(), b"# vendor\n# Umi: msr\n")
-            self.assertEqual(rockchip.read_bytes(), b"# Umi: rga3\n# Umi: rknpu\n# Umi: rk_vcodec\n")
+            self.assertEqual(modules.read_bytes(),
+                             b"# vendor\n# Umi: msr\n# Umi: ftv310_vpu_driver\n"
+                             b"# Umi: ftg340\n# Umi: ftd330-drm-dc\n")
+            self.assertEqual(phytium.read_bytes(), b"# Umi: phytium_npu_heap\n")
+            self.assertEqual(unrelated.read_bytes(), b"local_driver\n")
             self.assertEqual(reconcile["plan"](root, services.DONOR_MODULE_REQUESTS), {})
 
     def test_qca6390_firmware_must_be_complete_and_cannot_include_other_chips(self):

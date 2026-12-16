@@ -17,7 +17,8 @@ REPLACEMENT = ROOT / ("platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/"
 TDM_SHA = "0862b20784dfe2f1fb605623302cbe9aaa00894eaef6306c3050f6f29b9250f5"
 LOCK_SHA = "f45ed76d6791cf72ff1265ee93511175bbbc2f18"
 TDM_TARGETS = ("2c7bb1d0212c23234a9f85123eb7a36eecc76776",
-               "18432203ad73e7a43af5a25973d8c8f0746a8121")
+               "18432203ad73e7a43af5a25973d8c8f0746a8121",
+               "a3c82e3f4eda6662daba4bc5b67b4078cc76aa60")
 
 
 class KernelSource(unittest.TestCase):

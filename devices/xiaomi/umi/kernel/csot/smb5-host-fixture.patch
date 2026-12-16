@@ -1,6 +1,6 @@
 Subject: [PATCH] tests: Exercise SMB5 stop readback and physical detach
 
-Update the imported host fixture for the board-lab SMB5 input-owner API.
+Update the imported host fixture for the SMB5 input-owner API.
 The test still executes the staged driver's worker and detach routines.
 
 diff --git a/tests/test_charge_policy.py b/tests/test_charge_policy.py

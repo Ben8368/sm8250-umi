@@ -13,8 +13,8 @@ if [[ -n $fnos_kernel ]]; then
     fnos_kernel=$(realpath -e -- "$fnos_kernel")
 fi
 cd "$work"
-rate=${CSOT_REFRESH:-90}
-export CSOT_REFRESH="$rate" CSOT_LAB="${CSOT_LAB:-0}"
+rate=90
+export CSOT_LAB="${CSOT_LAB:-0}"
 rx_profile=${CSOT_RX_PROFILE:-off}
 export CSOT_RX_PROFILE="$rx_profile"
 touch_profile=${CSOT_TOUCH:-off}
@@ -59,25 +59,13 @@ esac
 read -r linux_version linux_rev < kernel-source.tsv
 test "$(git -C linux rev-parse HEAD)" = "$linux_rev"
 command -v cc >/dev/null || { echo 'Host C compiler required for the panel harness' >&2; exit 1; }
-mkdir "$out" display-inputs
-# Keep the upstream snapshots intact. Stage the native port and its host harness only.
-display_files=(
-    kernel/{umi-l2.config,umi-csot.dts,umi-csot-dtbo-targets.txt}
-    kernel/display/{Kconfig,umi-native-dsi.config,umi-native-dsi.dtsi,umi_abl_ubwc.h,umi_csot_commands.h,panel-xiaomi-umi-csot.c}
-    kernel/display/bindings/xiaomi,umi-csot.yaml
-    tools/{apply_display_port,apply_clock_handoff,apply_msm_fbdev,apply_power_port,source_layout,pack_android_boot_v2}.py
-    tests/{test_native_display.py,native_panel_harness.c}
-)
-if [[ $rate == 90 ]]; then
-    display_files+=(kernel/display/umi_csot_rate_90.h tools/isolate_abl_targets.py)
-fi
-(cd "$display_source"; cp --parents -- "${display_files[@]}" "$work/display-inputs/")
-fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" display-inputs/kernel/display/umi-native-dsi.config)
+mkdir "$out" source-inputs
+# Stage all Umi adaptations from the one pinned source tree.
+cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" source-inputs/
+fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
+fragments+=("$here/10-pd.config" "$here/30-watchdog.config")
 if [[ $out == csot-out ]]; then
-    test -d "$lab_source/kernel" && test -d "$lab_source/tools"
-    mkdir board-lab-inputs
-    cp -a "$lab_source/kernel" "$lab_source/tools" "$lab_source/tests" board-lab-inputs/
-    fragments+=("$here"/{10-pd,20-pps,30-watchdog,40-nfc}.config)
+    fragments+=("$here"/{20-pps,40-nfc}.config)
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
     fragments+=("$here/release-hardware.config" "$fnos_kernel/release-nas.config")
@@ -85,7 +73,7 @@ else
     if [[ $audio_profile == 1 ]]; then fragments+=("$here/audio.config"); fi
     if [[ $modem_profile == 1 ]]; then fragments+=("$here/modem.config"); fi
 fi
-(cd display-inputs; python3 -B -m unittest tests.test_native_display.NativePanelTests.test_commands_fail_closed_reset_and_zero_brightness)
+(cd source-inputs; python3 -B -m unittest tests.test_native_display.NativePanelTests.test_commands_fail_closed_reset_and_zero_brightness)
 printf '%s\n' "$linux_rev" > linux/.display-source-revision
 export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 python3 "$here/stage.py" "$work"
@@ -132,7 +120,10 @@ for symbol in DRM_MSM_KMS_FBDEV FRAMEBUFFER_CONSOLE_DETECT_PRIMARY; do
 done
 if [[ $out == kernel-out ]]; then
     linux/scripts/diffconfig main-boot/kernel.config "$out/.config" > kernel-config.diff
-    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_QCOM_FG CHARGER_QCOM_SMB5 \
+    if grep -Eq '^CONFIG_(CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
+        echo 'Unexpected wireless charging driver' >&2; exit 1
+    fi
+    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_QCOM_FG_UMI CHARGER_QCOM_SMB5_UMI \
         USB_CONFIGFS_NCM USB_CONFIGFS_ACM USB_ROLE_SWITCH USB_DWC3_DUAL_ROLE SCSI_UFS_QCOM EXT4_FS \
         SECURITY_APPARMOR OVERLAY_FS BRIDGE NETFILTER BTRFS_FS BTRFS_FS_POSIX_ACL; do
         grep -Eq "^CONFIG_${symbol}=[ym]$" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }
@@ -147,7 +138,7 @@ done
 dtb=$out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-umi-csot.dtb
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" qcom/sm8250-xiaomi-umi-csot.dtb
 python3 "$here/verify-dtb.py" "$dtb" "$rate" "$CSOT_LAB" "$rx_profile" "$touch_profile" "$audio_profile" "$modem_profile"
-python3 "$here/abl-display.py" "$dtb" "$out/boot-csot.dtb" display-inputs/kernel/umi-csot-dtbo-targets.txt main-boot/dtb
+python3 "$here/abl-display.py" "$dtb" "$out/boot-csot.dtb" source-inputs/kernel/umi-csot-dtbo-targets.txt main-boot/dtb
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" Image modules
 test "$(< "$out/include/config/kernel.release")" = "${linux_version}${localversion}"
 if find "$out" -type f -name 'btrfs.ko*' -print -quit | grep -q .; then
@@ -161,12 +152,11 @@ printf '%s\n' "$audio_profile" > "$out/audio-profile"
 printf '%s\n' "$modem_profile" > "$out/modem-profile"
 cp -- kernel-source.tsv armbian-patches.tsv "$out/"
 printf '%s\n' "$display_source_rev" > "$out/display-source.sha"
-if [[ $out == csot-out ]]; then printf '%s\n' "$lab_source_rev" > "$out/lab-source.sha"; fi
 if [[ $out == csot-out ]]; then
     printf '%s\n' "$rx_profile" > "$out/wireless-rx-profile"
     if [[ $rx_profile != off ]]; then
         sha256sum linux/drivers/power/supply/umi-wired/rx1619{.c,-mailbox.h} > "$out/wireless-rx-source.sha256"
-        find board-lab-inputs/kernel/power -type f -print | LC_ALL=C sort | xargs sha256sum \
+        find source-inputs/kernel/power -type f -print | LC_ALL=C sort | xargs sha256sum \
             >> "$out/wireless-rx-source.sha256"
     fi
 fi

@@ -56,7 +56,7 @@ class SourceCacheTests(unittest.TestCase):
 
     def test_pristine_and_known_project_overlays(self):
         self.verify()
-        for name in verifier.GENERATED - {".display-source-revision", ".miseed-pd-diagnostics.json"}:
+        for name in verifier.GENERATED - {".display-source-revision", ".umi-pd-diagnostics.json"}:
             (self.source / name).parent.mkdir(parents=True, exist_ok=True)
             (self.source / name).write_text("generated\n")
         with (self.source / verifier.MAKEFILE).open("a", newline="\n") as stream:
@@ -95,7 +95,7 @@ class SourceCacheTests(unittest.TestCase):
         with patch.object(verifier.pd, "ORIGINAL", {name: hashlib.sha256(original).hexdigest()}), patch.object(
                 verifier.pd, "transform", side_effect=lambda n, text, r: text + "reviewed overlay\n"):
             record = verifier.pd.manifest_for({name: target.read_bytes()}, receive)
-            marker = self.source / ".miseed-pd-diagnostics.json"
+            marker = self.source / ".umi-pd-diagnostics.json"
             marker.write_text(json.dumps(record))
             self.verify()
             target.write_bytes(b"tampered\n")
@@ -125,7 +125,7 @@ class SourceCacheTests(unittest.TestCase):
     def test_synthetic_mfd_observer_cannot_be_reintroduced(self):
         path = self.source / "drivers/mfd/Makefile"
         with path.open("a", newline="\n") as stream:
-            stream.write("\nobj-$(CONFIG_MFD_SPMI_PMIC) += miseed_power_observer.o\n")
+            stream.write("\nobj-$(CONFIG_MFD_SPMI_PMIC) += umi_power_observer.o\n")
         with self.assertRaisesRegex(ValueError, "differs from pinned commit"):
             self.verify()
 
@@ -252,10 +252,10 @@ class SourceCacheTests(unittest.TestCase):
         entry = self.root / "prepare.sh"
         entry.write_text("\n".join(lines) + "\n")
         env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
-                   MISEED_KERNEL_SOURCE=str(self.repo), MISEED_WORK_ROOT=str(work),
-                   MISEED_OUTPUT_ROOT=str(self.root / "output"), MISEED_JOBS="1")
-        env.pop("MISEED_BUILD_ROOT", None)
-        env.pop("MISEED_EXTRACTED_SOURCE", None)
+                   UMI_KERNEL_SOURCE=str(self.repo), UMI_WORK_ROOT=str(work),
+                   UMI_OUTPUT_ROOT=str(self.root / "output"), UMI_JOBS="1")
+        env.pop("UMI_BUILD_ROOT", None)
+        env.pop("UMI_EXTRACTED_SOURCE", None)
         result = subprocess.run(["bash", entry], env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 17 if fail_after_selection else 0, result.stderr)
         selected = [Path(line.removeprefix("SELECTED:")) for line in result.stdout.splitlines()
@@ -297,8 +297,8 @@ class MacOSWrapperTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.log = self.root / "docker.jsonl"
         self.env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
-                        TEST_DOCKER_LOG=str(self.log), TEST_ARCH="arm64", MISEED_JOBS="2",
-                        MISEED_COLIMA_PROFILE="fixture")
+                        TEST_DOCKER_LOG=str(self.log), TEST_ARCH="arm64", UMI_JOBS="2",
+                        UMI_COLIMA_PROFILE="fixture")
         scripts = {
             "uname": 'import os,sys; print("Darwin" if sys.argv[1] == "-s" else os.environ["TEST_ARCH"])',
             "colima": 'print("running")',
@@ -336,7 +336,7 @@ class MacOSWrapperTests(unittest.TestCase):
                 self.assertTrue(volume.endswith("-" + arch))
                 run = next(call for call in calls if "run" in call)
                 self.assertIn(f"type=volume,source={volume},target=/build", run)
-                self.assertIn(f"MISEED_OUTPUT_ROOT=/workspace/.work/boot-l2-{arch}", run)
+                self.assertIn(f"UMI_OUTPUT_ROOT=/workspace/.work/boot-l2-{arch}", run)
         self.assertNotEqual(*volumes)
 
     def test_failed_image_build_does_not_run_container(self):
@@ -346,7 +346,7 @@ class MacOSWrapperTests(unittest.TestCase):
         self.assertFalse(any("run" in call or "volume" in call for call in calls))
 
     def test_invalid_jobs_fails_before_docker(self):
-        self.env["MISEED_JOBS"] = "0"
+        self.env["UMI_JOBS"] = "0"
         self.assertNotEqual(self.run_wrapper().returncode, 0)
         self.assertFalse(self.log.exists())
 

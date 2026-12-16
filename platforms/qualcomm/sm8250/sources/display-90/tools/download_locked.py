@@ -27,12 +27,12 @@ def download(url, digest, output, fallback_url=None):
         parts = urlsplit(fallback_url if attempt and fallback_url else url)
         if attempt and (not fallback_url or attempt > 1):
             # Refresh a stale release redirect, retaining the exact source path.
-            query = parts.query + ("&" if parts.query else "") + f"miseed_retry={time.time_ns()}"
+            query = parts.query + ("&" if parts.query else "") + f"umi_retry={time.time_ns()}"
             parts = parts._replace(query=query)
         request = Request(urlunsplit(parts), headers={"Cache-Control": "no-cache", "Accept": "application/octet-stream"})
         tmp = None
         try:
-            with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".miseed-download-",
+            with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".umi-download-",
                                              delete=False) as stream:
                 tmp = Path(stream.name)
                 checksum = hashlib.sha256()

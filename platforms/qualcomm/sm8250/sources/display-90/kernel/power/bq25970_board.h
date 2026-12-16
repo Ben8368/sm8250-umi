@@ -4,8 +4,8 @@
  * is not a DT binding or userspace ABI; replace it with qualified semantic
  * settings before proposing active charging support for other boards.
  */
-#ifndef MISEED_BQ25970_BOARD_H
-#define MISEED_BQ25970_BOARD_H
+#ifndef UMI_BQ25970_BOARD_H
+#define UMI_BQ25970_BOARD_H
 #include "bq25970.h"
 struct bq25970_device;
 int bq25970_set_board_image(struct bq25970_device *bq,

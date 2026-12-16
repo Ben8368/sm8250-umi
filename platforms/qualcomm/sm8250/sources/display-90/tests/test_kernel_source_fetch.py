@@ -48,7 +48,7 @@ class KernelSourceFetchTests(unittest.TestCase):
                              "v1.2.3", self.tag_object, self.revision)
         self.assertEqual(self.call(self.cache, "rev-parse", f"{self.revision}^{{commit}}"), self.revision)
         self.assertEqual(self.call(self.cache, "remote", "get-url", "origin"), self.mirror.as_uri())
-        self.assertEqual(self.call(self.cache, "rev-parse", "refs/miseed/v1.2.3"), self.tag_object)
+        self.assertEqual(self.call(self.cache, "rev-parse", "refs/umi/v1.2.3"), self.tag_object)
 
     def test_mirror_with_different_tag_object_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "tag object mismatch"):
@@ -59,7 +59,7 @@ class KernelSourceFetchTests(unittest.TestCase):
         fresh = self.root / "fresh.git"
         ensure_locked_source(fresh, self.primary.as_uri(), self.mirror.as_uri(),
                              "v1.2.3", self.tag_object, self.revision)
-        self.assertEqual(self.call(fresh, "rev-parse", "refs/miseed/v1.2.3"), self.tag_object)
+        self.assertEqual(self.call(fresh, "rev-parse", "refs/umi/v1.2.3"), self.tag_object)
 
     def test_primary_success_keeps_primary_origin(self):
         self.call(self.primary, "fetch", self.mirror.as_uri(), self.revision)

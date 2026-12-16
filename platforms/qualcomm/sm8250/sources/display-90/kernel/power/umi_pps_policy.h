@@ -3,8 +3,8 @@
  * 71b13e62f057a649b77fe4062feb73ee72ad609c. See NOTICE.md.
  * Units here are mV, mA and deci-C. No floating point or hardware accesses.
  */
-#ifndef MISEED_UMI_PPS_POLICY_H
-#define MISEED_UMI_PPS_POLICY_H
+#ifndef UMI_UMI_PPS_POLICY_H
+#define UMI_UMI_PPS_POLICY_H
 
 #include "umi_charge_policy.h"
 
@@ -305,14 +305,19 @@ static inline int umi_pps_power_next_mv(const struct umi_pps_sample *s,
 		const struct umi_pps_power *p)
 {
 	int next = umi_pps_next_mv(s, c, max_bat_mv, max_ma, mv);
+	int target = umi_pps_target(c, umi_pps_control_vbat(s));
 
-	if (next < 0)
-		return next;
+	if (next < 0 || target < 0)
+		return -1;
 	if (p->filtered_mw > p->target_mw + UMI_PPS_POWER_BAND_MW)
 		next = mv - UMI_PPS_STEP_MV;
-	else if (next > mv && (p->filtered_mw >= p->target_mw - UMI_PPS_POWER_BAND_MW ||
-		 mv >= umi_pps_target(c, umi_pps_control_vbat(s))))
-		next = mv;
+	/* Follow twice the measured battery voltage plus the existing pump
+	 * headroom. Do not raise VBUS above that point to chase input power.
+	 */
+	if (mv > target)
+		next = umi_pps_min(next, umi_pps_max(target, mv - UMI_PPS_STEP_MV));
+	else
+		next = umi_pps_min(next, target);
 	return next < c->min_mv ? -1 : next;
 }
 #endif
