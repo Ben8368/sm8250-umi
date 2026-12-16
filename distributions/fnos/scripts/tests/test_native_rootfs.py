@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tarfile
 import runpy
@@ -26,6 +27,17 @@ reconcile = runpy.run_path(str(overlay / "usr/local/libexec/umi-reconcile-module
 
 
 class NativeRootfsTests(unittest.TestCase):
+    def test_verify_source_cli_does_not_require_uuid_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "missing-trimfs.tgz"
+            result = subprocess.run(
+                [sys.executable, "-B", str(scripts / "native-rootfs.py"),
+                 "verify-source", str(archive)],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Native fnOS RootFS:", result.stderr)
+            self.assertNotIn("AttributeError", result.stderr)
+
     def test_webdav_config_initialization_preserves_existing_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

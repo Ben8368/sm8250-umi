@@ -539,7 +539,8 @@ if __name__ == "__main__":
     check.add_argument("uuid")
     check.add_argument("--require-ffmpeg", action="store_true")
     args = parser.parse_args()
-    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
+    if args.command != "verify-source" and not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
         parser.error("expected a lowercase UUID")
     try:
         if args.command == "verify-source":
