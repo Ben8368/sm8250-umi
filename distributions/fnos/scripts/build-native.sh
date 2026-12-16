@@ -60,8 +60,8 @@ case ${FNOS_OFFLINE:-0} in
     0) ;;
     1)
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
-            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} ]]; then
-            echo 'FNOS_OFFLINE requires a local kernel package, locked ISO trimfs.tgz, local DTBO with active index, and cached RAID glibc and BlueZ archives.' >&2
+            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} ]]; then
+            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ and wireless-regdb inputs.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
@@ -134,6 +134,9 @@ if [[ -n ${UMI_RAID_GLIBC_DEB:-} ]]; then
 fi
 if [[ -n ${UMI_BLUEZ_DEB:-} ]]; then
     native_packages+=(--bluez-deb "$(realpath -e -- "$UMI_BLUEZ_DEB")")
+fi
+if [[ -n ${UMI_REGDB_DEB:-} ]]; then
+    native_packages+=(--regdb-deb "$(realpath -e -- "$UMI_REGDB_DEB")")
 fi
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 ffmpeg_verify=()

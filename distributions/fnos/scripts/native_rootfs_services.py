@@ -3,6 +3,10 @@
 from pathlib import Path
 
 from native_rootfs_paths import inside, replace_file
+from native_rootfs_rpc import (
+    AI_MANAGER_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
+    TRIM_SAC_RPC_STARTUP, TRIM_TFA_RPC_STARTUP, WEB_DAV_RPC_STARTUP,
+)
 from native_rootfs_webdav import initialize_webdav_config
 
 
@@ -20,44 +24,29 @@ DOCKER_SOCKET_TARGET = Path("/lib/systemd/system/docker.socket")
 DONOR_MODULE_REQUESTS = {
     "etc/modules": ("msr", "ftv310_vpu_driver", "ftg340", "ftd330-drm-dc"),
     "etc/modules-load.d/trim-fullconenat-nft.conf": ("nft_fullcone",),
-    "etc/modules-load.d/trim-rk_vcodec.conf": ("rga3", "rknpu", "rk_vcodec"),
+    "etc/modules-load.d/trim-phytium-d3000m-drivers.conf": ("phytium_npu_heap",),
     "etc/modules-load.d/trim-zfs.conf": ("zfs",),
 }
 SHARE_TLS = "umi-share-tls.service"
 SHARE_TLS_REQUIRED = f"[Unit]\nRequires={SHARE_TLS}\nAfter={SHARE_TLS}\n"
-WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
-WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
-WEB_DAV_RPC_STARTUP_GRACE_SECONDS = 15
 WEB_DAV_AUTOSTART = Path("etc/systemd/system/multi-user.target.wants/webdav.service")
 WEB_DAV_AUTOSTART_TARGET = Path("/etc/systemd/system/webdav.service")
-# These sockets exist before every TrimRPC client has registered. The device
-# panic was at 0.6 s after the last provider unit became active; wait briefly
-# after the socket gate to avoid racing those registrations on cold boot.
-WEB_DAV_RPC_STARTUP = (
-    "[Unit]\nWants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
-    "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
-    "[Service]\nExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
-    "'until " + " && ".join(
-        f"[ -S /run/trim_app_cgi/{socket} ]" for socket in WEB_DAV_RPC_SOCKETS
-    ) + f"; do sleep 0.2; done; sleep {WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n"
-)
-RPC_BROKER_READY = ("Wants=rpc_broker.service\nAfter=rpc_broker.service\n[Service]\n"
-                    "ExecStartPre=/usr/bin/timeout 15 /bin/sh -c "
-                    "'until [ -S /run/trim_app_cgi/rpcbroker ]; do sleep 0.2; done'\n")
 NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/trim_init.service": (
         "/usr/trim/bin/triminit", "[Unit]\nWants=postgresql@15-main.service\nAfter=postgresql@15-main.service\n"),
     # Type=simple marks RPC clients started before their endpoints register.
     # WebDAV needs all three permission services, not only rpc_broker's socket.
     "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_STARTUP),
+    "etc/systemd/system/ai_manager.service": (
+        "/usr/trim/bin/ai_manager", AI_MANAGER_RPC_STARTUP),
+    "etc/systemd/system/trim_sac.service": (
+        "/usr/trim/bin/trim_sac", TRIM_SAC_RPC_STARTUP),
     "etc/systemd/system/multiple-downloads.service": (
-        "/usr/trim/bin/multiple-downloads", "[Unit]\n" + RPC_BROKER_READY),
-    # Type=simple also precedes network RPC registration. On a cold boot the
-    # network socket can take longer to appear than the broker socket.
+        "/usr/trim/bin/multiple-downloads", MULTIPLE_DOWNLOADS_RPC_STARTUP),
     "etc/systemd/system/trim_tfa.service": (
-        "/usr/trim/bin/trim_tfa", "[Unit]\nWants=network_service.service\nAfter=network_service.service\n"
-        + RPC_BROKER_READY + "ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
-        "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n"),
+        "/usr/trim/bin/trim_tfa", TRIM_TFA_RPC_STARTUP),
+    "etc/systemd/system/trim_http_cgi.service": (
+        "/usr/trim/bin/trim_http_cgi", TRIM_HTTP_CGI_RPC_STARTUP),
     # With no running containers the vendor invokes `docker stop` without
     # arguments, making an otherwise healthy Docker shutdown fail.
     "etc/systemd/system/docker.service": (
@@ -96,6 +85,9 @@ NATIVE_SERVICE_POLICY = {
         "/sbin/upsmon -F", "[Service]\n"
         "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver|netclient) exit 0;; *) exit 1;; esac'\n"
         "ExecCondition=/usr/bin/grep -Eiq '^[[:space:]]*MONITOR[[:space:]]+' /etc/nut/upsmon.conf\n"),
+    "usr/lib/systemd/system/nut-driver-enumerator.service": (
+        "/usr/libexec/nut-driver-enumerator.sh", "[Service]\n"
+        "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver) exit 0;; *) exit 1;; esac'\n"),
     # The donor starts this tracker with nfs-server but leaves it running
     # after rpc.nfsd closes the pipe. Propagate stop/restart and bound the
     # transient burst between the server stopping and the tracker exiting.

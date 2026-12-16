@@ -16,6 +16,7 @@ from unittest.mock import patch
 scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
 import native_rootfs_firmware as firmware_policy
+import native_rootfs_rpc as rpc
 import native_rootfs_services as services
 import native_rootfs_webdav as webdav_config
 
@@ -35,6 +36,14 @@ class NativeRootfsTests(unittest.TestCase):
         self.assertEqual(services.WSD_DAEMON, "usr/trim/bin/wsdd2")
         self.assertEqual(services.WSD_CONFIG,
                          "[Service]\nExecStart=\nExecStart=/usr/trim/bin/wsdd2 -4\n")
+
+    def test_module_policy_only_lists_files_in_the_locked_fnOS_donor(self):
+        self.assertEqual(set(services.DONOR_MODULE_REQUESTS), {
+            "etc/modules",
+            "etc/modules-load.d/trim-fullconenat-nft.conf",
+            "etc/modules-load.d/trim-phytium-d3000m-drivers.conf",
+            "etc/modules-load.d/trim-zfs.conf",
+        })
 
     def test_verify_source_cli_does_not_require_uuid_argument(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,7 +105,7 @@ class NativeRootfsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             root = work / "staging"
-            for entry in ("tmp", "dev", "usr/sbin"):
+            for entry in ("usr/sbin",):
                 (root / entry).mkdir(parents=True, exist_ok=True)
             archive = work / "bad-bluez.deb"
             archive.write_bytes(b"not the pinned Debian package")
@@ -104,7 +113,11 @@ class NativeRootfsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "BlueZ ARM64 archive SHA-256 mismatch"):
                     native.install_bluez(root, archive)
             run.assert_not_called()
-            for entry in ("tmp", "dev", "usr/sbin"):
+            self.assertTrue((root / "tmp").is_dir())
+            self.assertTrue((root / "run").is_dir())
+            self.assertTrue((root / "var/log/dpkg.log").is_file())
+            self.assertTrue((root / "dev").is_dir())
+            for entry in ("tmp", "run", "dev", "usr/sbin"):
                 self.assertEqual(list((root / entry).iterdir()), [])
 
     def test_prepare_preserves_vendor_userspace_and_drops_donor_mounts(self):
@@ -186,6 +199,7 @@ class NativeRootfsTests(unittest.TestCase):
             userland_source = {"kind": "fnos-uefi-iso-trimfs", "version": "1.2.1011"}
             with patch.object(native, "verify_iso_rootfs_archive", return_value=userland_source), \
                     patch.object(native, "install_bluez", return_value={}), \
+                    patch.object(native, "install_regdb", return_value={}), \
                     patch.object(native, "install_raid_glibc") as glibc:
                 native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
             glibc.assert_called_once_with(root, None)
@@ -235,17 +249,15 @@ class NativeRootfsTests(unittest.TestCase):
             webdav = (root / services.service_dropin("etc/systemd/system/webdav.service")).read_text()
             self.assertIn("Wants=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
             self.assertIn("After=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
-            for socket in services.WEB_DAV_RPC_SOCKETS:
+            for socket in rpc.WEB_DAV_RPC_SOCKETS:
                 self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", webdav)
-            self.assertIn(f"done; sleep {services.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
+            self.assertIn(f"done; sleep {rpc.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
             pam_session = (root / services.PAM_COMMON_SESSION).read_text()
             self.assertIn(services.PAM_MKHOMEDIR_LINE, pam_session)
             self.assertLess(pam_session.index(services.PAM_MKHOMEDIR_LINE),
                             pam_session.index("pam_systemd.so"))
             tfa = root / services.service_dropin("etc/systemd/system/trim_tfa.service")
-            self.assertIn("Wants=network_service.service\nAfter=network_service.service\n", tfa.read_text())
-            self.assertIn("ExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
-                          "'until [ -S /run/trim_app_cgi/network ]; do sleep 0.2; done'\n", tfa.read_text())
+            self.assertEqual(tfa.read_text(), rpc.TRIM_TFA_RPC_STARTUP)
             docker = root / services.service_dropin("etc/systemd/system/docker.service")
             self.assertIn("ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n", docker.read_text())
             self.assertNotIn("wait_resolv_nameserver.sh", docker.read_text())

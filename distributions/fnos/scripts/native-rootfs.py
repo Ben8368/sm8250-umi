@@ -23,6 +23,7 @@ from native_rootfs_firmware import (
     check_modem_firmware, install_audio_ucm, install_firmware, install_modem,
 )
 from native_rootfs_paths import inside, remove_path, replace_file
+from native_rootfs_regdb import FILES as REGDB_FILES, install_regdb
 from native_rootfs_services import (
     DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
     EXIM_LOG_POLICY, EXIM_TMPFILES,
@@ -34,7 +35,7 @@ from native_rootfs_services import (
 from native_rootfs_webdav import WEB_DAV_CONFIG
 
 
-FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 1\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
+FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 0\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
 UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
 USB_ACM_UNIT = "umi-usb-acm.service"
 USB_ACM_RULE = "etc/udev/rules.d/86-umi-usb-acm.rules"
@@ -117,8 +118,6 @@ def ensure_early_api_mountpoints(root):
         path.mkdir(mode=0o555, exist_ok=True)
         path.chmod(0o555)
 
-# These are Umi adaptations of the pinned donor. Keep its enablement and
-# adjust only the hardware or runtime prerequisite that was found missing.
 def install_raid_glibc(root, archive):
     with tempfile.TemporaryDirectory(prefix="umi-raid-glibc-") as scratch:
         scratch = Path(scratch)
@@ -147,8 +146,14 @@ def install_bluez(root, archive):
     # package metadata agree and the target's package manager can update it.
     # A native ARM64 host or registered qemu-aarch64 binfmt is required.
     tmpdir = inside(root, "tmp")
+    tmpdir.mkdir(exist_ok=True)
+    inside(root, "run").mkdir(exist_ok=True)
+    log = inside(root, "var/log/dpkg.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch(exist_ok=True)
     no_start = inside(root, "usr/sbin") / "policy-rc.d"
     devnull = inside(root, "dev") / "null"
+    devnull.parent.mkdir(exist_ok=True)
     if any(path.exists() or path.is_symlink() for path in (no_start, devnull)):
         raise ValueError("Unexpected daemon start policy or /dev/null in donor staging")
     with tempfile.TemporaryDirectory(prefix="umi-bluez-", dir=tmpdir) as tmp:
@@ -227,7 +232,7 @@ def installed_donor_kernel_packages(root):
 
 
 def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=None,
-            bluez_deb=None, audio=False, modem_bin=None):
+            bluez_deb=None, audio=False, modem_bin=None, regdb_deb=None):
     userland_source = verify_iso_rootfs_archive(source_archive)
     address = inside(root, BLUETOOTH_ADDRESS_FILE)
     if address.is_symlink() or address.exists():
@@ -338,6 +343,7 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
         install_audio_ucm(root)
     install_raid_glibc(root, raid_glibc)
     bluez = install_bluez(root, bluez_deb)
+    regdb = install_regdb(root, regdb_deb)
     policy = {"root_uuid": uuid, "userland_source": userland_source,
               "removed_donor_module_versions": module_versions,
               "original_fstab": original, "corrected_modes": mode_changes,
@@ -346,7 +352,7 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
               "donor_wsdd2_exec": f"/{WSD_DAEMON} -4", "apt_pinned_packages": held,
               "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
                              "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
-              "bluez": bluez,
+              "bluez": bluez, "wireless_regdb": regdb,
               "ota": "native OTA kernel activation is unverified; review the Umi OTA acceptance record"}
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
@@ -381,6 +387,10 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 if policy.get("userland_source") != locked_iso_rootfs_source():
                     raise ValueError("RootFS userland source does not match the locked fnOS UEFI ISO")
                 bluez = policy.get("bluez", {})
+                for name, expected in REGDB_FILES.values():
+                    path = f"/{name}"
+                    if guest.is_symlink(path) or guest.checksum("sha256", path) != expected:
+                        raise ValueError(f"On-image wireless regulatory database mismatch: {name}")
                 hashes = bluez.get("files", {})
                 if (bluez.get("sha256") != BLUEZ_SHA256 or bluez.get("version") != BLUEZ_VERSION
                         or hashes.keys() != set(BLUEZ_FILES) or any(
@@ -528,6 +538,7 @@ if __name__ == "__main__":
     stage.add_argument("uuid")
     stage.add_argument("--raid-glibc", type=Path, help="use a cached copy of the pinned Debian ARM64 archive")
     stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
+    stage.add_argument("--regdb-deb", type=Path, help="use a cached copy of the pinned wireless-regdb archive")
     stage.add_argument("--audio", action="store_true", help="install ALSA UCM for the local Umi audio profile")
     stage.add_argument("--modem-bin", type=Path, help="install the LTE userspace from a local ARM64 build")
     seed = commands.add_parser("seed-subvolumes")
@@ -550,7 +561,7 @@ if __name__ == "__main__":
             if root == Path("/"):
                 raise ValueError("use a dedicated staging directory")
             prepare(root, args.source_archive, args.firmware, args.firmware_sha256, args.uuid,
-                    args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin)
+                    args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin, args.regdb_deb)
         elif args.command == "seed-subvolumes":
             seed_subvolumes(args.image, args.uuid)
         else:
