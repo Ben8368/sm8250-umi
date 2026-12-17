@@ -47,7 +47,11 @@ static void test_power_policy(void)
  assert(p.steady && p.target_mw==18000);
  for(int i=13;i<=25;i++)umi_pps_power_update(&p,&s,35000,100+i*1000);
  assert(!p.steady && p.target_mw==30000);
- for(int soc=71;soc<=100;soc++) {
+ for(int soc=71;soc<80;soc++) {
+  reset();bms.prop[POWER_SUPPLY_PROP_CAPACITY]=soc;run();
+  assert(c.power.stage==2 && c.power.target_mw==10000 && c.request_ma==1150);
+ }
+ for(int soc=80;soc<=100;soc++) {
   reset();bms.prop[POWER_SUPPLY_PROP_CAPACITY]=soc;begin();
   assert(c.state==PPS_WAIT_PLUG && !claim_owned && !pps_activations);
  }
@@ -59,9 +63,9 @@ static void test_power_policy(void)
  for(int i=0;i<120;i++)power_tick();
  assert(c.state==PPS_RUN && c.request_ma<=3000 && !fixed_count);
  bms.prop[POWER_SUPPLY_PROP_CAPACITY]=71;power_tick();
- assert(c.state==PPS_WAIT_PLUG && !claim_owned && fixed_count==1);
- smb_stage=2;bms.prop[POWER_SUPPLY_PROP_CAPACITY]=70;tick();
- assert(c.state==PPS_WAIT_PLUG && !claim_owned); /* Fixed-PD recharge only. */
+ assert(c.state==PPS_RUN && c.power.stage==2 && claim_owned && !fixed_count);
+ bms.prop[POWER_SUPPLY_PROP_CAPACITY]=70;power_tick();
+ assert(c.state==PPS_RUN && c.power.stage==2); /* No boost after SOC jitter. */
  reset();run();bms.prop[POWER_SUPPLY_PROP_CAPACITY]=80;tick();
  assert(c.state==PPS_WAIT_PLUG && smb_bypass && !claim_owned);
  /* Trip jumps stop immediately without dropping the PPS contract. */

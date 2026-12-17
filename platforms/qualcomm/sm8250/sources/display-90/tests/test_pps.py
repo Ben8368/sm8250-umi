@@ -193,16 +193,15 @@ int main(void) {
 
     def test_reference_files_are_hash_locked(self):
         import json
-        lock = json.loads((ROOT / "manifests/sources.lock.json").read_text())
-        source = next(x for x in lock["sources"] if x["id"] == "lineage-umi-power-runtime-reference")
+        source = json.loads((ROOT / "kernel/power/pps-reference.lock.json").read_text())
+        self.assertEqual(source["repository"], "https://github.com/LineageOS/android_kernel_xiaomi_sm8250")
         self.assertEqual(source["revision"], "71b13e62f057a649b77fe4062feb73ee72ad609c")
         for path in ("drivers/power/supply/ti/bq25970_reg.h",
                      "drivers/power/supply/ti/bq2597x_charger.c",
                      "drivers/power/supply/ti/pd_policy_manager.c",
                      "drivers/power/supply/ti/pd_policy_manager.h",
                      "arch/arm64/boot/dts/vendor/qcom/umi-pinctrl.dtsi"):
-            self.assertIn(path, source["included_paths"])
-            self.assertRegex(source["reviewed_sha256"][path], r"^[0-9a-f]{64}$")
+            self.assertRegex(source["sha256"][path], r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

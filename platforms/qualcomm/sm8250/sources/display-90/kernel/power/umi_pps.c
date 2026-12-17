@@ -201,6 +201,24 @@ static void umi_pps_sensor_pause(struct umi_pps *c, int error)
 		 error, c->state, c->sensor_restarts);
 }
 
+/* Only a running pump with an isolated IBUS deviation can back off.
+ * Keep the actual request, power budget and independent limits intact.
+ * The next complete sample must pass the original strict gate.
+ */
+static bool umi_pps_can_back_off(struct umi_pps *c, const struct umi_pps_sample *s)
+{
+	int limit = min(c->request_ma + UMI_PPS_CL_ACCURACY_MA, UMI_PPS_MAX_MA);
+
+	limit = min(limit, c->caps.max_ma);
+	limit = min(limit, s->control_bat_ma / 2);
+	return c->state == PPS_RUN && s->online == PPS_PROGRAMMABLE &&
+		s->switching && !s->alarm && !s->bus_low && !s->bus_high &&
+		s->ibus_ma > c->request_ma &&
+		umi_pps_sample_ok(s, c->max_bat_mv, limit, c->request_mv, 0) &&
+		s->vbus_mv * s->ibus_ma <= c->power.target_mw * 1000 &&
+		c->request_mv - UMI_PPS_STEP_MV >= c->caps.min_mv;
+}
+
 void umi_pps_work(struct work_struct *work)
 {
 	struct umi_pps *c = container_of(to_delayed_work(work), struct umi_pps, work);
@@ -208,7 +226,7 @@ void umi_pps_work(struct work_struct *work)
 	u64 now;
 	int ret = 0, online, next, control_ma;
 	const char *fail_stage = "online";
-	bool changed;
+	bool changed, backed_off = false;
 
 	mutex_lock(&c->lock);
 	c->thermal_read_timeout = false;
@@ -274,8 +292,11 @@ void umi_pps_work(struct work_struct *work)
 		if (usb_type != POWER_SUPPLY_USB_TYPE_PD_PPS)
 			goto out;
 	}
+	c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
 	fail_stage = "battery_before_control";
 	ret = umi_pps_battery(c, &s);
+	if (!ret)
+		ret = umi_pps_check_deadline(c);
 	if (ret)
 		goto fail;
 	if (c->state == PPS_WAIT_PLUG) {
@@ -283,7 +304,6 @@ void umi_pps_work(struct work_struct *work)
 		if (!umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000) ||
 		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_CHARGE_END_SOC)
 			goto out;
-		c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
 		fail_stage = "begin_pps";
 		ret = umi_pps_begin(c, &s);
 		if (ret)
@@ -291,7 +311,6 @@ void umi_pps_work(struct work_struct *work)
 		goto out;
 	}
 	now = umi_pps_now();
-	c->deadline = now + UMI_PPS_OPERATION_MS;
 	c->power.stage = umi_pps_max(c->power.stage, umi_pps_soc_stage(s.soc));
 	fail_stage = "smb5_limit_check";
 	ret = umi_smb5_check(c->sw, c->power.stage);
@@ -387,6 +406,8 @@ void umi_pps_work(struct work_struct *work)
 	}
 	if (!umi_pps_sample_ok(&s, c->max_bat_mv, c->request_ma,
 			       c->request_mv, c->state == PPS_SETTLE)) {
+		if (umi_pps_can_back_off(c, &s))
+			goto back_off;
 		/* Independent BMS/pump conversions may still reflect the previous
 		 * charging path. Wait with the pump OFF for voltage agreement.
 		 * Absolute limits, faults and the original 5s deadline still apply;
@@ -495,6 +516,31 @@ void umi_pps_work(struct work_struct *work)
 		goto fail;
 	}
 	fail_stage = "request_or_contract";
+	goto request;
+
+back_off:
+	backed_off = true;
+	next = c->request_mv - UMI_PPS_STEP_MV;
+	dev_info(c->dev, "umi-pps current backoff stage=%s ibus_ma=%d request_ma=%d next_mv=%d\n",
+		 fail_stage, s.ibus_ma, c->request_ma, next);
+	fail_stage = "current_backoff";
+	ret = umi_pps_validate_cycle(c);
+	if (!ret)
+		ret = umi_pps_contract(c);
+	if (!ret)
+		ret = umi_pps_caps(c);
+	if (ret)
+		goto fail;
+	ret = umi_smb5_check(c->sw, c->power.stage);
+	if (ret == -EBUSY)
+		goto rx_pause;
+	if (ret < 0)
+		goto fail;
+	if (ret / 1000 != c->max_bat_mv || !umi_pps_can_back_off(c, &s)) {
+		ret = -EPERM;
+		goto fail;
+	}
+request:
 	ret = umi_pps_request(c, next);
 	/* A PD request can sleep. Validate fresh telemetry after it returns. */
 	if (!ret) {
@@ -515,11 +561,15 @@ void umi_pps_work(struct work_struct *work)
 			goto out;
 		}
 	}
+	if (!ret && backed_off && (s.alarm || s.online != PPS_PROGRAMMABLE))
+		ret = -ERANGE;
 	if (!ret && (!umi_pps_sample_ok(&s, c->max_bat_mv, c->request_ma,
 			       c->request_mv, c->state == PPS_SETTLE) ||
 	     (c->state == PPS_RUN && (!s.switching || s.bus_low || s.bus_high)))) {
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
+		if (!backed_off && umi_pps_can_back_off(c, &s))
+			goto back_off;
 		dev_err(c->dev, "umi-pps sample rejected stage=after_request online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d request_mv=%d request_ma=%d\n",
 			s.online, s.present, s.good, s.temp, s.soc,
 			s.thermal_bat_ma, s.vbus_mv, s.ibus_ma, s.vbat_mv,
@@ -528,9 +578,10 @@ void umi_pps_work(struct work_struct *work)
 			c->request_mv, c->request_ma);
 		ret = -ERANGE;
 	}
+	if (ret)
+		goto fail;
 	fail_stage = "watchdog_verify";
-	if (!ret)
-		ret = umi_pps_validate_cycle(c);
+	ret = umi_pps_validate_cycle(c);
 	if (ret)
 		goto fail;
 	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",

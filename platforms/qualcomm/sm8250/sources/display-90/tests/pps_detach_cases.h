@@ -40,7 +40,7 @@ static void test_detach_during_request(void)
 		if (fault == 0) fail_sensor = 1;
 		if (fault == 1) regs[0x11] = BIT(6);
 		if (fault == 2) bad_readback = 1;
-		if (fault == 3) thermal_delay_ms = 41;
+		if (fault == 3) thermal_delay_ms = UMI_PPS_OPERATION_MS;
 		if (fault == 4) adc(0, -1);
 		if (fault == 5) adc(4, 3499);
 		tick();

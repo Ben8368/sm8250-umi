@@ -38,6 +38,10 @@ All profiles use the single pinned `display-90` adaptation source. Native `csot-
 
 **Wired PPS:** the BQ25970 is on I²C15, address `0x66` with GPIO68 IRQ. SMB5 and the pump share an exclusive board owner. The pinned DTS supplies limits, sensors, cooling maps and sink APDO; missing protections are not filled in with defaults. fnOS IRQ, protection injection, temperature scale and bypass hysteresis need separate verification.
 
+**PPS current control.** [USB PD R3.3 v1.0](https://www.usb.org/document-library/usb-power-delivery), section 4.1.3.2.2 and table 4.7, specifies ±150 mA source current-limit accuracy for 1–3 A. The BQ measures pump input. A single reading cannot establish the source mode or transient duration. In RUN, an isolated positive deviation within that accuracy can trigger one 20 mV reduction per control cycle. Board, APDO, thermal and power ceilings still apply. The immediate recheck must meet the original current request. On target, correlate the backoff and next sample with the source trace, including the 71–79% finish stage and the 80% stop. Check for repeated corrections, faults and missed refreshes.
+
+**Power reporting.** Native TCPM exposes the port contract at device scope. The wired coordinator exports boolean system online status. Remaining charge is an estimate from gauge SOC and design capacity. A measured full-charge capacity is unavailable. Check UPower at coldplug and during a PPS session for repeated corrections or boolean warnings.
+
 **Charge watchdog:** the PPS driver already includes the BQ 30 s hardware timer; no independent userspace petter or disable switch is added. A host C regression must pass before building: a latched, read-to-clear timeout must surface as `-ETIME`. This is not the SMB5 bark interrupt or the system watchdog. Expiry/stop and recovery on the target remain untested.
 
 **NFC:** SN100T on I²C1 `0x28`, using Linux NFC/NCI (no `/dev/nq-nci`). The source device discovered a physical MIFARE card, closed and reopened (`2026-11-19-umi-nfc-init-retry.md`). Keep shared VEN asserted on close; no eSE/MIFARE-key operations, NDEF or suspend/wakeup claim.

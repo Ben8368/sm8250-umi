@@ -29,7 +29,7 @@
 | samba | Samba `smbd` | 已验证（限定环境） | [已知问题](../known-issues.md) | 仅 2026-11-27 一次记录：服务运行；未覆盖共享访问与 ACL |
 | charge-limit | 电量上限服务 | 已实现待验证 | [验收步骤](../flash-acceptance.md) | 脚本默认 75/70，主机测试通过；原生镜像是否安装 UNKNOWN（R-005） |
 | charging-fixed | 原生基础充电与固定 PD | 已验证（限定环境） | [2026-12-15 固定 PD 长测](evidence/charging-fixed-long-20261215/README.md) | Linux 6.18.68，固定 PD 5 V / 3 A 连续 3320.188 s，SOC 27%→76%；9 V、80% 停充、≤71% 复充及 OTG 切换 NOT RUN |
-| charging-pd-pps | 原生固定 PD 与 BQ25970 PPS | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 原生 `csot-90` 启用 PPS，固定 PD 为基础档；PPS 真机 NOT RUN |
+| charging-pd-pps | 原生固定 PD 与 BQ25970 PPS | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 原生 `csot-90` 以固定 PD 为基础档；旧版长测在收尾阶段因单次 IBUS 高于请求值退出，降压复测策略真机 NOT RUN |
 | charging-wireless | 无线充电 RX、TX | 实验性 | [充电专题](../../devices/xiaomi/umi/kernel/csot/WIRELESS-RX.md) | RX1619/LN8282 `lab-90` 的 `buck` RAM 镜像缺少绑定当前源码的可复核离线验收记录；真机 NOT RUN；P9415 和 TX 未实现 |
 | nfc | NFC（SN100T） | 实验性 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | 仅 lab；读卡记录来自参考设备，目标机待验 |
 | touch-fts | ST FTS 触摸 | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/csot/README.md) | `csot-90-touch` 本地候选，未验证事件与显示兼容 |

@@ -42,6 +42,15 @@ subprocess.run(['git', '-c', 'core.autocrlf=false', '-C', linux, 'apply', '--whi
                 here / 'csot-panel-brightness.patch'], check=True)
 
 if not lab:
+    # Four slots cover ~44 ms at one completion per 90 Hz frame.
+    # Allow a longer worker stall while keeping overflow diagnostics.
+    dpu = linux / 'drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.h'
+    header = dpu.read_text()
+    capacity = '#define DPU_CRTC_FRAME_EVENT_SIZE\t4\n'
+    if header.count(capacity) != 1:
+        raise ValueError('Review changed DPU frame event allocation')
+    dpu.write_text(header.replace(capacity, '#define DPU_CRTC_FRAME_EVENT_SIZE\t8\n'))
+
     # The generic board lacks the shipped WiFi PMU, Venus/GPU OPPs and ramoops.
     # Extend the exact release DTS instead of regressing unrelated hardware.
     release = here.parent / 'dts-donor.dts'

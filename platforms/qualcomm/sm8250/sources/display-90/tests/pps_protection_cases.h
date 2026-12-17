@@ -41,9 +41,11 @@ static void test_fault_paths(void)
   clock_ms+=200;tick();
   if(fault==3 || fault==4)
    assert(c.state==(fault==3 ? PPS_WAIT_PLUG : PPS_DONE) && !claim_owned && !(regs[0x0c]&BIT(7)));
+  else if(fault==1 || fault==2)
+   assert(c.state==PPS_THERMAL && claim_owned);
   else
-   assert(c.state==PPS_FAULT);
-  assert(!(regs[0x0c]&BIT(7)) && !claim_owned && wd_writes==prior_wd_writes);
+   assert(c.state==PPS_FAULT && !claim_owned);
+  assert(!(regs[0x0c]&BIT(7)) && wd_writes==prior_wd_writes);
  }
  /* No enable after a source withdraws/rejects PPS after advertising APDO,
   * or when the exclusive claim is unavailable.
@@ -96,7 +98,7 @@ static void test_fault_paths(void)
   reset();run();thermal_fail=i;int previous=wd_writes;tick();
   assert(c.state==PPS_FAULT && !claim_owned && wd_writes==previous);
  }
- reset();thermal_delay_ms=41;begin();assert(c.state==PPS_WAIT_PLUG && !enable_count);
+ reset();thermal_delay_ms=41;run();tick();assert(c.state==PPS_RUN && enable_count==1);
  reset();run();thermal_mc[1]=125000;pre_fault_wd_writes=wd_writes;tick();
  assert(c.state==PPS_FAULT && wd_writes==pre_fault_wd_writes);
  /* Proactive thermal reduction recovers after cooling. */

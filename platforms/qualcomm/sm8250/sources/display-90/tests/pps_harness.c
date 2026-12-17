@@ -23,14 +23,16 @@ struct mutex { int unused; };
 struct regmap { int unused; };
 struct iio_channel { int index; };
 static struct iio_channel thermal_channels[5];
-static int thermal_mc[5], thermal_fail, thermal_delay_ms;
+static int thermal_mc[5], thermal_fail, thermal_delay_ms, thermal_errno;
+static int ibus_first, ibus_second;
 struct work_struct { int unused; };
 struct delayed_work { struct work_struct work; };
 #define to_delayed_work(p) container_of(p, struct delayed_work, work)
 #define mutex_lock(p) ((void)(p))
 #define mutex_unlock(p) ((void)(p))
 static int info_count, scheduled, check_operating_power;
-#define dev_info(dev, fmt, ...) (info_count++, (void)(0 ? fprintf(stderr, fmt, __VA_ARGS__) : 0))
+#define dev_info(dev, ...) (info_count++, (void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
+#define dev_dbg(dev, ...) ((void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
 #define dev_err_probe(d,e,...) (e)
 #define system_wq NULL
 #define msecs_to_jiffies(v) (v)
@@ -83,7 +85,7 @@ static const char *missing_property;
 static int io_fail(void) { return ++io_count == fail_at ? -EIO : 0; }
 static int iio_read_channel_processed(struct iio_channel *chan, int *v) {
  int ret=io_fail();if(ret)return ret;
- if(thermal_fail && chan->index==thermal_fail-1)return -EIO;
+ if(thermal_fail && chan->index==thermal_fail-1)return thermal_errno;
  clock_ms+=thermal_delay_ms;*v=thermal_mc[chan->index];return 0;
 }
 static void adc(int channel, int value) {
@@ -163,15 +165,23 @@ static int power_supply_set_property(struct power_supply *p, enum power_supply_p
  if (pump_during_request && prop == POWER_SUPPLY_PROP_VOLTAGE_NOW) adc(4,pump_during_request);
  if (!stale_contract) p->prop[prop]=v->intval;
  if (prop == POWER_SUPPLY_PROP_VOLTAGE_NOW) {
+  if (ibus_first) {
+   adc(0,ibus_first);
+   ibus_first=ibus_second;
+   ibus_second=0;
+  }
   adc(1,v->intval/1000-vbus_request_drop);
   regs[0x0a] |= bus_fault_during_request;
  }
  return 0;
 }
-int umi_smb5_claim(struct power_supply *p, int *stage) {
- if (fail_claim || smb_bypass || smb_fault || smb_stage>=2) return -EBUSY;
+bool umi_smb5_wired_detached(struct power_supply *p) { return !pd.prop[POWER_SUPPLY_PROP_ONLINE]; }
+int umi_smb5_wireless_rx_state(struct power_supply *p) { return 0; }
+int umi_smb5_claim(struct power_supply *p, int *stage, bool *claimed) {
+ *claimed=false;
+ if (fail_claim || smb_bypass || smb_fault || smb_stage>=3) return -EBUSY;
  *stage=smb_stage;
- claim_owned=1; suspended=1; return 0;
+ *claimed=true; claim_owned=1; suspended=1; return 0;
 }
 int umi_smb5_check(struct power_supply *p, int stage) {
  if(stage>smb_stage)smb_stage=stage;
@@ -219,7 +229,8 @@ static void reset(void) {
  missing_property=NULL;hot_during_request=pump_during_request=0;
  vbus_request_drop=bus_fault_during_request=0;
  delayed_reg=0;read_delay_ms=request_delay_ms=0;voltage_requests=current_requests=pps_activations=0;
- thermal_fail=thermal_delay_ms=0;
+ thermal_fail=thermal_delay_ms=ibus_first=ibus_second=0;
+ thermal_errno=-EIO;
  disconnect_after_online_reads=0;
  for(int i=0;i<5;i++){thermal_channels[i].index=i;thermal_mc[i]=30000;c.thermal_channels[i]=&thermal_channels[i];}
  pd.prop[POWER_SUPPLY_PROP_USB_TYPE]=POWER_SUPPLY_USB_TYPE_PD_PPS;
@@ -249,7 +260,10 @@ static void run(void) {
 #include "pps_snapshot_cases.h"
 #include "pps_detach_cases.h"
 #include "pps_protection_cases.h"
+#include "pps_current_cases.h"
 int main(void) {
+ test_current_backoff();
+ test_connector_timeout();
  test_chip_boundary();
  test_notifications();
  test_partial_fault_snapshot();
@@ -300,7 +314,7 @@ int main(void) {
  reset();c.state=PPS_FAULT;c.last_error=-EIO;
  assert(!umi_pps_suspend(NULL) && !umi_pps_resume(NULL) && c.state==PPS_FAULT);
  reset();c.state=PPS_WAIT_PLUG;pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;fail_sensor=1;tick();int first_error=info_count;
- tick();assert(first_error==1 && info_count==first_error && !claim_owned);
+ tick();assert(first_error==2 && info_count==first_error && !claim_owned);
  reset();run();check_operating_power=1;c.request_mv=7300;pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW]=7300000;adc(1,7300);
  bms.prop[POWER_SUPPLY_PROP_TEMP]=400;for(int i=0;i<5;i++)thermal_mc[i]=40000;
  tick();assert(c.state==PPS_RUN && c.request_ma==1200);
@@ -419,7 +433,10 @@ int main(void) {
    case 9: regs[0x10]=0x80;break;
   }
   clock_ms+=200;tick();
-  assert(c.state==PPS_FAULT && !claim_owned && !(regs[0x0c]&BIT(7)));
+  if(fault==7)
+   assert(c.state==PPS_THERMAL && claim_owned && !(regs[0x0c]&BIT(7)));
+  else
+   assert(c.state==PPS_FAULT && !claim_owned && !(regs[0x0c]&BIT(7)));
  }
  /* Faults arriving during the negotiated request still fail the fresh read. */
  for(int fault=0;fault<4;fault++) {

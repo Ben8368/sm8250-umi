@@ -10,6 +10,10 @@
 
 #define UMI_PPS_STEP_MV 20
 #define UMI_PPS_STEP_MA 50
+/* USB PD R3.3 Table 4.7, iPpsCLNew for 1..3 A. Source CL accuracy
+ * bounds a single corrective attempt, never the requested current.
+ */
+#define UMI_PPS_CL_ACCURACY_MA 150
 #define UMI_PPS_MAX_MV 9500
 #define UMI_PPS_MAX_MA 3000
 /* USB PPS programmable current-limit region starts at 1 A, not 2 A. */
@@ -191,7 +195,7 @@ static inline int umi_pps_sample_limits(const struct umi_pps_sample *s,
 		s->thermal_bat_ma > 0 && s->thermal_bat_ma <= UMI_PPS_BAT_MAX_MA &&
 		s->ibat_ma <= s->thermal_bat_ma &&
 		s->pump_vbat_mv >= UMI_PPS_MIN_BAT_MV && s->pump_vbat_mv < max_mv &&
-		s->ibus_ma >= 0 && s->ibus_ma <= max_ma &&
+		s->ibus_ma >= 0 && s->ibus_ma <= max_ma && s->ibus_ma <= UMI_PPS_MAX_MA &&
 		s->vbus_mv >= 2 * UMI_PPS_MIN_BAT_MV && s->vbus_mv <= UMI_PPS_MAX_MV;
 }
 

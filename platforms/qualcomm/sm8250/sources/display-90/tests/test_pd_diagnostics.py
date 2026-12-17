@@ -62,7 +62,7 @@ int main(void) {
  for(unsigned int size=0;size<256;size++) {
   reset(size);qcom_pmic_typec_pdphy_pd_receive(&phy);
   if(size<1 || size>29) {
-   assert(!forwarded && !reads && ack==1 && warnings>=1);
+   assert(!forwarded && !reads && ack==1 && warnings==1);
   } else {
    /* 1+4*N encodes valid header/object lengths; other in-range lengths
     * deliberately exercise malformed transport input left to TCPM validation.
@@ -74,11 +74,11 @@ int main(void) {
  }
  for(int failure=1;failure<=4;failure++) {
   reset(5);fail_at=failure;qcom_pmic_typec_pdphy_pd_receive(&phy);
-  assert(!forwarded && warnings>=1);
+  assert(!forwarded && warnings==1);
   assert(ack==1);
  }
  reset(0);fail_at=2;qcom_pmic_typec_pdphy_pd_receive(&phy);
- assert(!forwarded && !reads && ack==1 && warnings>=1);
+ assert(!forwarded && !reads && ack==1 && warnings==1);
  reset(1);zero_header=1;qcom_pmic_typec_pdphy_pd_receive(&phy);
  assert(forwarded==1 && ack==1 && warnings==1 && delivered.header==0);
  puts("RX invalid sizes, I/O errors, ACK failures, zero header and tail initialization passed");

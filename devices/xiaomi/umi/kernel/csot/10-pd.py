@@ -44,6 +44,15 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
     if name == pd.TCPM:
         text = tcpm_fixed_profile.transform(text, pd.replace_once)
         if not lab:
+            # Port contract ONLINE is tri-state. The board supplies the
+            # boolean system-power view, including while SMB5 is suspended.
+            text = pd.replace_once(text, 'static enum power_supply_property tcpm_psy_props[] = {',
+                                   'static enum power_supply_property tcpm_psy_props[] = {\n'
+                                   '\tPOWER_SUPPLY_PROP_SCOPE,')
+            text = pd.replace_once(text, '\tcase POWER_SUPPLY_PROP_ONLINE:\n\t\tret = tcpm_psy_get_online(port, val);',
+                                   '\tcase POWER_SUPPLY_PROP_SCOPE:\n'
+                                   '\t\tval->intval = POWER_SUPPLY_SCOPE_DEVICE;\n\t\tbreak;\n'
+                                   '\tcase POWER_SUPPLY_PROP_ONLINE:\n\t\tret = tcpm_psy_get_online(port, val);')
             # Sink selection may not change the native DRP source capabilities.
             text = pd.replace_once(text, 'tcpm_profile_fixed_mv(const struct pd_data *data)',
                                    'tcpm_profile_fixed_mv(const struct tcpm_port *port, const struct pd_data *data)')

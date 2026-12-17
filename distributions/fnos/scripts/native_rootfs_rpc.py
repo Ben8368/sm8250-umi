@@ -21,6 +21,9 @@ def rpc_startup_policy(units, sockets, *, grace=WEB_DAV_RPC_STARTUP_GRACE_SECOND
 # Socket creation precedes TrimRPC registration. Cold boot logs showed
 # registration panics up to 0.6 seconds after the last socket appeared.
 WEB_DAV_RPC_STARTUP = rpc_startup_policy(WEB_DAV_RPC_UNITS, WEB_DAV_RPC_SOCKETS)
+DSMGR_RPC_STARTUP = rpc_startup_policy(
+    ("rpc_broker.service", "trim_main.service"), ("rpcbroker", "trim"), grace=1,
+)
 AI_MANAGER_RPC_STARTUP = rpc_startup_policy(
     ("rpc_broker.service", "trim_main.service", "sysinfo_service.service", "usersrv.service", "resmon.service",
      "filestor_service.service"),

@@ -55,6 +55,13 @@ section 'Kernel journal (selected boot, monotonic)' journalctl -b "$boot" -k --n
 section 'Kernel ring buffer (current)' dmesg --color=never
 section 'System journal (selected boot, monotonic)' journalctl -b "$boot" --no-pager -o short-monotonic
 section 'Journal warning or higher (selected boot)' journalctl -b "$boot" -p warning --no-pager -o short-monotonic
+# Inspect local resolver state without triggering external lookups.
+section 'IPv4 default routes (current)' ip -4 route show table all default
+section 'IPv6 default routes (current)' ip -6 route show table all default
+section 'Resolver configuration (current)' cat /etc/resolv.conf
+if command -v nmcli >/dev/null; then
+    section 'Per-link DNS and gateways (current)' nmcli -f GENERAL.DEVICE,IP4.GATEWAY,IP4.DNS,IP6.GATEWAY,IP6.DNS device show
+fi
 section 'Failed units (current)' systemctl --failed --full --no-pager
 section 'Root growth and module load units (current)' systemctl --no-pager --full show \
     -p Id -p FragmentPath -p DropInPaths -p LoadState -p Result -p ConditionResult \
@@ -63,7 +70,7 @@ section 'Docker activation and control process (current)' systemctl --no-pager -
     -p Id -p FragmentPath -p DropInPaths -p ActiveState -p Result -p Listen \
     -p ExecStartPre -p ExecMainStatus -p NRestarts docker.service docker.socket
 section 'Docker service journal (selected boot)' journalctl -b "$boot" --no-pager -o short-monotonic \
-    -u docker.service -u docker.socket -u dockermgr.service -u containerd.service
+    -u docker.service -u docker.socket -u dockermgr.service -u dsmgr.service -u rpc_broker.service -u containerd.service
 section 'Kernel packages (installed or retained)' dpkg-query -W \
     -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' 'linux-image-*' 'linux-modules-*'
 section 'Installed kernel module directories' ls -1 -- /lib/modules

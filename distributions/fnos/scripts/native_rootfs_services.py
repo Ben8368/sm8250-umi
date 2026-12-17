@@ -4,7 +4,7 @@ from pathlib import Path
 
 from native_rootfs_paths import inside, replace_file
 from native_rootfs_rpc import (
-    AI_MANAGER_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
+    AI_MANAGER_RPC_STARTUP, DSMGR_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
     TRIM_SAC_RPC_STARTUP, TRIM_TFA_RPC_STARTUP, WEB_DAV_RPC_STARTUP,
 )
 from native_rootfs_webdav import initialize_webdav_config
@@ -37,6 +37,7 @@ NATIVE_SERVICE_POLICY = {
     # Type=simple marks RPC clients started before their endpoints register.
     # WebDAV needs all three permission services, not only rpc_broker's socket.
     "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_STARTUP),
+    "etc/systemd/system/dsmgr.service": ("/usr/trim/bin/dsmgr", DSMGR_RPC_STARTUP),
     "etc/systemd/system/ai_manager.service": (
         "/usr/trim/bin/ai_manager", AI_MANAGER_RPC_STARTUP),
     "etc/systemd/system/trim_sac.service": (

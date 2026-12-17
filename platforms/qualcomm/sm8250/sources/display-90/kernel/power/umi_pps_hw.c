@@ -71,8 +71,9 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 			s->ibat_ma = raw / 1000;
 	}
 	if (ret) {
-		dev_err(c->dev, "umi-pps battery sample read failed source=%s error=%d\n",
-			failed_read, ret);
+		if (c->state != PPS_WAIT_PLUG || ret != c->last_error)
+			dev_err(c->dev, "umi-pps battery sample read failed source=%s error=%d\n",
+				failed_read, ret);
 		return ret;
 	}
 	/* Validate before the deci-C -> milli-C multiplication. */
