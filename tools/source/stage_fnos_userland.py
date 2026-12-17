@@ -4,9 +4,11 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import tempfile
 import time
 import tomllib
@@ -54,11 +56,31 @@ def copy_checked(source, destination, size, digest):
 
 
 def verify(path, size, digest):
-    if path.stat().st_size != size:
-        raise ValueError(f"Size mismatch: {path}")
     with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-            raise ValueError(f"SHA-256 mismatch: {path}")
+        verify_stream(stream, size, digest, path)
+
+
+def verify_stream(stream, size, digest, label):
+    if os.fstat(stream.fileno()).st_size != size:
+        raise ValueError(f"Size mismatch: {label}")
+    stream.seek(0)
+    if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+        raise ValueError(f"SHA-256 mismatch: {label}")
+    stream.seek(0)
+
+
+def write_source(output, record):
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=output,
+                                     delete=False) as temporary:
+        temp_path = Path(temporary.name)
+        json.dump(record, temporary, indent=2)
+        temporary.write("\n")
+        temporary.flush()
+        os.fsync(temporary.fileno())
+    try:
+        temp_path.replace(output / "source.json")
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def signed_download_url(official_url):
@@ -145,6 +167,7 @@ def root_extent(stream, name, iso_size):
 
 
 def stage(lock, output, iso=None):
+    output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if iso is None:
         iso = output / lock["artifact"]
@@ -158,41 +181,53 @@ def stage(lock, output, iso=None):
                 temporary.replace(iso)
             finally:
                 temporary.unlink(missing_ok=True)
-    verify(iso, lock["bytes"], lock["sha256"])
     archive = output / lock["trimfs_archive"]
-    if archive.exists():
-        verify(archive, lock["trimfs_bytes"], lock["trimfs_sha256"])
-        return archive
-    extract_archive(iso, archive, lock["trimfs_bytes"], lock["trimfs_sha256"])
+    with iso.open("rb") as source:
+        verify_stream(source, lock["bytes"], lock["sha256"], iso)
+        if archive.exists():
+            verify(archive, lock["trimfs_bytes"], lock["trimfs_sha256"])
+        else:
+            extract_archive_stream(source, archive, os.fstat(source.fileno()).st_size,
+                                   lock["trimfs_bytes"], lock["trimfs_sha256"])
+    record = {"direct_url": lock.get("direct_url", ""), "artifact": lock.get("artifact", iso.name),
+              "official_md5": lock.get("official_md5", ""), "iso_sha256": lock["sha256"],
+              "iso_bytes": lock["bytes"], "trimfs_sha256": lock["trimfs_sha256"],
+              "trimfs_bytes": lock["trimfs_bytes"], "matches_project_lock": True}
+    write_source(output, record)
     return archive
 
 
 def extract_archive(iso, archive, expected_size=None, expected_sha=None):
     with iso.open("rb") as source:
-        position, size = root_extent(source, "trimfs.tgz", iso.stat().st_size)
-        if expected_size is not None and size != expected_size:
-            raise ValueError("ISO archive size differs from the lock")
-        source.seek(position)
-        # Copy exactly the extent without reading the next ISO block.
-        with tempfile.NamedTemporaryFile(dir=archive.parent, delete=False) as temp:
-            temporary = Path(temp.name)
-        try:
-            with temporary.open("wb") as target:
-                remaining = size
-                hashed = hashlib.sha256()
-                while remaining:
-                    data = source.read(min(1024 * 1024, remaining))
-                    if not data:
-                        raise ValueError("Truncated ISO archive extent")
-                    target.write(data)
-                    hashed.update(data)
-                    remaining -= len(data)
-            digest = hashed.hexdigest()
-            if expected_sha is not None and digest != expected_sha:
-                raise ValueError("Extracted archive SHA-256 differs from the lock")
-            temporary.replace(archive)
-        finally:
-            temporary.unlink(missing_ok=True)
+        return extract_archive_stream(source, archive, os.fstat(source.fileno()).st_size,
+                                      expected_size, expected_sha)
+
+
+def extract_archive_stream(source, archive, iso_size, expected_size=None, expected_sha=None):
+    position, size = root_extent(source, "trimfs.tgz", iso_size)
+    if expected_size is not None and size != expected_size:
+        raise ValueError("ISO archive size differs from the lock")
+    source.seek(position)
+    # Copy exactly the extent without reading the next ISO block.
+    with tempfile.NamedTemporaryFile(dir=archive.parent, delete=False) as temp:
+        temporary = Path(temp.name)
+    try:
+        with temporary.open("wb") as target:
+            remaining = size
+            hashed = hashlib.sha256()
+            while remaining:
+                data = source.read(min(1024 * 1024, remaining))
+                if not data:
+                    raise ValueError("Truncated ISO archive extent")
+                target.write(data)
+                hashed.update(data)
+                remaining -= len(data)
+        digest = hashed.hexdigest()
+        if expected_sha is not None and digest != expected_sha:
+            raise ValueError("Extracted archive SHA-256 differs from the lock")
+        temporary.replace(archive)
+    finally:
+        temporary.unlink(missing_ok=True)
     return size, digest
 
 
@@ -206,41 +241,70 @@ def iso_digests(path):
 
 
 def stage_latest(metadata, output, lock):
+    output = Path(output).resolve()
+    artifact = metadata.get("artifact", "")
+    direct_url = urlsplit(metadata.get("direct_url", ""))
+    official_md5 = metadata.get("official_md5", "")
+    stem = Path(artifact).stem
+    if (not re.fullmatch(r"[A-Za-z0-9_.-]+\.iso", artifact) or stem in ("", ".", "..")
+            or not re.fullmatch(r"[0-9a-f]{32}", official_md5)
+            or direct_url.scheme != "https" or direct_url.netloc != "iso.liveupdate.fnnas.com"
+            or not direct_url.path.startswith("/arm/iso/")
+            or direct_url.path.rsplit("/", 1)[-1] != artifact
+            or direct_url.query or direct_url.fragment):
+        raise ValueError("Invalid official ISO metadata")
     if (metadata["direct_url"] == lock["direct_url"] and
-            metadata["official_md5"] == lock["official_md5"]):
-        archive = stage(lock, output)
-        record = {**metadata, "iso_sha256": lock["sha256"], "iso_bytes": lock["bytes"],
-                  "trimfs_sha256": lock["trimfs_sha256"], "trimfs_bytes": lock["trimfs_bytes"],
-                  "matches_project_lock": True}
-    else:
-        output = output / Path(metadata["artifact"]).stem
-        output.mkdir(parents=True, exist_ok=True)
-        iso = output / metadata["artifact"]
-        if not iso.exists():
-            with tempfile.NamedTemporaryFile(dir=output, delete=False) as temp:
-                temporary = Path(temp.name)
-            try:
-                with open_download(metadata["direct_url"]) as source, temporary.open("wb") as target:
-                    total = 0
-                    while data := source.read(1024 * 1024):
-                        total += len(data)
-                        if total > 32 * 1024**3:
-                            raise ValueError("ISO exceeds download size limit")
-                        target.write(data)
-                if iso_digests(temporary)[1] != metadata["official_md5"]:
-                    raise ValueError("ISO MD5 differs from the official page")
-                temporary.replace(iso)
-            finally:
-                temporary.unlink(missing_ok=True)
-        sha, md5 = iso_digests(iso)
-        if md5 != metadata["official_md5"]:
-            raise ValueError("Cached ISO MD5 differs from the official page")
-        archive = output / "trimfs.tgz"
-        size, digest = extract_archive(iso, archive)
-        record = {**metadata, "iso_sha256": sha, "iso_bytes": iso.stat().st_size,
-                  "trimfs_sha256": digest, "trimfs_bytes": size, "matches_project_lock": False}
-    (output / "source.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    return archive
+            official_md5 == lock["official_md5"]):
+        return stage(lock, output / "locked")
+
+    cache = output / stem
+    if not cache.resolve().is_relative_to(output) or cache.resolve() == output:
+        raise ValueError("Candidate ISO cache escapes the output directory")
+    cache.mkdir(parents=True, exist_ok=True)
+    cache = cache.resolve()
+    if not cache.is_relative_to(output):
+        raise ValueError("Candidate ISO cache escapes the output directory")
+    temporary = Path(tempfile.mkdtemp(prefix=".staging-", dir=cache))
+    try:
+        iso = temporary / artifact
+        with open_download(metadata["direct_url"]) as source, iso.open("wb") as target:
+            sha, md5 = hashlib.sha256(), hashlib.md5()
+            total = 0
+            while data := source.read(1024 * 1024):
+                total += len(data)
+                if total > 32 * 1024**3:
+                    raise ValueError("ISO exceeds download size limit")
+                target.write(data)
+                sha.update(data)
+                md5.update(data)
+            target.flush()
+            os.fsync(target.fileno())
+        if md5.hexdigest() != official_md5:
+            raise ValueError("ISO MD5 differs from the official page")
+        iso_sha = sha.hexdigest()
+        record = {**metadata, "iso_sha256": iso_sha, "iso_bytes": total,
+                  "trimfs_sha256": "", "trimfs_bytes": 0,
+                  "matches_project_lock": False}
+        archive = temporary / "trimfs.tgz"
+        with iso.open("rb") as source:
+            size, digest = extract_archive_stream(source, archive, total)
+        record["trimfs_sha256"], record["trimfs_bytes"] = digest, size
+        write_source(temporary, record)
+
+        published = cache / iso_sha
+        if not published.resolve().is_relative_to(cache):
+            raise ValueError("Candidate generation escapes the output directory")
+        if published.exists():
+            verify(published / "trimfs.tgz", size, digest)
+            existing = json.loads((published / "source.json").read_text(encoding="utf-8"))
+            if existing != record:
+                raise ValueError("Cached candidate metadata differs from verified ISO")
+            return published / "trimfs.tgz"
+        temporary.rename(published)
+        return published / "trimfs.tgz"
+    finally:
+        if temporary.exists():
+            shutil.rmtree(temporary)
 
 
 def main():
@@ -256,7 +320,7 @@ def main():
     try:
         lock = read_lock()
         if args.locked or args.iso:
-            print(stage(lock, output, args.iso))
+            print(stage(lock, output / "locked", args.iso))
         else:
             print(stage_latest(fetch_latest_metadata(), output, lock))
     except (OSError, ValueError, KeyError, urllib.error.URLError) as error:

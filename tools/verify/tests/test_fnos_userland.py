@@ -78,10 +78,42 @@ class StageUserlandTests(unittest.TestCase):
             iso.write_bytes(image)
             archive = staging.stage(lock, root / "cache", iso)
             self.assertEqual(archive.read_bytes(), payload)
+            self.assertTrue((root / "cache" / "source.json").exists())
             self.assertEqual(staging.stage(lock, root / "cache", iso), archive)
             archive.write_bytes(b"corrupt")
             with self.assertRaises(ValueError):
                 staging.stage(lock, root / "cache", iso)
+
+    def test_explicit_iso_writes_provenance_and_stays_offline(self):
+        payload = b"offline archive"
+        image = fixture(payload)
+        lock = {"artifact": "test.iso", "direct_url": "https://example.invalid/test.iso",
+                "official_md5": hashlib.md5(image).hexdigest(), "bytes": len(image),
+                "sha256": digest(image), "trimfs_archive": "trimfs.tgz",
+                "trimfs_bytes": len(payload), "trimfs_sha256": digest(payload)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            iso = root / "test.iso"
+            iso.write_bytes(image)
+            with patch.object(staging, "open_download", side_effect=AssertionError("offline mode")):
+                archive = staging.stage(lock, root / "cache", iso)
+            record = json.loads((root / "cache" / "source.json").read_text())
+            self.assertEqual(record["iso_sha256"], digest(image))
+            self.assertEqual(archive.read_bytes(), payload)
+
+    def test_latest_candidate_generation_is_immutable(self):
+        image = fixture(b"generation archive")
+        metadata = {"direct_url": "https://iso.liveupdate.fnnas.com/arm/iso/new.iso",
+                    "artifact": "new.iso", "official_md5": hashlib.md5(image).hexdigest()}
+        lock = staging.read_lock()
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(staging, "open_download", return_value=io.BytesIO(image)):
+                archive = staging.stage_latest(metadata, Path(directory), lock)
+            generation = archive.parent
+            self.assertRegex(generation.name, r"^[0-9a-f]{64}$")
+            self.assertTrue((generation / "source.json").is_file())
+            self.assertEqual(json.loads((generation / "source.json").read_text())["iso_sha256"],
+                             digest(image))
 
     def test_download_rejects_wrong_digest_without_publishing(self):
         lock = {"artifact": "test.iso", "direct_url": "https://example.invalid",

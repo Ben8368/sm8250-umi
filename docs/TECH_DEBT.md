@@ -22,5 +22,6 @@
 | `distributions/fnos/scripts/tests/test_native_rootfs.py` | fnOS 维护者 | 继续扩展服务策略覆盖时拆分 RootFS staging 与服务策略夹具 |
 | `distributions/fnos/scripts/umi-ota.py` | fnOS 维护者 | OTA 策略变更时拆分检查与执行，并保持安装入口 |
 | `tools/build/kernel-release.py` | 发布维护者 | 有发布服务替身时分离证据审核与托管操作 |
+| `tools/source/stage_fnos_userland.py` | fnOS 维护者 | 下一次扩展来源发现或缓存并发校验时拆分下载、ISO 提取与来源记录 |
 | `tools/verify/docs_governance.py` | 工具维护者 | 下次扩展规则前分离文档结构与事实检查 |
 | `tools/verify/tests/test_docs_governance.py` | 工具维护者 | 下次扩展夹具时按规则类别拆分测试 |

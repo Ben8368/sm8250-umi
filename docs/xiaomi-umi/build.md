@@ -79,7 +79,7 @@ python3 -B tools/source/stage_fnos_userland.py --locked
 python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
 ```
 
-默认输出到 Git 忽略的 `out/fnos-userland/`，也可通过 `--output-dir` 指定仓库外目录。脚本记录官方 MD5 与实测 SHA-256 至 `source.json`。遇到新版本时按 ISO 文件名分目录缓存，项目来源锁不会自动更新。原生镜像仍要求锁定摘要，新版本需审阅后更新来源锁。固件须单独提供，ISO 提取不生成 Umi 固件归档。用户态和镜像不得提交或分发。
+默认输出到 Git 忽略的 `out/fnos-userland/`，也可通过 `--output-dir` 指定仓库外目录。脚本记录官方 MD5 与实测 SHA-256 至 `source.json`；`--locked` 与 `--iso` 也会写入该记录。遇到新版本时先按 ISO 文件名分目录，再按已验证 ISO SHA-256 发布不可变候选目录，避免并发运行混用 ISO 与归档；项目来源锁不会自动更新。原生镜像仍要求锁定摘要，新版本需审阅后更新来源锁。固件须单独提供，ISO 提取不生成 Umi 固件归档。用户态和镜像不得提交或分发。
 
 安装依赖：
 
