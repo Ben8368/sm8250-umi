@@ -100,8 +100,8 @@ static void test_pump_startup_transient(void)
 	clock_ms += 200;
 	tick();
 	assert(c.state == PPS_RUN && claim_owned && enable_count == 1);
-	startup_transient_status = 1;
-	startup_transient_control = 1;
+	startup_transient_status = 2;
+	startup_transient_control = 2;
 	clock_ms += 200;
 	tick();
 	assert(c.state == PPS_RUN && claim_owned && !fixed_count);
@@ -112,8 +112,8 @@ static void test_pump_startup_transient(void)
 	clock_ms += 200;
 	tick();
 	assert(c.state == PPS_RUN && enable_count == 1);
-	startup_transient_status = 1;
-	startup_transient_control = 1;
+	startup_transient_status = 2;
+	startup_transient_control = 2;
 	clock_ms = c.startup_grace_deadline;
 	tick();
 	assert(c.state == PPS_FAULT && !claim_owned && fixed_count == 1);
@@ -124,8 +124,8 @@ static void test_pump_startup_transient(void)
 	clock_ms += 200;
 	tick();
 	assert(c.state == PPS_RUN && enable_count == 1);
-	startup_transient_status = 1;
-	startup_transient_control = 1;
+	startup_transient_status = 2;
+	startup_transient_control = 2;
 	regs[0x10] = BIT(0);
 	clock_ms += 200;
 	tick();

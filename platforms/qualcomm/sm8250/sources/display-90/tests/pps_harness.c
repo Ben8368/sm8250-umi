@@ -100,11 +100,11 @@ static int regmap_read(struct regmap *map, unsigned int r, unsigned int *v) {
  *v=regs[r];
  if (r == 0x0a && startup_transient_status) {
   *v = 0x02;
-  startup_transient_status = 0;
+  startup_transient_status--;
  }
  if (r == 0x0c && startup_transient_control) {
   *v = 0x07;
-  startup_transient_control = 0;
+  startup_transient_control--;
  }
  if(r==0x0b)regs[r]&=~BIT(3); /* Watchdog timeout is read-to-clear. */
  if (bad_readback && r == 0x02) *v ^= 0x80;
