@@ -27,6 +27,7 @@
 /* USB-IF permits a 10 s SPR PPS request timeout; refresh with timing margin. */
 #define UMI_PPS_REFRESH_MS 8000
 #define UMI_PPS_START_MS 5000
+#define UMI_PPS_START_CONFIRM_MS 1000
 #define UMI_PPS_OPERATION_MS 10000
 #define UMI_PPS_MAX_SOC 95 /* LineageOS CAPACITY_TOO_HIGH_THR for Umi. */
 #define UMI_PPS_TARGET_MW 30000

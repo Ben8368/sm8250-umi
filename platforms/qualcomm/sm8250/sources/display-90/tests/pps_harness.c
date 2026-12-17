@@ -33,6 +33,7 @@ struct delayed_work { struct work_struct work; };
 static int info_count, scheduled, check_operating_power;
 #define dev_info(dev, ...) (info_count++, (void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
 #define dev_dbg(dev, ...) ((void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
+#define dev_err(dev, ...) (void)fprintf(stderr, __VA_ARGS__)
 #define dev_err_probe(d,e,...) (e)
 #define system_wq NULL
 #define msecs_to_jiffies(v) (v)
@@ -80,6 +81,7 @@ static int claim_owned, suspended, stale_contract, expired_negotiation, bad_read
 static unsigned int delayed_reg;
 static u64 read_delay_ms, request_delay_ms;
 static int voltage_requests, current_requests, pps_activations, pump_during_request, vbus_request_drop, bus_fault_during_request, disconnect_after_online_reads;
+static int startup_transient_status, startup_transient_control;
 static void pps_detach_during_online_read(struct power_supply *p, enum power_supply_property prop, int *reads_left);
 static const char *missing_property;
 static int io_fail(void) { return ++io_count == fail_at ? -EIO : 0; }
@@ -95,7 +97,16 @@ static void adc(int channel, int value) {
 static int regmap_read(struct regmap *map, unsigned int r, unsigned int *v) {
  int ret = io_fail(); if (ret) return ret;
  if (read_delay_ms && r == delayed_reg) { clock_ms += read_delay_ms; read_delay_ms=0; }
- *v=regs[r];if(r==0x0b)regs[r]&=~BIT(3); /* Watchdog timeout is read-to-clear. */
+ *v=regs[r];
+ if (r == 0x0a && startup_transient_status) {
+  *v = 0x02;
+  startup_transient_status = 0;
+ }
+ if (r == 0x0c && startup_transient_control) {
+  *v = 0x07;
+  startup_transient_control = 0;
+ }
+ if(r==0x0b)regs[r]&=~BIT(3); /* Watchdog timeout is read-to-clear. */
  if (bad_readback && r == 0x02) *v ^= 0x80;
  return 0;
 }
@@ -230,6 +241,7 @@ static void reset(void) {
  vbus_request_drop=bus_fault_during_request=0;
  delayed_reg=0;read_delay_ms=request_delay_ms=0;voltage_requests=current_requests=pps_activations=0;
  thermal_fail=thermal_delay_ms=ibus_first=ibus_second=0;
+ startup_transient_status=startup_transient_control=0;
  thermal_errno=-EIO;
  disconnect_after_online_reads=0;
  for(int i=0;i<5;i++){thermal_channels[i].index=i;thermal_mc[i]=30000;c.thermal_channels[i]=&thermal_channels[i];}
@@ -264,6 +276,7 @@ static void run(void) {
 int main(void) {
  test_current_backoff();
  test_connector_timeout();
+ test_pump_startup_transient();
  test_chip_boundary();
  test_notifications();
  test_partial_fault_snapshot();

@@ -72,6 +72,27 @@ int umi_pps_stop(struct umi_pps *c, enum umi_pps_state state, int reason)
 	return ret;
 }
 
+/* BQ25970 may report one known, non-protective register combination while
+ * its switched path settles immediately after CHG_EN. Accept it only during
+ * a short confirmation window and only after applying the normal absolute
+ * measurement limits with the derived hardware-fault bit ignored. */
+static bool umi_pps_startup_transient(struct umi_pps *c,
+		const struct umi_pps_sample *s)
+{
+	struct umi_pps_sample safe = *s;
+
+	if (c->state != PPS_RUN || !c->startup_grace_deadline ||
+	    umi_pps_now() >= c->startup_grace_deadline ||
+	    s->fault_raw || s->latched_raw || (s->watchdog_raw & BIT(3)) ||
+	    s->alarm_raw != 0x06 || s->status_raw != 0x02 ||
+	    s->control_raw != 0x07)
+		return false;
+	safe.fault = 0;
+	return umi_pps_sample_ok(&safe, c->max_bat_mv, c->request_ma,
+				 c->request_mv, false) &&
+		s->vbus_mv * s->ibus_ma <= c->power.target_mw * 1000;
+}
+
 static int umi_pps_begin(struct umi_pps *c, struct umi_pps_sample *s)
 {
 	int ret, mv, ma;
@@ -422,6 +443,11 @@ void umi_pps_work(struct work_struct *work)
 				 s.vbus_mv, c->request_mv, s.vbat_mv, s.pump_vbat_mv);
 			goto out;
 		}
+		if (umi_pps_startup_transient(c, &s)) {
+			dev_info(c->dev, "umi-pps waiting for pump startup status status=0x%02x alarm=0x%02x control=0x%02x ibus_ma=%d\n",
+				 s.status_raw, s.alarm_raw, s.control_raw, s.ibus_ma);
+			goto out;
+		}
 		if (umi_pps_thermal_only(&s, c->max_bat_mv, c->request_ma, c->request_mv))
 			goto thermal_pause;
 		dev_err(c->dev, "umi-pps sample rejected stage=before_control online=%d present=%d good=%d temp_decic=%d soc=%d thermal_bat_ma=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d\n",
@@ -487,6 +513,7 @@ void umi_pps_work(struct work_struct *work)
 			if (ret)
 				goto fail;
 			c->state = PPS_RUN;
+			c->startup_grace_deadline = umi_pps_now() + UMI_PPS_START_CONFIRM_MS;
 			dev_info(c->dev, "umi-pps pump enabled request_mv=%d request_ma=%d\n",
 				 c->request_mv, c->request_ma);
 			goto out;
@@ -580,6 +607,7 @@ request:
 	}
 	if (ret)
 		goto fail;
+	c->startup_grace_deadline = 0;
 	fail_stage = "watchdog_verify";
 	ret = umi_pps_validate_cycle(c);
 	if (ret)

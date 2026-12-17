@@ -92,3 +92,42 @@ static void test_connector_timeout(void)
 	tick();
 	assert(c.state == PPS_SETTLE && enable_count == 1);
 }
+
+static void test_pump_startup_transient(void)
+{
+	reset();
+	begin();
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && claim_owned && enable_count == 1);
+	startup_transient_status = 1;
+	startup_transient_control = 1;
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && claim_owned && !fixed_count);
+
+	/* The same raw combination after the bounded window is a fault. */
+	reset();
+	begin();
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+	startup_transient_status = 1;
+	startup_transient_control = 1;
+	clock_ms = c.startup_grace_deadline;
+	tick();
+	assert(c.state == PPS_FAULT && !claim_owned && fixed_count == 1);
+
+	/* A real protection bit is never masked by the startup exception. */
+	reset();
+	begin();
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+	startup_transient_status = 1;
+	startup_transient_control = 1;
+	regs[0x10] = BIT(0);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_FAULT && !claim_owned && fixed_count == 1);
+}
