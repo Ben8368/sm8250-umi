@@ -69,13 +69,34 @@ printf '%s:ubwc_config.c\t%s\treviewed-skip\tNative DSI port handles UBWC; prese
     "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
 for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
         0072-scsi-ufs-distinguish-undefined-clock-wait.patch \
-        0073-pci-pwrctrl-expose-pwrseq-config.patch; do
+        0073-pci-pwrctrl-expose-pwrseq-config.patch \
+        0077-scsi-ufs-qcom-fix-sequential-read-variance.patch \
+        0079-scsi-ufs-qcom-enable-auto-hibern8-clock-request.patch \
+        0080-sched-fair-skip-misfit-load-when-dst-cannot-help.patch \
+        0081-sched-fair-skip-active-balance-for-dequeued-task.patch; do
     patch_path="$port/patches/sm8250-6.18/$name"
     patch_sha=$(sha256sum < "$patch_path")
     patch_sha=${patch_sha%% *}
     reason='Required Umi runtime patch'
-    if [[ $name == 0073-* ]]; then
-        reason='Allow built-in PCI power sequencing for QCA6390 WLAN'
+    expected_sha=
+    case "$name" in
+        0073-*) reason='Allow built-in PCI power sequencing for QCA6390 WLAN' ;;
+        0077-*)
+            reason='Upstream b2ededcb271b37510366cbf6853be193d681ba5c widens UFS devfreq hysteresis'
+            expected_sha=14a11668eea9f68f1fa6f83368ee4dc6dd97ce6350c9044898bbc5353ddd3e31 ;;
+        0079-*)
+            reason='Upstream 76417038c4d61fc3d407625c0b9332942f13e142 enables clock requests on AH8-capable hosts'
+            expected_sha=1149aeda04060afa92929d1d7ce3c029e7a645905b5b4785b9cca6cc28928ffe ;;
+        0080-*)
+            reason='Upstream 0fbd428d078876cefe908efdbee47a4d5adc5f24 gates misfit accounting by destination capacity'
+            expected_sha=a984bcc63de400b8020caee41d26b10326bf035873dc25309d7d9b6c157ba207 ;;
+        0081-*)
+            reason='Upstream cdd9e37ed46ac1a80c1c9d4ec430096a0f1c419c skips active balance when the source task is dequeued'
+            expected_sha=8b13e7e1b993b149d7708f46ece335be3401ebb2b78f8c68ee2a8321941b7bb2 ;;
+    esac
+    if [[ -n $expected_sha && $patch_sha != "$expected_sha" ]]; then
+        printf '%s\t%s\tconflict\tUpstream patch digest mismatch\n' "$name" "$patch_sha" >> "$patch_manifest"
+        exit 1
     fi
     if git -C linux apply --reverse --check -- "$patch_path" 2>/dev/null; then
         status=already-present

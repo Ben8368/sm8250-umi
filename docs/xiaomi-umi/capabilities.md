@@ -22,6 +22,7 @@
 | usb-ncm-acm | USB 设备模式 NCM（172.16.42.1）与 ACM 日志 | 已验证（限定环境） | [真机验收](../flash-acceptance.md)、[运维](operations.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | 历史原生镜像与 2026-12-09 私有 ISO 用户态包均观察到 NCM/ACM；ACM 只读日志，不提供 shell |
 | usb-host | USB Host 与设备模式往返 | 已实现待验证 | [验收步骤](../flash-acceptance.md#usb-host-与设备模式往返) | 外接盘读取与切回 NCM/ACM 待真机往返 |
 | wifi-bluetooth | QCA6390 WiFi 与蓝牙 | 已实现待验证 | [蓝牙验收步骤](../flash-acceptance.md) | 原生 fnOS 的真机结果本仓库未记录（UNKNOWN）；外部 Debian 记录见文末 |
+| kernel-runtime-tuning | UFS Auto Hibern8 时钟请求、MGLRU 和公平调度修复 | 已实现待验证 | [逐项验收](../flash-acceptance.md#ufs内存回收与-cpu-调度) | 默认原生内核。AH8 时钟请求取决于控制器能力位和 quirk。三项真机验收均为 NOT RUN |
 | gpu-adreno650 | Adreno 650 渲染（Turnip） | 已实现待验证 | [RAM 探针](ram-probe.md) | RAM 探针可查 GPU 芯片 ID；默认 OPP 上限与热管理 UNKNOWN（R-004） |
 | venus-codec | Venus 视频编解码 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[overlay](../rootfs-overlays.md) | 发行版集成可选；OTA 后硬件转码失败；完整回归未通过 |
 | docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md)、[刷写验收](../flash-acceptance.md) | 2026-12-10 源码 `18a4575` 真机在用户配置存储后：`docker.service` active/running、Docker 28.2.2 API 可用、数据根 `/vol1/docker`、`overlay2`，0 镜像/容器；`docker.socket` inactive 且无 failed units。后续 `2eb66a4` 全量刷写后仍在首次配置、未选择存储空间，`dockermgr --prepare-docker-config` 退出 1 并跳过 daemon，属未配置门禁，未据此判 Docker 故障；未运行容器、拉取镜像或验证重启恢复 |

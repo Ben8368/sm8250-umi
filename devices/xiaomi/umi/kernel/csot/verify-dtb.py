@@ -59,6 +59,14 @@ else:
 require(get('/', 'model') == 'Xiaomi Mi 10 (CSOT)', 'panel variant')
 require(modem_profile in ('0', '1'), 'modem selector')
 if not lab:
+    rc0 = '/soc@0/pcie@1c00000'
+    smmu_path = '/soc@0/iommu@15000000'
+    smmu = phandle(smmu_path)
+    # Linux 6.18 of_map_id() still expects four cells per entry. The
+    # Qualcomm PCIe driver accepts this legacy layout with a two-cell SMMU.
+    require(get(rc0, 'status') == 'okay' and get(smmu_path, '#iommu-cells', 'u') == '2'
+            and get(rc0, 'iommu-map', 'u') == f'0 {smmu} 7168 1 256 {smmu} 7169 1',
+            'QCA6390 RC0 requester IDs and Linux 6.18 IOMMU map')
     rc2 = '/soc@0/pcie@1c10000'
     if modem_profile == '1':
         gic = '/soc@0/interrupt-controller@17a00000'
@@ -66,7 +74,6 @@ if not lab:
         power = node('umi_sdx55_power')
         require(get(rc2, 'status') == 'okay' and 'xiaomi,flashless-sdx55' in properties(rc2)
                 and get('/soc@0/phy@1c16000', 'status') == 'okay', 'LTE PCIe RC2/PHY')
-        smmu = phandle('/soc@0/iommu@15000000')
         require(get(rc2, 'iommu-map', 'u') == f'0 {smmu} 7424 1 256 {smmu} 7425 1',
                 'LTE RC2 requester IDs and SMMU stream IDs')
         require(get(rc2, 'msi-parent', 'u') == phandle(gic) and 'msi-controller' in properties(gic)

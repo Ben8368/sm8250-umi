@@ -57,6 +57,14 @@ USB 设备控制器在切回设备模式时重新触发 NCM 和 ACM 服务。保
 
 系统盘容量划分参见 [Umi 存储布局](umi-storage-layout.md)。在已切分的 64 GiB 布局上，原生镜像首次启动时自动将根 Btrfs 扩至现有分区边界。
 
+### UFS、内存回收与 CPU 调度
+
+使用同一份默认 `csot-90` 构建逐项验收。每项记录实际负载、持续时间、执行结果和对应 kernel journal 时间段，按 [证据模板](templates/evidence-record.md) 绑定设备、Boot ID、源码及产物摘要。
+
+- **Auto Hibern8**。读取 Qualcomm UFS 控制器的 `auto_hibern8`，记录计时器微秒值或返回的错误。计时器反映 AH8 配置，时钟请求和节能收益需要对应的硬件证据。重复空闲后读取获准使用的测试文件，再重启确认 UFS LUN 与 Btrfs 根卷可用。记录是否出现 UFS 超时、链路重置或块设备 I/O 错误。
+- **MGLRU**。确认 `/sys/kernel/mm/lru_gen/enabled` 的最低位为 1，记录 `/proc/swaps` 和 `/proc/pressure/memory`。使用可结束的容器负载产生内存压力，记录 zram 使用量、回收压力、OOM 事件和 NAS 服务响应。
+- **调度**。在相同 CPU 频率策略、温控和服务负载下运行 NAS 并发任务，记录吞吐和交互延迟。采集 `/proc/pressure/cpu`，需要排查迁核时记录 `sched_migrate_task` 和唤醒到运行的延迟。用前一已验收构建的同负载记录对照性能。
+
 ### 影视硬件转码与相册推理
 
 原生 fnOS 的影视服务会创建 OpenCL 图像。在已安装的 Umi 上运行 [check-media-opencl.sh](../tools/verify/check-media-opencl.sh)。脚本使用 `mediasrv` 正在使用的挂载命名空间和加速环境，验证 NV12 经 OpenCL 上传和下载后由 Qualcomm Venus 编码，再以带音轨的 HLS 输出验证封装。两种输出都须能解码回 16 帧。然后在飞牛影视中选定低于源分辨率的画质，确认实际影片持续播放，并查看 `/usr/trim/logs/mediasrv.log` 和同一时间的内核日志。

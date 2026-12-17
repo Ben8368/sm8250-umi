@@ -16,3 +16,8 @@
 devices/xiaomi/umi/kernel/csot/rx1619-telemetry-epoch.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0076-dma-qcom-gpi-add-sm8250-wrap1.patch whitespace=-space-before-tab
 devices/xiaomi/umi/kernel/csot/csot-panel-brightness.patch whitespace=-space-before-tab
+distributions/fnos/kernel/0078-btrfs-restore-abort-on-inode-update-failure.patch whitespace=-space-before-tab,-blank-at-eol
+platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0077-scsi-ufs-qcom-fix-sequential-read-variance.patch whitespace=-space-before-tab,-blank-at-eol
+platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0079-scsi-ufs-qcom-enable-auto-hibern8-clock-request.patch whitespace=-space-before-tab,-blank-at-eol
+platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0080-sched-fair-skip-misfit-load-when-dst-cannot-help.patch whitespace=-space-before-tab,-blank-at-eol
+platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0081-sched-fair-skip-active-balance-for-dequeued-task.patch whitespace=-space-before-tab,-blank-at-eol

@@ -38,6 +38,8 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 
 `auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
 
+原生 CSOT 构建校验 QCA6390 所在的 PCIe RC0 使用四单元 `iommu-map`。6.18.68 的 Qualcomm PCIe 驱动支持五单元格式，但 OF 核心的 `of_map_id()` 仍按四单元解析。切换格式前须确认 OF 核心与 IOMMU 调用方均支持新格式，并验证真机 Wi-Fi 枚举及 DMA。[OF 上游改动](https://github.com/gregkh/linux/commit/ccb2fd725d411265df8f7ce12a66c226b16014e6) · [SM8250 DTS 上游改动](https://github.com/gregkh/linux/commit/c41749e9554d4e03e7074f5d1e46140bc4ac77bd)
+
 ```bash
 ./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto
 ```
