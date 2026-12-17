@@ -69,6 +69,18 @@ unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
 
 原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。先从 ISO 提取该归档，再用[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验。Rockchip 磁盘镜像不作为构建输入。
 
+可用 Python 3.11+ 从官网页面发现当前 UEFI ARM ISO，调用官网的下载签名接口并提取归档。临时签名地址仅在内存中使用。
+
+```bash
+python3 -B tools/source/stage_fnos_userland.py
+# 仅使用项目锁定版本
+python3 -B tools/source/stage_fnos_userland.py --locked
+# 已有官方 ISO 时可离线提取
+python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
+```
+
+默认输出到 Git 忽略的 `out/fnos-userland/`，也可通过 `--output-dir` 指定仓库外目录。脚本记录官方 MD5 与实测 SHA-256 至 `source.json`；`--locked` 与 `--iso` 也会写入该记录。遇到新版本时先按 ISO 文件名分目录，再按已验证 ISO SHA-256 发布不可变候选目录，避免并发运行混用 ISO 与归档；项目来源锁不会自动更新。原生镜像仍要求锁定摘要，新版本需审阅后更新来源锁。固件须单独提供，ISO 提取不生成 Umi 固件归档。用户态和镜像不得提交或分发。
+
 安装依赖：
 
 ```bash
