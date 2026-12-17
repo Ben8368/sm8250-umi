@@ -1,6 +1,6 @@
 # 小米 10 原生 fnOS 真机验收
 
-`native` 可直接使用本地编译并锁定来源和摘要的内核包，也可使用 CI 产物。默认完整包含 `dtbo.img`、`boot.img`、`rootfs.img`、`lineage-dtbo.json` 和 `SHA256SUMS`。`boot.img`、`rootfs.img` 绑定同一个根 UUID。构建时从 LineageOS 官方 Umi 发布源解析当时最新的 DTBO、验证大小与官方 SHA-256，并用本次装配的 DTB 保护性检查全部 overlay；任一步失败都不出包。构建和 CI 不写真机。
+`native` 可直接使用本地编译并锁定来源和摘要的内核包，也可使用 CI 产物。默认完整包含 `dtbo.img`、`boot.img`、`rootfs.img`、`rootfs.simg`、`lineage-dtbo.json` 和 `SHA256SUMS`。`boot.img`、`rootfs.img` 绑定同一个根 UUID。构建时从 LineageOS 官方 Umi 发布源解析当时最新的 DTBO、验证大小与官方 SHA-256，并用本次装配的 DTB 保护性检查全部 overlay；任一步失败都不出包。构建和 CI 不写真机。
 
 ## 开发刷写
 
@@ -10,9 +10,9 @@
 
 用户要求全量刷入时，直接写入项目完整镜像并重启。RAM 探针不能代替刷写。
 
-全量刷写依次执行 `dtbo → userdata → boot → reboot`。每一步成功后继续。使用项目随包镜像。禁止刷入 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。
+全量刷写依次执行 `dtbo → boot → userdata → reboot`。每一步成功后继续。使用项目随包镜像。禁止刷入 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。
 
-`rootfs.img` 通常远大于 fastboot 的 `max-download-size`。**不要直接用 `-S` 刷 raw 镜像**：当镜像小于目标分区时，fastboot 会在分片前执行 AVB footer 拷贝，把整个 raw 镜像读入内存；多 GiB 镜像会以 `fastboot: error: Failed reading from userdata` 失败，`-S` 的大小不影响这一步。先把 raw 镜像转成 Android sparse 镜像（`img2simg`，Debian/Ubuntu 包 `android-sdk-libsparse-utils`；macOS 可在 Linux VM 中执行，或使用仓库脚本）：
+构建会将通过验证的 `rootfs.img` 转为 `rootfs.simg` 并记录两者摘要。刷写使用随包的 `rootfs.simg`。旧包缺少 sparse 镜像时，可在 Linux 上安装 `android-sdk-libsparse-utils` 后转换：
 
 ```bash
 bash distributions/fnos/scripts/make-sparse-image.sh rootfs.img
@@ -22,8 +22,8 @@ sparse 镜像的 chunk 默认不超过 64 MiB，fastboot 会按 `max-download-si
 
 ```bash
 fastboot flash dtbo dtbo.img &&
-  fastboot flash userdata rootfs.simg &&
   fastboot flash boot boot.img &&
+  fastboot flash userdata rootfs.simg &&
   fastboot reboot
 ```
 

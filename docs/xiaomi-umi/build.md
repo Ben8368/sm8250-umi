@@ -18,7 +18,7 @@
 
 当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](../flash-acceptance.md) 与 [`umi-storage-layout.md`](../umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
 
-完整输出包含 `boot.img`、`rootfs.img`、`dtbo.img`、`lineage-dtbo.json`、`SHA256SUMS` 和 `FLASH.md`。获得明确授权后，按随包文档执行 `dtbo → userdata → boot`，不要求 RAM 探针。保留 Android 时改用 [RAM 探针](ram-probe.md)。
+完整输出包含 `boot.img`、`rootfs.img`、`rootfs.simg`、`dtbo.img`、`lineage-dtbo.json` 和 `SHA256SUMS`、`FLASH.md`。构建验证 raw RootFS 后自动生成刷写用 sparse 镜像。获得明确授权后，按随包文档执行 `dtbo → boot → userdata → reboot`。保留 Android 时改用 [RAM 探针](ram-probe.md)。
 
 若使用 CI 清单（含源码仓库、分支、SHA、profile、Run ID、Attempt、包摘要）：
 
@@ -86,7 +86,7 @@ python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-guestfs libguestfs-tools btrfs-progs rsync \
-  mkbootimg cpio kmod initramfs-tools-core uuid-runtime
+  mkbootimg cpio kmod initramfs-tools-core uuid-runtime android-sdk-libsparse-utils
 ```
 
 构建机还需可用的 libguestfs appliance 内核。工作目录使用原生 Linux 文件系统，不要放在 WSL 的 `/mnt/c`、`/mnt/d` 等挂载点。

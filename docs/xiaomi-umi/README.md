@@ -65,7 +65,7 @@
 
 ### 绝对不要擦除的分区
 
-原生完整包在获授权后写入 `dtbo`、`userdata`、`boot`；历史 Debian 通常写 `boot`/`userdata` 并刷回原厂 `dtbo`。以下分区一旦擦除，**基带 / IMEI / WiFi 出厂 MAC 会永久丢失且无法恢复**：
+原生完整包在获授权后依次写入 `dtbo`、`boot`、`userdata` 并重启；历史 Debian 通常写 `boot`/`userdata` 并刷回原厂 `dtbo`。以下分区一旦擦除，**基带 / IMEI / WiFi 出厂 MAC 会永久丢失且无法恢复**：
 
 ```text
 modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
