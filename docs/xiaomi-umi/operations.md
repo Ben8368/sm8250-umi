@@ -54,6 +54,20 @@ ls -l /var/lib/systemd/pstore/
 
 ACM 枚举前的内核记录会在 journald 收录后由调试镜像回放。固件或 Bootloader 输出、未进入 journal 的应用日志，以及已轮转记录不在该流中。
 
+## 充电长测日志
+
+`native-debug` 与 `native-local-debug` 镜像会自动运行 `umi-charge-recorder.service`。记录保存在 `/var/log/umi-charge/<boot-id>/`，每个启动单独编号分卷，按 2 秒间隔持久化内核环缓冲区和 USB-PD TCPM 记录。设备连接墙充时不需要电脑或串口采集器。
+
+开始长测前确认服务运行并查看剩余空间：
+
+```bash
+systemctl status umi-charge-recorder.service
+df -h /var/log
+find /var/log/umi-charge -maxdepth 2 -type f -printf '%P %s bytes\n'
+```
+
+日志约达到 1 GiB 或系统剩余空间低于 1 GiB 时，采集器停止且不删除旧分卷。文件中的 `INCOMPLETE` 表示发生序号缺口、TCPM 缓冲区溢出或存储限制；出现时本次记录不能视为完整。原始日志含设备状态，应保留在本机并在分享前审查。
+
 ## 安装后检查
 
 至少确认以下项目，并保留镜像摘要、源码提交、Linux 提交和实际结果：

@@ -15,6 +15,20 @@ static void pps_detach_during_online_read(struct power_supply *p,
 
 static void test_detach_during_request(void)
 {
+	/* The initial ONLINE and battery read succeed, then contract_caps
+	 * observes a disconnected port. A live mismatch must still fault.
+	 */
+	reset();
+	run();
+	disconnect_after_online_reads = 3;
+	tick();
+	assert(c.state == PPS_WAIT_PLUG && !c.last_error && !claim_owned);
+	reset();
+	run();
+	pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] -= 20000;
+	tick();
+	assert(c.state == PPS_FAULT && c.last_error == -EPROTO && !claim_owned);
+
 	reset();
 	run();
 	disconnect_after_online_reads = 5;

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Archive Umi charging test kernel and TCPM logs
+ConditionPathExists=/etc/umi-build/usb-full-journal
+After=local-fs.target sys-kernel-debug.mount
+Wants=sys-kernel-debug.mount
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/umi-charge-recorder
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=75
+LogsDirectory=umi-charge
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

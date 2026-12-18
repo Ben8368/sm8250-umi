@@ -62,7 +62,7 @@ struct umi_pps {
 	bool claimed, configured, pps, removing, stop_pending, manual_stop;
 	bool suspended, resume_pps;
 	u64 deadline, start_deadline, startup_grace_deadline, taper_start;
-	u64 last_pps_request_ms, last_current_step_ms;
+	u64 last_pps_request_ms, last_current_step_ms, last_raise_ms;
 	int request_mv, request_ma, max_bat_mv;
 	int last_error;
 	unsigned int startup_deferrals;

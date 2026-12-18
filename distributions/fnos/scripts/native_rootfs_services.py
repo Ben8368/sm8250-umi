@@ -57,7 +57,12 @@ NATIVE_SERVICE_POLICY = {
         # dockerd does not need DNS to start; the donor wait script delays boot
         # and emits an error on Umi's intentionally DNS-free USB network.
         "[Service]\nExecStartPre=\n"
+        "ExecStart=\n"
+        "ExecStart=/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock --userland-proxy-path=/usr/bin/docker-proxy\n"
         "ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n"
+        # Keep a damaged runtime visible. A missing executable must fail
+        # the start without triggering a restart loop.
+        "RestartPreventExitStatus=203\n"
         "ExecStop=\n"
         "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
         "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),

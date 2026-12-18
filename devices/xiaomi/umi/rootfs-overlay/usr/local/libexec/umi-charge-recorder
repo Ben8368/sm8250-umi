@@ -1,0 +1,146 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Drain the destructive TCPM debugfs reader and an independent kmsg cursor."""
+import errno
+import os
+from pathlib import Path
+import shutil
+import signal
+import time
+
+ROOT = Path("/var/log/umi-charge")
+USB = Path("/sys/kernel/debug/usb")
+RESERVE = 1024 ** 3
+BUDGET = 1024 ** 3
+CHUNK = 16 * 1024 ** 2
+
+
+class Archive:
+    def __init__(self, root, boot):
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root = root
+        self.total = sum(f.stat().st_size for f in root.glob("*/*.log"))
+        self.folder = root / boot
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        self.stream = None
+        self.part = max((int(f.stem) for f in self.folder.glob("*.log")
+                         if f.stem.isdigit()), default=0)
+
+    def last_sequence(self):
+        for path in sorted(self.folder.glob("*.log"), reverse=True):
+            for line in reversed(path.read_bytes().splitlines(keepends=True)):
+                if line.startswith(b"K ") and line.endswith(b"\n"):
+                    return int(line.split(b",", 2)[1])
+        return -1
+
+    def write(self, data):
+        if self.stream is None or self.stream.tell() + len(data) > CHUNK:
+            self.close()
+            while True:
+                self.part += 1
+                path = self.folder / f"{self.part:06}.log"
+                try:
+                    self.stream = path.open("xb")
+                    break
+                except FileExistsError:
+                    continue
+        self.stream.write(data)
+        self.total += len(data)
+
+    def sync(self):
+        if self.stream:
+            self.stream.flush()
+            os.fsync(self.stream.fileno())
+
+    def close(self):
+        if self.stream:
+            self.sync()
+            self.stream.close()
+            self.stream = None
+
+    def check_space(self):
+        if self.total >= BUDGET or shutil.disk_usage(self.root).free < RESERVE:
+            if self.stream is not None:
+                self.write(b"INCOMPLETE storage limit reached\n")
+            print("Charge archive stopped at storage limit", flush=True)
+            raise SystemExit(75)
+
+
+def poll_kernel(fd, archive, last):
+    for _ in range(4096):
+        try:
+            record = os.read(fd, 65536)
+        except BlockingIOError:
+            break
+        except OSError as exc:
+            if exc.errno != errno.EPIPE:
+                raise
+            archive.write(b"INCOMPLETE kmsg overrun\n")
+            continue
+        if not record:
+            break
+        seq = int(record.split(b",", 2)[1])
+        if seq <= last:
+            continue
+        if seq != last + 1:
+            archive.write(f"INCOMPLETE kmsg sequence {last} -> {seq}\n".encode())
+        archive.write(b"K " + record)
+        last = seq
+    return last
+
+
+def poll_tcpm(usb, archive):
+    ports = sorted(usb.glob("tcpm-*/log"))
+    for path in ports:
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            archive.write(f"INCOMPLETE {path.name} errno={exc.errno}\n".encode())
+            continue
+        if data:
+            archive.write(b"T " + data.replace(b"\n", b"\nT ").removesuffix(b"T "))
+            if b"overflow" in data:
+                archive.write(b"INCOMPLETE TCPM overflow\n")
+    return bool(ports)
+
+
+def main():
+    os.umask(0o077)
+    stopping = False
+
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    archive = Archive(ROOT, boot)
+    fd = os.open("/dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
+    # On a service restart keep the old segments immutable. Replay only
+    # records after the last durable kmsg sequence in the prior segment.
+    last = archive.last_sequence()
+    available = None
+    next_status = 0
+    try:
+        archive.check_space()
+        archive.write(f"BEGIN boot={boot} uptime={time.monotonic():.3f}\n".encode())
+        while True:
+            archive.check_space()
+            last = poll_kernel(fd, archive, last)
+            present = poll_tcpm(USB, archive)
+            if present != available or time.monotonic() >= next_status:
+                next_status = time.monotonic() + 60
+                archive.write(f"TCPM available={present} uptime={time.monotonic():.3f}\n".encode())
+                available = present
+            if stopping:
+                archive.write(f"END uptime={time.monotonic():.3f}\n".encode())
+                break
+            archive.sync()
+            time.sleep(2)
+    finally:
+        os.close(fd)
+        archive.close()
+
+
+if __name__ == "__main__":
+    main()

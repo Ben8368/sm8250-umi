@@ -316,9 +316,19 @@ static inline int umi_pps_power_next_mv(const struct umi_pps_sample *s,
 		return -1;
 	if (p->filtered_mw > p->target_mw + UMI_PPS_POWER_BAND_MW)
 		next = mv - UMI_PPS_STEP_MV;
-	/* Follow twice the measured battery voltage plus the existing pump
-	 * headroom. Do not raise VBUS above that point to chase input power.
+	/* Correct only verified loaded cable drop. Keep the pump-side
+	 * headroom unchanged and never compensate a full-current source.
+	 * Leave a 100 mV margin and limit compensation to six PPS steps.
 	 */
+	if (s->switching && !s->alarm && !s->bus_low && !s->bus_high &&
+	    s->ibus_ma >= 1000 && s->ibus_ma < max_ma - 200 &&
+	    umi_pps_control_vbat(s) < max_bat_mv - 100 && !p->steady &&
+	    p->filtered_mw < p->target_mw - UMI_PPS_POWER_BAND_MW) {
+		int drop = umi_pps_min(120, umi_pps_max(0, mv - s->vbus_mv - 100));
+
+		target = umi_pps_min(target + drop / UMI_PPS_STEP_MV * UMI_PPS_STEP_MV,
+				     umi_pps_min(c->max_mv, UMI_PPS_MAX_MV));
+	}
 	if (mv > target)
 		next = umi_pps_min(next, umi_pps_max(target, mv - UMI_PPS_STEP_MV));
 	else

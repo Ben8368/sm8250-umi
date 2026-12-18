@@ -1,6 +1,7 @@
 """Stage profile fragments only inside build.sh's new Linux work directory."""
 import os
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +25,10 @@ lab = os.environ.get('CSOT_LAB', '0') == '1'
 steps = ['60-display.py', '10-pd.py', '20-pps.py', '30-watchdog.py']
 if lab:
     steps = ['10-pd.py', '20-pps.py', '30-watchdog.py', '40-nfc.py', '50-wireless-rx.py', '60-display.py']
+if not lab:
+    subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
+                    '--no-backup-if-mismatch', '-i', here / 'umi-ufs-exfat.patch'],
+                   cwd=linux, check=True)
 if os.environ.get('CSOT_TOUCH') == 'st-fts':
     steps.append('65-touch.py')
 if os.environ.get('CSOT_AUDIO') == '1':

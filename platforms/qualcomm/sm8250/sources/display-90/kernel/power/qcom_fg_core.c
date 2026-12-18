@@ -523,16 +523,18 @@ static int qcom_fg_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-/* Optional: Get charger power supply for status checking */
-chip->chg_psy = devm_power_supply_get_by_reference(chip->dev,
-						    "power-supplies");
-if (IS_ERR(chip->chg_psy)) {
-	if (PTR_ERR(chip->chg_psy) == -EPROBE_DEFER)
-		return -EPROBE_DEFER;
-	dev_warn(chip->dev, "Failed to get charger supply: %ld\n",
-		 PTR_ERR(chip->chg_psy));
-	chip->chg_psy = NULL;
-}
+	/* The Umi board may report status through the wired owner instead. */
+	if (device_property_present(chip->dev, "power-supplies")) {
+		chip->chg_psy = devm_power_supply_get_by_reference(chip->dev,
+								 "power-supplies");
+		if (IS_ERR(chip->chg_psy)) {
+			if (PTR_ERR(chip->chg_psy) == -EPROBE_DEFER)
+				return -EPROBE_DEFER;
+			dev_warn(chip->dev, "Failed to get charger supply: %ld\n",
+				 PTR_ERR(chip->chg_psy));
+			chip->chg_psy = NULL;
+		}
+	}
 
 	if (chip->chg_psy) {
 		INIT_DELAYED_WORK(&chip->status_changed_work,

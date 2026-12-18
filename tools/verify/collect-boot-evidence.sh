@@ -75,6 +75,10 @@ section 'Kernel packages (installed or retained)' dpkg-query -W \
     -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' 'linux-image-*' 'linux-modules-*'
 section 'Installed kernel module directories' ls -1 -- /lib/modules
 section 'Journal disk usage' journalctl --disk-usage
+if [[ -d /var/log/umi-charge ]]; then
+    section 'Charge archive inventory (all retained boots)' find /var/log/umi-charge -type f -name '*.log' -printf '%P %s bytes\n'
+    section 'Charge recorder state' systemctl show umi-charge-recorder.service -p ActiveState -p Result -p ExecMainStatus
+fi
 section 'Journald configuration' systemd-analyze cat-config systemd/journald.conf
 section 'Block devices (bytes) and SCSI addresses' lsblk --json --bytes -o NAME,KNAME,PATH,TYPE,SIZE,MODEL,HCTL,PARTLABEL,FSTYPE,MOUNTPOINTS
 section 'Block device read-only state' lsblk --bytes -o NAME,SIZE,TYPE,RO,HCTL,PARTLABEL

@@ -1,0 +1,30 @@
+Avoid probing Umi's reserved UFS LUNs as removable exFAT media.
+Keep all filesystem checks for USB disks and the main UFS LUN.
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/fs/exfat/super.c
++++ b/fs/exfat/super.c
+@@ -20,0 +21,2 @@
++#include <linux/of.h>
++#include <scsi/scsi_device.h>
+@@ -657,0 +659,17 @@
++static bool umi_reserved_ufs(struct block_device *bdev)
++{
++	struct device *dev = disk_to_dev(bdev->bd_disk)->parent;
++	struct scsi_device *sdev;
++
++	if (!dev || !of_machine_is_compatible("xiaomi,umi") ||
++	    !scsi_is_sdev_device(dev))
++		return false;
++	sdev = to_scsi_device(dev);
++	if (sdev->channel || sdev->id || !sdev->lun || sdev->lun > 5)
++		return false;
++	for (dev = dev->parent; dev; dev = dev->parent)
++		if (of_device_is_compatible(dev->of_node, "qcom,sm8250-ufshc"))
++			return true;
++	return false;
++}
++
+@@ -666,0 +686,2 @@
++	if (umi_reserved_ufs(sb->s_bdev))
++		return -EINVAL;

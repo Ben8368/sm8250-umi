@@ -74,6 +74,7 @@ int umi_pps_stop(struct umi_pps *c, enum umi_pps_state state, int reason)
 	c->last_error = ret ? ret : reason;
 	c->configured = false;
 	c->taper_start = 0;
+	c->last_raise_ms = 0;
 	dev_info(c->dev, "umi-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
 		 c->state, reason, pump_ret, pd_ret, c->claimed);
 	return ret;
@@ -252,9 +253,9 @@ void umi_pps_work(struct work_struct *work)
 	struct umi_pps *c = container_of(to_delayed_work(work), struct umi_pps, work);
 	struct umi_pps_sample s = {};
 	u64 now;
-	int ret = 0, online, next, control_ma;
+	int ret = 0, online, next, control_ma, previous_mv;
 	const char *fail_stage = "online";
-	bool changed, backed_off = false;
+	bool changed, backed_off = false, contract_mismatch = false;
 
 	mutex_lock(&c->lock);
 	c->thermal_read_timeout = false;
@@ -358,6 +359,11 @@ void umi_pps_work(struct work_struct *work)
 	}
 	fail_stage = "contract_caps";
 	ret = umi_pps_contract(c);
+	/* The cable can disappear between ONLINE and the contract reads.
+	 * Only this pre-sample check may classify EPROTO as a detach, and
+	 * only after TCPM and SMB5 independently confirm loss of input.
+	 */
+	contract_mismatch = ret == -EPROTO && s.online == PPS_PROGRAMMABLE;
 	if (!ret)
 		ret = umi_pps_caps(c);
 	if (!ret && (c->request_mv < c->caps.min_mv || c->request_mv > c->caps.max_mv ||
@@ -590,6 +596,12 @@ void umi_pps_work(struct work_struct *work)
 		ret = -ERANGE;
 		goto fail;
 	}
+	/* Pace optional upward steps only. A reduction, protection response
+	 * or PPS refresh must never wait for this quiet period.
+	 */
+	if (c->state == PPS_RUN && next > c->request_mv &&
+	    c->last_raise_ms && now - c->last_raise_ms < 500)
+		next = c->request_mv;
 	fail_stage = "request_or_contract";
 	goto request;
 
@@ -616,7 +628,10 @@ back_off:
 		goto fail;
 	}
 request:
+	previous_mv = c->request_mv;
 	ret = umi_pps_request(c, next);
+	if (!ret && next > previous_mv)
+		c->last_raise_ms = umi_pps_now();
 	/* A PD request can sleep. Validate fresh telemetry after it returns. */
 	if (!ret) {
 		fail_stage = "battery_after_request";
@@ -693,7 +708,7 @@ fail:
 	 * be hidden by a concurrent detach, including partial latch reads. Stop
 	 * still keeps SMB5 ownership if either stop mechanism fails.
 	 */
-	if (c->pps && (ret == -ENOTCONN ||
+	if (c->pps && (ret == -ENOTCONN || contract_mismatch ||
 		      (ret == -ERANGE && umi_pps_pump_lost(c, &s)))) {
 		int online;
 

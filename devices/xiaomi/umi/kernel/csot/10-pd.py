@@ -30,7 +30,7 @@ subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
                 '--no-backup-if-mismatch', '-i',
                 here / 'power-supply-uevent-eagain.patch'],
                cwd=linux, check=True)
-# Take the pinned RX fix and profile selection, not the RAM logger's enlarged ring.
+# Reuse the pinned RX and TCPM fixes with a smaller native diagnostic budget.
 import hashlib
 import tcpm_fixed_profile
 # The platform applies 0071 before staging. Preserve its signal TX completion
@@ -42,6 +42,12 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
         raise ValueError(f'Unexpected TCPM/PHY baseline: {name}')
     text = target.read_text()
     if name == pd.TCPM:
+        # The 1024-entry log overflowed before the second PPS start.
+        # Use the existing lazy, failure-tolerant allocation for debugfs.
+        text = pd.replace_once(text, "#define LOG_BUFFER_ENTRIES\t1024",
+                               "#define LOG_BUFFER_ENTRIES\t16384")
+        for old, new in pd.TCPM_EDITS:
+            text = pd.replace_once(text, old, new)
         text = tcpm_fixed_profile.transform(text, pd.replace_once)
         if not lab:
             # Port contract ONLINE is tri-state. The board supplies the

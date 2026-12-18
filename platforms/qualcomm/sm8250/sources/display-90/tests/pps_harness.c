@@ -368,7 +368,30 @@ static void test_handoff_guards(void)
 	}
 }
 
+static void test_loaded_headroom(void)
+{
+	struct umi_pps_sample s = {
+		.switching = 1, .vbat_mv = 4116, .pump_vbat_mv = 4127,
+		.vbus_mv = 8402, .ibus_ma = 1610, .ibat_ma = 2732,
+		.thermal_bat_ma = 6000,
+	};
+	struct umi_pps_caps caps = { 5000, 11000, 5000 };
+	struct umi_pps_power p = { .target_mw = 30000, .filtered_mw = 13542 };
+
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8680);
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8780, &p) == 8780);
+	s.switching = 0;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8660);
+	s.switching = 1;
+	s.vbus_mv = 8610;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8660);
+	s.vbus_mv = 8402;
+	s.ibus_ma = 2950;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8640);
+}
+
 int main(void) {
+	test_loaded_headroom();
  test_low_voltage_handoff();
  test_handoff_guards();
  test_current_backoff();

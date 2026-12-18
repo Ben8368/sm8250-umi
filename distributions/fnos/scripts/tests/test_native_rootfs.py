@@ -136,7 +136,8 @@ class NativeRootfsTests(unittest.TestCase):
             legacy_rule = root / native.LEGACY_USB_GETTY_RULE
             legacy_rule.parent.mkdir(parents=True, exist_ok=True)
             legacy_rule.write_bytes((overlay / native.LEGACY_USB_GETTY_RULE).read_bytes())
-            for tool in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli"):
+            for tool in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli",
+                         "usr/bin/docker", "usr/bin/dockerd", "usr/bin/python3.11"):
                 executable = root / tool
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.touch(mode=0o755)
@@ -233,6 +234,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual((root / native.USB_GETTY_MASK).readlink(), Path("/dev/null"))
             self.assertFalse(legacy_rule.exists())
             self.assertFalse(donor_getty_want.is_symlink())
+            self.assertEqual((root / native.NATIVE_WANTS / native.RECORDER_UNIT).readlink(),
+                             Path(f"/usr/lib/systemd/system/{native.RECORDER_UNIT}"))
             self.assertFalse(docker_socket_want.exists())
             self.assertFalse(docker_socket_want.is_symlink())
             self.assertFalse(webdav_want.exists())
@@ -263,6 +266,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertIn("[ -S /run/trim_app_cgi/rpcbroker ] && [ -S /run/trim_app_cgi/trim ]", stream.read_text())
             docker = root / services.service_dropin("etc/systemd/system/docker.service")
             self.assertIn("ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n", docker.read_text())
+            self.assertIn("ExecStart=/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock --userland-proxy-path=/usr/bin/docker-proxy\n", docker.read_text())
+            self.assertIn("RestartPreventExitStatus=203", docker.read_text())
             self.assertNotIn("wait_resolv_nameserver.sh", docker.read_text())
             ftp = root / services.service_dropin("etc/systemd/system/smbftpd.service")
             self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
