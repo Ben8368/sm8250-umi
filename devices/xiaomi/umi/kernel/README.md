@@ -1,6 +1,12 @@
-# CSOT native display
+# Xiaomi Mi 10 kernel integration
 
-Native display is built in. The following table retains historical panel results and source pins, not a build selector. See the [Umi build guide](../../../../../docs/xiaomi-umi/build.md).
+CSOT (China Star Optoelectronics Technology) identifies the display panel.
+The board build lives in `scripts/`. Hardware-specific staging steps and
+their inputs live in `drivers/`. The `profiles/csot/` directory holds
+the release hardware defaults and display source selection. Staging copies
+sources into the Linux tree, where the kernel builds each subsystem.
+
+Native display is built in. The following table retains historical panel results and source pins, not a build selector. See the [Umi build guide](../../../../docs/xiaomi-umi/build.md).
 
 | Mode | Locked source revision | Hardware result |
 |---|---|---|
@@ -32,7 +38,7 @@ Charging fault logs must identify `source=worker` or `source=power_supply` and i
 
 ## Optional board lab (not a release image)
 
-All profiles use the single pinned `display-90` adaptation source. Native `csot-90` starts on fixed PD and can switch to BQ25970 PPS with a compatible charger. The native kernel keeps dual USB data and power roles. `CSOT_LAB=1` builds the sink-only charging and NFC profile into `csot-out`; release assembly rejects this kernel. Wireless RX is a lab-only opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and input paths](WIRELESS-RX.md).
+All profiles use the single pinned `display-90` adaptation source. Native `csot` starts on fixed PD and can switch to BQ25970 PPS with a compatible charger. The native kernel keeps dual USB data and power roles. `CSOT_LAB=1` builds the sink-only charging and NFC profile into `csot-out`; release assembly rejects this kernel. Wireless RX is a lab-only opt-in via `CSOT_RX_PROFILE` and defaults to `off`. See [charging profiles and input paths](drivers/power/wireless/WIRELESS-RX.md).
 
 **Fixed PD:** TCPM selects standard sink PDOs; the PM8150B switch charger owns input limits and FG telemetry. This board profile intentionally removes the source PDO and OTG. Target-level qualification and thermal recovery remain open. Before any RAM boot, qualify the ABL overlay against this specific DTB, the root identity and the target rootfs services. Rollback is the unmodified release kernel/DTB/rootfs set.
 
@@ -50,17 +56,17 @@ All profiles use the single pinned `display-90` adaptation source. Native `csot-
 
 ### ST FTS touchscreen
 
-The experimental local `csot-90-touch` profile adds an ST input driver to the native 90 Hz build. Touch reporting and display coexistence have not been verified on this implementation. The reference project reports that a single scan-on command may not produce events, while a scan off/on sequence has also caused a black display on its device. Both require investigation on the target.
+The experimental local `csot-touch` profile adds an ST input driver to the native 90 Hz build. Touch reporting and display coexistence have not been verified on this implementation. The reference project reports that a single scan-on command may not produce events, while a scan off/on sequence has also caused a black display on its device. Both require investigation on the target.
 It uses controller firmware already on the device and handles multitouch
 coordinates without a firmware upload, flash commands, or a desktop payload.
 The profile targets the CSOT panel with the ST FTS controller. Use it with the
-usual `./tools/build/image.sh native ... --local-package ... --profile csot-90-touch`
+usual `./tools/build/image.sh native ... --local-package ... --profile csot-touch`
 assembly command and the package's Source SHA, Linux SHA and SHA-256. The
 controlled release tool accepts the candidate through `fetch-local`.
 
 ```bash
 UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
-  bash tools/build/ci-build.sh csot-90-touch "$NEW_WORK"
+  bash tools/build/ci-build.sh csot-touch "$NEW_WORK"
 ```
 
 After authorized hardware installation, test `evtest` on `Umi ST FTS Touchscreen`
@@ -69,17 +75,17 @@ screen stays lit during touch initialization and that taps still register after
 ten minutes. Controller variants requiring new calibration data still need
 hardware investigation.
 
-The OTA provenance checker currently does not recognize csot-90-touch; OTA
+The OTA provenance checker currently does not recognize csot-touch; OTA
 verification and support for this local candidate remain pending.
 
 ### Internal audio
 
-`csot-90-audio` is a separate local native candidate for the CSOT board. It
+`csot-audio` is a separate local native candidate for the CSOT board. It
 adds ADSP, stereo CS35L41 playback (top left, bottom right) and WCD9380
 stereo microphone capture. USB-C analog headset support is not included.
 
-Build with `ci-build.sh csot-90-audio`. Assemble via `./tools/build/image.sh
-native ... --local-package ... --profile csot-90-audio`. The SHA-256-pinned
+Build with `ci-build.sh csot-audio`. Assemble via `./tools/build/image.sh
+native ... --local-package ... --profile csot-audio`. The SHA-256-pinned
 firmware tar must include stock Umi `adsp.mdt` and its required `adsp.bNN`
 segments under `qcom/sm8250/xiaomi/umi/`, in addition to the normal firmware.
 The assembler installs ALSA UCM only for this profile. Keep the firmware and
@@ -91,7 +97,7 @@ and playback/capture after suspend. OTA is not qualified.
 
 ## Integrated touch, audio and LTE/NR candidate
 
-`csot-90-touch-audio-lte` combines ST FTS touch, internal audio and SDX55M
+`csot-touch-audio-lte` combines ST FTS touch, internal audio and SDX55M
 IPv4 cellular data on the CSOT 90 Hz native kernel. The modem firmware
 controls LTE/NR network selection; the host data call does not force a radio
 mode. For acceptance, `mi10-qmi nr-auto` can explicitly add NR to the current

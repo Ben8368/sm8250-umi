@@ -14,7 +14,7 @@ The profile is off by default. It is available only with `CSOT_LAB=1`; release i
 
 For example, `CSOT_LAB=1 CSOT_RX_PROFILE=observe` selects the read-only receiver path. `link`, `epp`, and especially `buck` are progressively more active experimental profiles. The build stamps the selected profile and hashes the wireless RX source inputs into `csot-out/`.
 
-The `buck` profile holds the wired BQ25970 off. Use `off` to exercise wired PPS with its own hardware protection and watchdog. Before qualifying `buck`, measure current, thermal shutdown, wired/wireless handoff and reverse-current isolation on the target. See the [build guide](../../../../../docs/xiaomi-umi/build.md) for RAM image assembly and the [capability table](../../../../../docs/xiaomi-umi/capabilities.md) for verification status.
+The `buck` profile holds the wired BQ25970 off. Use `off` to exercise wired PPS with its own hardware protection and watchdog. Before qualifying `buck`, measure current, thermal shutdown, wired/wireless handoff and reverse-current isolation on the target. See the [build guide](../../../../../../../docs/xiaomi-umi/build.md) for RAM image assembly and the [capability table](../../../../../../../docs/xiaomi-umi/capabilities.md) for verification status.
 
 ## Charging input paths
 

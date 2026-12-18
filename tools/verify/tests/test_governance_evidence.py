@@ -11,7 +11,7 @@ import governance_evidence as evidence  # noqa: E402
 GOOD_RECORD = {
     "level": "L2", "claim": "c", "result": "PASS", "date": "2026-12-07", "environment": "e",
     "origin": "ci", "repository": "o/r", "branch": "main", "source_sha": "a" * 40, "linux_sha": "b" * 40,
-    "profile": "csot-90", "toolchain": "t", "config": "k", "artifact_sha256": "c" * 64,
+    "profile": "csot", "toolchain": "t", "config": "k", "artifact_sha256": "c" * 64,
     "commands": "x", "exit": "0", "scope": "s", "not_covered": "n", "ci_run_id": "1", "ci_attempt": "1",
 }
 

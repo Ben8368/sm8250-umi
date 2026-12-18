@@ -13,9 +13,9 @@ def replace_one(path, before, after):
 if os.environ.get('CSOT_MODEM') == '1':
     regulator = linux / 'drivers/regulator'
     mhi = linux / 'drivers/bus/mhi/host'
-    copy2(here / 'umi-sdx55-power.c', regulator)
-    copy2(here / 'mhi_sahara_cdev.c', mhi)
-    copy2(here / 'umi-sdx55.dtsi', board)
+    copy2(here / 'drivers/modem/umi-sdx55-power.c', regulator)
+    copy2(here / 'drivers/modem/mhi_sahara_cdev.c', mhi)
+    copy2(here / 'drivers/modem/umi-sdx55.dtsi', board)
     append(csot, '#include "umi-sdx55.dtsi"')
     replace_one(regulator / 'Kconfig', 'config REGULATOR_USERSPACE_CONSUMER\n', '''config REGULATOR_UMI_SDX55_POWER
 	tristate "Xiaomi Mi 10 SDX55M modem power sequence"

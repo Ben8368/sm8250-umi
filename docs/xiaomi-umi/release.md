@@ -18,7 +18,7 @@
 | 产物 | 位置或名称 | 使用方式 |
 |---|---|---|
 | Umi 内核候选 | 本地编译包或 `Build Umi kernel` 附件 | 验证同一源码、Linux 提交和 profile |
-| 已发布 Umi 内核 | `umi-kernel-*` Release 的 `<6.18.x>-qualcomm-sm8250-xiaomi-umi-csot90.tar.gz` | 由 `./tools/build/image.sh kernel query/fetch` 选择 |
+| 已发布 Umi 内核 | `umi-kernel-*` Release 的 `<6.18.x>-qualcomm-sm8250-xiaomi-umi-csot.tar.gz` | 由 `./tools/build/image.sh kernel query/fetch` 选择 |
 | 原生 fnOS 镜像 | `native-local-debug`、`native-debug` 或 `native-acceptance` 输出 | 按随包 `FLASH.md` 写入并验收 |
 | 历史 Debian 包（已退役） | `misaka-link/umi-linux` 的 `v2026-09-27` | 仅外链，见 [legacy-debian.md](legacy-debian.md) |
 
@@ -34,7 +34,7 @@
 
 ```bash
 python3 tools/build/kernel-release.py promote \
-  --source-repo "$SOURCE_REPO" --source-branch main --source "$FULL_SHA" --linux-commit "$LINUX_SHA" --profile csot-90 \
+  --source-repo "$SOURCE_REPO" --source-branch main --source "$FULL_SHA" --linux-commit "$LINUX_SHA" --profile csot \
   --local-package "$PACKAGE" --package-sha256 "$PACKAGE_SHA256" \
   --acceptance acceptance.json --evidence device-evidence.log
 ```
@@ -43,7 +43,7 @@ python3 tools/build/kernel-release.py promote \
 
 ```bash
 python3 tools/build/kernel-release.py promote \
-  --source-repo "$SOURCE_REPO" --source-branch main --source "$FULL_SHA" --linux-commit "$LINUX_SHA" --profile csot-90 \
+  --source-repo "$SOURCE_REPO" --source-branch main --source "$FULL_SHA" --linux-commit "$LINUX_SHA" --profile csot \
   --local-package "$PACKAGE" --package-sha256 "$PACKAGE_SHA256" \
   --acceptance acceptance.json --evidence device-evidence.log \
   --operator "$GITHUB_LOGIN" --publish
@@ -54,7 +54,7 @@ python3 tools/build/kernel-release.py promote \
 标签格式：
 
 ```text
-umi-kernel-6.18.x-csot90-<40位源码SHA>
+umi-kernel-6.18.x-csot-<40位源码SHA>
 ```
 
 可用 `--release-repo OWNER/REPO` 发布到专用公开仓库，新仓库由维护者预先建立；工具只推准确标签，不推开发分支。镜像构建时传 `--repo OWNER/REPO`；若源码仓库不同，也须传 `--source-repo OWNER/SOURCE`。

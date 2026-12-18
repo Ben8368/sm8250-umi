@@ -39,7 +39,7 @@ subprocess.run([sys.executable, source / 'tools/apply_display_port.py',
 
 # The panel exists only after the selected display snapshot is imported.
 subprocess.run(['git', '-c', 'core.autocrlf=false', '-C', linux, 'apply', '--whitespace=error', '--',
-                here / 'csot-panel-brightness.patch'], check=True)
+                here / 'drivers/display/csot/csot-panel-brightness.patch'], check=True)
 
 if not lab:
     # Four slots cover ~44 ms at one completion per 90 Hz frame.
@@ -53,14 +53,14 @@ if not lab:
 
     # The generic board lacks the shipped WiFi PMU, Venus/GPU OPPs and ramoops.
     # Extend the exact release DTS instead of regressing unrelated hardware.
-    release = here.parent / 'dts-donor.dts'
+    release = here / 'dts-donor.dts'
     baseline = work / 'release-check.dtb'
     subprocess.run(['dtc', '-q', '-@', '-I', 'dts', '-O', 'dtb', '-o', baseline, release], check=True)
     if baseline.read_bytes() != (work / 'main-boot/dtb').read_bytes():
         raise ValueError('release DTS does not reproduce the verified donor')
     copy2(release, csot)
-    copy2(here / 'release-display-labels.dtsi', board)
-    copy2(here / 'release-hardware.dtsi', board)
+    copy2(here / 'drivers/display/csot/release-display-labels.dtsi', board)
+    copy2(here / 'profiles/csot/release-hardware.dtsi', board)
     append(csot, '#include "release-display-labels.dtsi"\n#include "release-hardware.dtsi"')
 else:
     append(csot, '#include <dt-bindings/clock/qcom,dispcc-sm8250.h>')

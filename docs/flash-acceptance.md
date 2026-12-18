@@ -59,7 +59,7 @@ USB 设备控制器在切回设备模式时重新触发 NCM 和 ACM 服务。保
 
 ### UFS、内存回收与 CPU 调度
 
-使用同一份默认 `csot-90` 构建逐项验收。每项记录实际负载、持续时间、执行结果和对应 kernel journal 时间段，按 [证据模板](templates/evidence-record.md) 绑定设备、Boot ID、源码及产物摘要。
+使用同一份默认 `csot` 构建逐项验收。每项记录实际负载、持续时间、执行结果和对应 kernel journal 时间段，按 [证据模板](templates/evidence-record.md) 绑定设备、Boot ID、源码及产物摘要。
 
 - **Auto Hibern8**。读取 Qualcomm UFS 控制器的 `auto_hibern8`，记录计时器微秒值或返回的错误。计时器反映 AH8 配置，时钟请求和节能收益需要对应的硬件证据。重复空闲后读取获准使用的测试文件，再重启确认 UFS LUN 与 Btrfs 根卷可用。记录是否出现 UFS 超时、链路重置或块设备 I/O 错误。
 - **MGLRU**。确认 `/sys/kernel/mm/lru_gen/enabled` 的最低位为 1，记录 `/proc/swaps` 和 `/proc/pressure/memory`。使用可结束的容器负载产生内存压力，记录 zram 使用量、回收压力、OOM 事件和 NAS 服务响应。

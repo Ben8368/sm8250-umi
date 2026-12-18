@@ -123,8 +123,8 @@ native_packages=()
 if (( local_debug )); then
     local_profile=$("$FNOS_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["profile"])' "$kernel/$package_record")
     case $local_profile in
-        csot-90-audio|csot-90-touch-audio) native_packages+=(--audio) ;;
-        csot-90-touch-audio-lte)
+        csot-audio|csot-touch-audio) native_packages+=(--audio) ;;
+        csot-touch-audio-lte)
             bash "$repo/devices/xiaomi/umi/userspace/modem/build.sh" "$scratch/modem-bin"
             native_packages+=(--audio --modem-bin "$scratch/modem-bin") ;;
     esac

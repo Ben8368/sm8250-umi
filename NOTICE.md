@@ -40,7 +40,7 @@
 | 内核目标与 DTS/DTB | `platforms/qualcomm/sm8250/kernel/`、`devices/xiaomi/umi/boot/abl/baseline/` | Linux 主线 / Armbian `sm8250` family，经 `misaka-link/umi-linux` 基线思路继续维护 | **GPL-2.0** |
 | Armbian SM8250 6.18 补丁快照 | `platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/kernel/archive/sm8250-6.18/` | Armbian build commit `34f492406aed63269c88a5e0063cbac6a029e6a3` | [随附 GPL v2 文本](platforms/qualcomm/sm8250/sources/armbian-34f4924/LICENSE) |
 | `qca6390-pmu` / `pwrseq_qcom_wcn` 配方 | `devices/xiaomi/umi/kernel/dts/` 及相关板级改动 | 上游 `sm8250-xiaomi-elish` 补丁（Jianhua Lu）、Linux 主线 `drivers/power/sequencing/` | **GPL-2.0** |
-| CSOT 原生显示适配（面板、DCS 时序与背光） | `devices/xiaomi/umi/kernel/csot/`、内核 `panel-xiaomi-umi-csot.c` | 参考 [`colorgarden/umi-mainline`](https://github.com/colorgarden/umi-mainline) 的小米 10 主线显示适配，本项目针对 CSOT 配置继续适配 | **GPL-2.0** |
+| CSOT 原生显示适配（面板、DCS 时序与背光） | `devices/xiaomi/umi/kernel/drivers/display/csot/`、内核 `panel-xiaomi-umi-csot.c` | 参考 [`colorgarden/umi-mainline`](https://github.com/colorgarden/umi-mainline) 的小米 10 主线显示适配，本项目针对 CSOT 配置继续适配 | **GPL-2.0** |
 | Umi 原生显示与充电适配源码 | `platforms/qualcomm/sm8250/sources/display-90/` | 唯一适配源码快照，保留逐文件 SPDX 标识和第三方版权声明 | AGPL-3.0-only、GPL-2.0-only、BSD-3-Clause 等，以随附声明为准。[AGPL-3.0 全文](platforms/qualcomm/sm8250/sources/LICENSES-AGPL-3.0.txt) |
 | UMI 板级移植与构建脚本 | `devices/xiaomi/umi/`、`tools/` 与 `.github/workflows/` | 源自 `misaka-link/umi-linux` 基线思路，现仅维护原生 fnOS 工作流 | GPL v2，逐文件声明优先 |
 | 系统服务与脚本 | `battery-charge-limit`、`umi-venus-enable`、`wifi-connect.sh`、`umi-gpu-maxfreq` 等 | 源自 `misaka-link/umi-linux` 基线并由本项目继续维护 | **GPL-2.0** |

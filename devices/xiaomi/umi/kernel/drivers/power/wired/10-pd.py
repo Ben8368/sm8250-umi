@@ -28,7 +28,7 @@ adc.stage(linux)
 # retain the kernel's normal -EAGAIN behavior.
 subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
                 '--no-backup-if-mismatch', '-i',
-                here / 'power-supply-uevent-eagain.patch'],
+                here / 'drivers/power/power-supply-uevent-eagain.patch'],
                cwd=linux, check=True)
 # Reuse the pinned RX and TCPM fixes with a smaller native diagnostic budget.
 import hashlib
@@ -74,11 +74,11 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
         text = pd.transform(name, text, (power / 'pmic_pdphy_receive.inc').read_text())
     target.write_text(text)
 copy2(power / 'umi-pm8150b.dtsi', board)
-copy2(here / 'wired-pd.dtsi', board)
-copy2(here / 'umi-fuel-gauge.dtsi', board)
+copy2(here / 'drivers/power/wired/wired-pd.dtsi', board)
+copy2(here / 'drivers/power/umi-fuel-gauge.dtsi', board)
 if not lab:
     append(csot, '#define UMI_NATIVE_DRP')
-    copy2(here / 'native-power-labels.dtsi', board)
+    copy2(here / 'drivers/power/wired/native-power-labels.dtsi', board)
     append(csot, '#include "native-power-labels.dtsi"')
 append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"\n'
              '#include "umi-fuel-gauge.dtsi"')

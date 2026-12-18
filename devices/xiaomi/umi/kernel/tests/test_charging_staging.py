@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import unittest
 
 
-CSOT = Path(__file__).resolve().parents[1]
-ROOT = CSOT.parents[4]
+KERNEL = Path(__file__).resolve().parents[1]
+ROOT = KERNEL.parents[3]
 LAB = ROOT / 'platforms/qualcomm/sm8250/sources/display-90'
 POWER = LAB / 'kernel/power'
 
@@ -29,8 +29,8 @@ class ChargingStagingTests(unittest.TestCase):
         fixture = inputs / 'tests/test_charge_policy.py'
         before = fixture.read_bytes()
         with self.subTest('nested working directory'):
-            runpy.run_path(str(CSOT / '30-watchdog.py'),
-                           init_globals=dict(here=CSOT, inputs=inputs, sys=sys))
+            runpy.run_path(str(KERNEL / 'drivers/power/wired/30-watchdog.py'),
+                           init_globals=dict(here=KERNEL, inputs=inputs, sys=sys))
             self.assertNotEqual(before, fixture.read_bytes())
         self.assertEqual(before, (LAB / 'tests/test_charge_policy.py').read_bytes())
 
@@ -46,7 +46,7 @@ class ChargingStagingTests(unittest.TestCase):
     }
 }
 """
-        check = runpy.run_path(str(CSOT / 'charging-staged-check.py'))['check_pd']
+        check = runpy.run_path(str(KERNEL / 'drivers/power/charging-staged-check.py'))['check_pd']
         phy.write_text(receive + '\n' + isr, encoding='utf-8')
         check(phy, LAB)
         phy.write_text(receive + '\n' + isr.replace('TCPC_TX_SUCCESS', 'TCPC_TX_FAILED'), encoding='utf-8')
@@ -54,7 +54,7 @@ class ChargingStagingTests(unittest.TestCase):
             check(phy, LAB)
 
     def test_final_wireless_sources_and_fault_paths(self):
-        check = runpy.run_path(str(CSOT / 'charging-staged-check.py'))['check_rx']
+        check = runpy.run_path(str(KERNEL / 'drivers/power/charging-staged-check.py'))['check_rx']
         for profile in ('off', 'observe', 'link', 'epp', 'buck'):
             with self.subTest(profile=profile):
                 linux = self.work / profile
@@ -67,8 +67,8 @@ class ChargingStagingTests(unittest.TestCase):
                 (linux / 'Documentation/devicetree/bindings/power/supply').mkdir(parents=True)
                 for name in ('rx1619-mailbox.h', 'qcom_pm8150b_rx_diag.c'):
                     shutil.copy2(POWER / name, supply)
-                runpy.run_path(str(CSOT / '50-wireless-rx.py'), init_globals=dict(
-                    os=SimpleNamespace(environ={'CSOT_RX_PROFILE': profile}), here=CSOT,
+                runpy.run_path(str(KERNEL / 'drivers/power/wireless/50-wireless-rx.py'), init_globals=dict(
+                    os=SimpleNamespace(environ={'CSOT_RX_PROFILE': profile}), here=KERNEL,
                     linux=linux, inputs=LAB, board=board, csot=dts,
                     append=lambda path, text: path.write_text(text, encoding='utf-8')))
                 self.assertEqual((supply / 'rx1619.c').is_file(), profile != 'off')

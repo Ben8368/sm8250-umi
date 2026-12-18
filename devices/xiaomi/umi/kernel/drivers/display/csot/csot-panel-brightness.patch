@@ -4,7 +4,7 @@ Subject: [PATCH] drm: panel: xiaomi-umi-csot: Send DCS brightness MSB first
 The CSOT vendor DTS describes an MSB-first, two-byte backlight command.
 Use the DCS helper that writes the high byte first. This preserves the
 existing Umi staging fix from 823044c38aa865b5abf53b75dd7084a31c9a6d25
-(devices/xiaomi/umi/kernel/csot/60-display.py).
+(devices/xiaomi/umi/kernel/drivers/display/csot/60-display.py).
 
 Apply after importing the panel from the shared 90 Hz source snapshot
 pinned in platforms/qualcomm/sm8250/sources/display-source-revisions.txt.

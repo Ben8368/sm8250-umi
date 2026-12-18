@@ -7,6 +7,7 @@ if (($# < 1 || $# > 2)); then
 fi
 work=$(realpath -e -- "$1")
 here=$(cd -- "$(dirname -- "$0")" && pwd)
+kernel=$(dirname -- "$here")
 platform=$(cd -- "$here/../../../../../platforms/qualcomm/sm8250" && pwd)
 fnos_kernel=${2:-}
 if [[ -n $fnos_kernel ]]; then
@@ -21,37 +22,37 @@ touch_profile=${CSOT_TOUCH:-off}
 export CSOT_TOUCH="$touch_profile"
 case $touch_profile in
     off) ;;
-    st-fts) [[ $CSOT_LAB == 0 && $rate == 90 ]] || { echo 'ST FTS requires the native 90 Hz profile' >&2; exit 2; } ;;
+    st-fts) [[ $CSOT_LAB == 0 ]] || { echo 'ST FTS requires the native 90 Hz profile' >&2; exit 2; } ;;
     *) echo 'CSOT_TOUCH must be off or st-fts' >&2; exit 2 ;;
 esac
 audio_profile=${CSOT_AUDIO:-0}
 export CSOT_AUDIO="$audio_profile"
 case $audio_profile in
     0) ;;
-    1) [[ $CSOT_LAB == 0 && $rate == 90 ]] || { echo 'Umi audio requires the native 90 Hz profile' >&2; exit 2; } ;;
+    1) [[ $CSOT_LAB == 0 ]] || { echo 'Umi audio requires the native 90 Hz profile' >&2; exit 2; } ;;
     *) echo 'CSOT_AUDIO must be 0 or 1' >&2; exit 2 ;;
 esac
 modem_profile=${CSOT_MODEM:-0}
 export CSOT_MODEM="$modem_profile"
 case $modem_profile in
     0) ;;
-    1) [[ $CSOT_LAB == 0 && $rate == 90 ]] || { echo 'Umi LTE requires the native 90 Hz profile' >&2; exit 2; } ;;
+    1) [[ $CSOT_LAB == 0 ]] || { echo 'Umi LTE requires the native 90 Hz profile' >&2; exit 2; } ;;
     *) echo 'CSOT_MODEM must be 0 or 1' >&2; exit 2 ;;
 esac
-source "$here/display-revisions.sh"
+source "$kernel/profiles/csot/display-revisions.sh"
 case $CSOT_LAB in
     0)
         [[ -f $fnos_kernel/apply-compat.sh && -f $fnos_kernel/release-nas.config && -n $fnos_kernel ]] || {
             echo 'Native CSOT builds require the selected fnOS kernel inputs.' >&2; exit 2;
         }
         [[ $rx_profile == off ]] || { echo 'Wireless RX profiles require CSOT_LAB=1' >&2; exit 2; }
-        out=kernel-out; localversion=-csot${rate}-sm8250 ;;
+        out=kernel-out; localversion=-csot-sm8250 ;;
     1)
         [[ -z $fnos_kernel ]] || { echo 'CSOT lab builds do not take fnOS kernel inputs.' >&2; exit 2; }
         out=csot-out; localversion=-csot-lab
         case $rx_profile in
             off) ;;
-            observe|link|epp|buck) fragments_rx="$here/wireless-rx-$rx_profile.config" ;;
+            observe|link|epp|buck) fragments_rx="$kernel/drivers/power/wireless/wireless-rx-$rx_profile.config" ;;
             *) echo 'CSOT_RX_PROFILE must be off, observe, link, epp or buck' >&2; exit 2 ;;
         esac ;;
     *) echo 'CSOT_LAB must be 0 or 1' >&2; exit 2 ;;
@@ -62,16 +63,16 @@ command -v cc >/dev/null || { echo 'Host C compiler required for the panel harne
 mkdir "$out" source-inputs
 # Stage all Umi adaptations from the one pinned source tree.
 cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" source-inputs/
-fragments=("$out/native-display.config" "$here/btrfs-built-in.config" "$here/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
-fragments+=("$here/10-pd.config" "$here/30-watchdog.config")
+fragments=("$out/native-display.config" "$kernel/drivers/storage/btrfs-built-in.config" "$kernel/drivers/wifi/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
+fragments+=("$kernel/drivers/power/wired/10-pd.config" "$kernel/drivers/power/wired/30-watchdog.config")
 if [[ $out == csot-out ]]; then
-    fragments+=("$here"/{20-pps,40-nfc}.config)
+    fragments+=("$kernel/drivers/power/wired/20-pps.config" "$kernel/drivers/nfc/40-nfc.config")
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
-    fragments+=("$here/release-hardware.config" "$fnos_kernel/release-nas.config")
-    if [[ $touch_profile == st-fts ]]; then fragments+=("$here/touch-st-fts.config"); fi
-    if [[ $audio_profile == 1 ]]; then fragments+=("$here/audio.config"); fi
-    if [[ $modem_profile == 1 ]]; then fragments+=("$here/modem.config"); fi
+    fragments+=("$kernel/profiles/csot/release-hardware.config" "$fnos_kernel/release-nas.config")
+    if [[ $touch_profile == st-fts ]]; then fragments+=("$kernel/drivers/touch/touch-st-fts.config"); fi
+    if [[ $audio_profile == 1 ]]; then fragments+=("$kernel/drivers/audio/audio.config"); fi
+    if [[ $modem_profile == 1 ]]; then fragments+=("$kernel/drivers/modem/modem.config"); fi
 fi
 (cd source-inputs; python3 -B -m unittest tests.test_native_display.NativePanelTests.test_commands_fail_closed_reset_and_zero_brightness)
 printf '%s\n' "$linux_rev" > linux/.display-source-revision
@@ -91,11 +92,11 @@ git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
     | LC_ALL=C sort | sed 's/^/# removed: /' >> "$out/staged-source.sha256"
 {
     sha256sum -- main-boot/dtb main-boot/kernel.config
-    for input in "$here/csot-panel-brightness.patch" "${fragments[@]}"; do
+    for input in "$kernel/drivers/display/csot/csot-panel-brightness.patch" "${fragments[@]}"; do
         digest=$(sha256sum < "$input")
         name=$input
         case "$input" in
-            "$here/"*) name=csot/${input##*/} ;;
+            "$kernel/"*) name=${input#"$kernel/"} ;;
             "$fnos_kernel/"*) name=fnos/${input##*/} ;;
         esac
         printf '%s  %s\n' "${digest%% *}" "$name"

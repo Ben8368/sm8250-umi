@@ -10,7 +10,7 @@
 - 在线选源从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
 - 补丁必须零 fuzz，或由反向应用证明已经存在。跳过项必须匹配补丁名称和摘要并记录理由；未知冲突立即停止。
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
-- `Build Umi kernel` 默认 profile 为 `csot-90`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
+- `Build Umi kernel` 默认 profile 为 `csot`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
 
 ## 原生 fnOS 真机验收
 
@@ -48,7 +48,7 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 
 ```bash
 UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
-  bash tools/build/ci-build.sh csot-90 "$NEW_KERNEL_WORK"
+  bash tools/build/ci-build.sh csot "$NEW_KERNEL_WORK"
 ```
 
 从 `$NEW_KERNEL_WORK/evidence/` 读取 `project.sha`、`kernel-source.tsv`、包文件和摘要，不要手工猜测来源字段。
@@ -60,7 +60,7 @@ UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
 ```bash
 unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
   UMI_BASE_INPUT_DIR="$BASE_INPUTS" PACKAGE_UMI_KERNEL=true \
-  bash tools/build/ci-build.sh csot-90 "$NEW_KERNEL_WORK"
+  bash tools/build/ci-build.sh csot "$NEW_KERNEL_WORK"
 ```
 
 字节对照还需锁定构建目录、工具版本及并行度。`pahole` 1.25 的并行 BTF 编码对同一 ELF 可产生不同字节，导致 `Image`、模块和 Boot 镜像摘要变化；需要排除该变量时，两侧均设 `JOBS=1`，不要据配置或模块清单相同判定二进制相同。
@@ -126,7 +126,7 @@ qca/htnv20.bin
 sudo ./tools/build/image.sh native-local-debug \
   "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   --local-package "$PACKAGE" --source "$FULL_SHA" --linux-commit "$LINUX_SHA" \
-  --profile csot-90 --package-sha256 "$PACKAGE_SHA256"
+  --profile csot --package-sha256 "$PACKAGE_SHA256"
 ```
 
 CI 来源使用：
@@ -136,7 +136,7 @@ sudo ./tools/build/image.sh native-debug \
   "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   "$STOCK_DTBO" "$DTBO_INDEX" \
   --source-repo "$SOURCE_REPO" --source-branch main \
-  --source "$FULL_SHA" --profile csot-90 --run-id "$RUN_ID" \
+  --source "$FULL_SHA" --profile csot --run-id "$RUN_ID" \
   --run-attempt "$ATTEMPT" --package-sha256 "$PACKAGE_SHA256"
 ```
 

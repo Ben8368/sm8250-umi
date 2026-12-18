@@ -41,7 +41,7 @@ class NativeUsbTests(unittest.TestCase):
     def test_bootlog_snapshot_only_emits_allowlisted_fields(self):
         result = subprocess.run(["bash", "-c", r'''
             source "$1"
-            uname() { echo 6.18.65-csot90-sm8250; }
+            uname() { echo 6.18.65-csot-sm8250; }
             findmnt() { echo btrfs; }
             ip() { echo "12: umiusb0 inet 172.16.42.1/24 scope global umiusb0"; }
             systemctl() { echo "private-state"; }
@@ -54,7 +54,7 @@ class NativeUsbTests(unittest.TestCase):
         ''', "bootlog-test", str(overlay / "usr/local/sbin/umi-usb-bootlog")],
             check=True, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.stdout.splitlines(), [
-            "UMI_BOOTLOG/1 BEGIN", "kernel=6.18.65-csot90-sm8250", "rootfs=btrfs",
+            "UMI_BOOTLOG/1 BEGIN", "kernel=6.18.65-csot-sm8250", "rootfs=btrfs",
             "dtbo_index=11", "panel_id=0B", "dtbo_sha256=unavailable", "setup_ipv4=172.16.42.1/24",
             "umi-usb-acm.service=unavailable", "umi-usb-network.service=unavailable",
             "trim_init.service=unavailable", "trim_nginx.service=unavailable", "usersrv.service=unavailable",

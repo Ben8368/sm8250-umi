@@ -8,6 +8,9 @@ dest = linux / 'drivers/power/supply/umi-wired'
 for group in ('umi-bq25970', 'bq25970_core'):
     for unit in POWER_GROUPS[group]:
         copy2(power / (unit + '.c'), dest)
+subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                '-i', here / 'drivers/power/wired/bq25970-fault-log.patch',
+                dest / 'bq25970_sample.c'], check=True)
 for rule in POWER_RULES:
     if ('BQ25970_CORE' in rule or 'bq25970_charger-y' in rule
             or 'CONFIG_CHARGER_UMI_BQ25970_PPS' in rule
@@ -19,5 +22,5 @@ for name in ('ti,bq25970.yaml', 'xiaomi,umi-bq25970.yaml'):
 copy2(power / 'umi-pps.dtsi', board)
 if not lab:
     subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
-                    '-i', here / 'native-pps-dts.patch', board / 'umi-pps.dtsi'], check=True)
+                    '-i', here / 'drivers/power/wired/native-pps-dts.patch', board / 'umi-pps.dtsi'], check=True)
 append(csot, '#include "umi-pps.dtsi"')

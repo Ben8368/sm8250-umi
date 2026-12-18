@@ -85,5 +85,5 @@ static int sm8250_snd_startup(''')
 		regmap_write(regmap, CS35L41_IRQ1_STATUS1, pup_pdn_mask);
 		break;
 	case CS35L41_EXT_BOOST:''')
-    copy2(here / 'umi-audio.dtsi', board)
+    copy2(here / 'drivers/audio/umi-audio.dtsi', board)
     append(csot, '#include "umi-audio.dtsi"')

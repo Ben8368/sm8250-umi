@@ -119,6 +119,6 @@ dtb-$(CONFIG_ARCH_QCOM) += sm8250-xiaomi-umi-csot.dtb
 MAKEFILE
 # Release and lab builds use the checked-in native display source snapshots.
 if [[ ${CSOT_LAB:-0} == 0 ]]; then
-    exec bash "$board/csot/build.sh" "$work" "$repo/distributions/fnos/kernel"
+    exec bash "$board/scripts/build.sh" "$work" "$repo/distributions/fnos/kernel"
 fi
-exec bash "$board/csot/build.sh" "$work"
+exec bash "$board/scripts/build.sh" "$work"

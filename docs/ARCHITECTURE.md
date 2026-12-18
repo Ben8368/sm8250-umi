@@ -5,7 +5,7 @@
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
 | 平台 | `platforms/qualcomm/sm8250` | Linux Stable 选源、SoC 补丁栈、导入的源码快照、打包工具 |
-| 设备 | `devices/xiaomi/umi` | 板级元数据、DTS、CSOT 暂存、服务、rootfs overlay、ABL 预检、EDK2 硬件覆盖 |
+| 设备 | `devices/xiaomi/umi` | 板级元数据、DTS、按子系统暂存内核适配、服务、rootfs overlay、ABL 预检、EDK2 硬件覆盖 |
 | 引导 | `boot` | Android Boot v2 打包器；实验性 EDK2 构建与诊断；`chains/` 记录实际交接状态 |
 | 发行版 | `distributions/fnos` | 锁定 UEFI ISO 用户态、rootfs 与 initramfs 组装、OTA 集成 |
 | 主机入口 | `tools` | 构建、选源、验证；`tools/device` 仅供明确授权的手动操作 |

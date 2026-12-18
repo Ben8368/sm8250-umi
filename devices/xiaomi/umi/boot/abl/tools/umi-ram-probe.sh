@@ -36,7 +36,7 @@ fi
 # The RAM probe bypasses udev. Use the same standard native backlight setting
 # as the assembled rootfs and leave normal fbcon output on screen.
 case "$(uname -r)" in
-    *-csot60-sm8250|*-csot90-sm8250)
+    *-csot-sm8250)
         (
             bl=/sys/class/backlight/ae94000.dsi.0
             for delay in 1 1 2 2 3 3; do

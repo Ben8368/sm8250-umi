@@ -7,7 +7,7 @@ if profile != 'off':
     supply = linux / 'drivers/power/supply/umi-wired'
     for name in ('rx1619.c', 'ln8282-observe.c', 'ln8282-forward.c', 'umi_rx_epp.c'):
         copy2(inputs / 'kernel/power' / name, supply / name)
-    subprocess.run(['git', '-C', linux, 'apply', '--', here / 'rx1619-telemetry-epoch.patch'],
+    subprocess.run(['git', '-C', linux, 'apply', '--', here / 'drivers/power/wireless/rx1619-telemetry-epoch.patch'],
                    check=True)
     copy2(inputs / 'kernel/power/umi-rx1619.dtsi', board / 'umi-rx1619.dtsi')
     append(csot, '#include "umi-rx1619.dtsi"')

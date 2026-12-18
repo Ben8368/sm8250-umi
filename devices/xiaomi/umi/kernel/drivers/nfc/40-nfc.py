@@ -9,5 +9,5 @@ apply_nfc_port.REVISION = linux_rev
 apply_nfc_port.apply(linux, inputs)
 # Retry only isolated write address NACKs, not ambiguous DMA/data failures.
 apply_geni_nack_diagnostics.apply(linux)
-copy2(here / 'sn100t.dtsi', board)
+copy2(here / 'drivers/nfc/sn100t.dtsi', board)
 append(csot, '#include "sn100t.dtsi"')

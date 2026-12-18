@@ -4,28 +4,34 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 --- a/fs/exfat/super.c
 +++ b/fs/exfat/super.c
-@@ -20,0 +21,2 @@
+@@ -20,2 +20,4 @@
+ #include <linux/magic.h>
 +#include <linux/of.h>
 +#include <scsi/scsi_device.h>
-@@ -646,0 +649,17 @@
+ 
+@@ -647 +649,17 @@
 +static bool umi_reserved_ufs(struct block_device *bdev)
 +{
 +	struct device *dev = disk_to_dev(bdev->bd_disk)->parent;
 +	struct scsi_device *sdev;
 +
-+	if (!dev || !of_machine_is_compatible("xiaomi,umi") ||
-+	    !scsi_is_sdev_device(dev))
++	if (!dev || !scsi_is_sdev_device(dev))
 +		return false;
 +	sdev = to_scsi_device(dev);
 +	if (sdev->channel || sdev->id || !sdev->lun || sdev->lun > 5)
 +		return false;
 +	for (dev = dev->parent; dev; dev = dev->parent)
-+		if (of_device_is_compatible(dev->of_node, "qcom,sm8250-ufshc"))
++		if (of_property_read_bool(dev->of_node, "xiaomi,umi-reserved-luns"))
 +			return true;
 +	return false;
 +}
 +
-@@ -653,0 +673,3 @@
+ static int exfat_fill_super(struct super_block *sb, struct fs_context *fc)
+@@ -652,4 +670,7 @@
+ 	struct exfat_chain root_clu;
+ 	int err;
 +
 +	if (umi_reserved_ufs(sb->s_bdev))
 +		return -EINVAL;
+ 
+ 	if (opts->allow_utime == (unsigned short)-1)

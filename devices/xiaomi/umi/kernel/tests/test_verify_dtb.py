@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 
-VERIFY = Path(__file__).resolve().parents[1] / "verify-dtb.py"
+VERIFY = Path(__file__).resolve().parents[1] / "scripts/verify-dtb.py"
 DTS = """/dts-v1/;
 / {
     model = "Xiaomi Mi 10 (CSOT)";

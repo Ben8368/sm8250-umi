@@ -87,6 +87,9 @@ if not lab:
         require('umi_sdx55_power' not in properties('/__symbols__'), 'LTE disabled profile')
 if not lab:
     bluetooth = '/soc@0/geniqup@9c0000/serial@998000/bluetooth'
+    ufs = '/soc@0/ufshc@1d84000'
+    require('qcom,sm8250-ufshc' in get(ufs, 'compatible').split()
+            and 'xiaomi,umi-reserved-luns' in properties(ufs), 'reserved UFS LUN policy')
     pmu = '/qca6390-pmu'
     require(get(bluetooth, 'compatible') == 'qcom,qca6390-bt', 'Bluetooth remains enabled')
     require(not {'pinctrl-0', 'pinctrl-names', 'enable-gpios', 'swctrl-gpios'} & set(properties(bluetooth)),

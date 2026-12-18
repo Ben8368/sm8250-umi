@@ -4,7 +4,7 @@ import subprocess
 
 if os.environ.get('CSOT_TOUCH') == 'st-fts':
     # The match is SoC-specific, but only this board profile needs it today.
-    patch = here.parents[4] / 'platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0076-dma-qcom-gpi-add-sm8250-wrap1.patch'
+    patch = here.parents[3] / 'platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0076-dma-qcom-gpi-add-sm8250-wrap1.patch'
     command = ['git', '-C', linux, 'apply']
     if subprocess.run([*command, '--reverse', '--check', '--', patch],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
@@ -13,7 +13,7 @@ if os.environ.get('CSOT_TOUCH') == 'st-fts':
             raise ValueError('Review the SM8250 GPI DMA match table before building ST FTS')
         subprocess.run([*command, '--', patch], check=True)
     drivers = linux / 'drivers/input/touchscreen'
-    copy2(here / 'umi-st-fts.c', drivers)
+    copy2(here / 'drivers/touch/umi-st-fts.c', drivers)
     append(drivers / 'Kconfig', '''
 config TOUCHSCREEN_UMI_ST_FTS
 	tristate "Xiaomi Mi 10 ST FTS touchscreen"
@@ -21,5 +21,5 @@ config TOUCHSCREEN_UMI_ST_FTS
 	depends on ARCH_QCOM || COMPILE_TEST
 ''')
     append(drivers / 'Makefile', 'obj-$(CONFIG_TOUCHSCREEN_UMI_ST_FTS) += umi-st-fts.o')
-    copy2(here / 'umi-st-fts.dtsi', board)
+    copy2(here / 'drivers/touch/umi-st-fts.dtsi', board)
     append(csot, '#include "umi-st-fts.dtsi"')
