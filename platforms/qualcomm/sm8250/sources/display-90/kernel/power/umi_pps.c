@@ -19,6 +19,13 @@
 #define UMI_PPS_SENSOR_GOOD_SAMPLES 3
 #define UMI_PPS_SENSOR_MAX_RESTARTS 3
 
+/* Keep one 100 mV margin above the absolute 3.5 V cutoff while
+ * transferring load from the buck. Never relax the live pump limits.
+ */
+#define UMI_PPS_ENTRY_MV (UMI_PPS_MIN_BAT_MV + 100)
+#define UMI_PPS_RETRY_MS 10000
+#define UMI_PPS_MAX_RETRIES 2
+
 int umi_pps_disable(struct umi_pps *c)
 {
 	return bq25970_stop(c->chip);
@@ -269,6 +276,8 @@ void umi_pps_work(struct work_struct *work)
 			c->sensor_restarts = 0;
 			c->sensor_good_samples = 0;
 			c->sensor_next_sample_ms = 0;
+			c->startup_deferrals = 0;
+			c->retry_after_ms = 0;
 			c->last_error = 0;
 		}
 		goto out;
@@ -303,6 +312,9 @@ void umi_pps_work(struct work_struct *work)
 	if (c->state == PPS_WAIT_PLUG) {
 		int usb_type;
 
+		if (c->startup_deferrals > UMI_PPS_MAX_RETRIES ||
+		    umi_pps_now() < c->retry_after_ms)
+			goto out;
 		ret = umi_pps_get(c->pd, POWER_SUPPLY_PROP_USB_TYPE, &usb_type);
 		if (ret)
 			goto fail;
@@ -323,6 +335,7 @@ void umi_pps_work(struct work_struct *work)
 	if (c->state == PPS_WAIT_PLUG) {
 		/* Wait without claiming SMB5 until the LOS PPS entry conditions hold. */
 		if (!umi_pps_battery_ok(&s, UMI_CHARGE_MAX_UV / 1000) ||
+		    s.vbat_mv < UMI_PPS_ENTRY_MV ||
 		    s.soc < UMI_PPS_ENTRY_SOC || s.soc >= UMI_CHARGE_END_SOC)
 			goto out;
 		fail_stage = "begin_pps";
@@ -457,6 +470,23 @@ void umi_pps_work(struct work_struct *work)
 		ret = -ERANGE;
 		goto fail;
 	}
+	/* Only a complete, in-range sample may defer to fixed PD. In particular
+	 * never turn a latched fault or an absolute undervoltage into a retry.
+	 */
+	if (c->state == PPS_SETTLE && !s.switching && !s.alarm &&
+	    s.online == PPS_PROGRAMMABLE &&
+	    min(s.vbat_mv, s.pump_vbat_mv) < UMI_PPS_ENTRY_MV) {
+		ret = umi_pps_validate_cycle(c);
+		if (ret)
+			goto fail;
+		if (umi_pps_stop(c, PPS_WAIT_PLUG, 0))
+			goto out;
+		c->startup_deferrals++;
+		c->retry_after_ms = umi_pps_now() + UMI_PPS_RETRY_MS;
+		dev_info(c->dev, "umi-pps fixed fallback vbat_mv=%d pump_vbat_mv=%d deferrals=%u\n",
+			 s.vbat_mv, s.pump_vbat_mv, c->startup_deferrals);
+		goto out;
+	}
 	umi_pps_power_update(&c->power, &s, c->thermal.virtual_mc, umi_pps_now());
 	/* Control raw current before tightening the source limit. Recovery raises
 	 * the limit by one PPS step per second before asking for more voltage. */
@@ -489,6 +519,24 @@ void umi_pps_work(struct work_struct *work)
 		if (now >= c->start_deadline) {
 			ret = -ETIMEDOUT;
 			goto fail;
+		}
+		/* The original target used VBAT under SMB5 charge. With the pump
+		 * off, lower a stale target directly and sample the new contract
+		 * on the next tick, retaining the original startup deadline.
+		 */
+		next = umi_pps_target(&c->caps, umi_pps_control_vbat(&s));
+		if (next < 0 || s.switching) {
+			ret = -ERANGE;
+			goto fail;
+		}
+		if (!s.alarm && c->request_mv > next + 200) {
+			fail_stage = "settle_retarget";
+			ret = umi_pps_validate_cycle(c);
+			if (!ret)
+				ret = umi_pps_request(c, next);
+			if (ret)
+				goto fail;
+			goto out;
 		}
 		if (!s.bus_low && !s.bus_high && !s.alarm) {
 			/* All gates reread after negotiation; enable is the last operation. */

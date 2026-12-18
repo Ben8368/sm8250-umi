@@ -273,7 +273,104 @@ static void run(void) {
 #include "pps_detach_cases.h"
 #include "pps_protection_cases.h"
 #include "pps_current_cases.h"
+
+static void test_low_voltage_handoff(void)
+{
+	/* Charged terminal voltage falls sharply when SMB5 is suspended. */
+	reset();
+	bms.prop[POWER_SUPPLY_PROP_CAPACITY] = 21;
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 4052000;
+	begin();
+	assert(c.request_mv == 8520);
+	adc(4, 3600);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count);
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3583000;
+	adc(4, 3505);
+	regs[0x0a] = BIT(4);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count && claim_owned);
+	adc(4, 3537);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count && !claim_owned && !smb_fault && fixed_count == 1);
+	assert(pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] == 5000000);
+	regs[0x0a] = 0;
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+	adc(4, 3800);
+	clock_ms += 1000;
+	tick();
+	assert(!claim_owned);
+	clock_ms += 10000;
+	tick();
+	assert(claim_owned && !enable_count);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+
+	/* Both ADCs are now stable, but the old request is much too high. */
+	reset();
+	begin();
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3650000;
+	adc(4, 3640);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_SETTLE && !enable_count && c.request_mv == 7700);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+}
+
+static void test_handoff_guards(void)
+{
+	reset();
+	for (int i = 0; i < 3; i++) {
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+		clock_ms += 11000;
+		begin();
+		assert(claim_owned);
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3550000;
+		adc(4, 3540);
+		clock_ms += 200;
+		tick();
+		assert(!claim_owned && !enable_count && !smb_fault);
+	}
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+	clock_ms += 60000;
+	tick();
+	assert(!claim_owned && pps_activations == 3);
+	pd.prop[POWER_SUPPLY_PROP_ONLINE] = 0;
+	tick();
+	begin();
+	assert(claim_owned && pps_activations == 4);
+
+	for (int fault = 0; fault < 5; fault++) {
+		reset();
+		begin();
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3550000;
+		adc(4, 3540);
+		switch (fault) {
+		case 0: adc(4, 3444); break;
+		case 1: regs[0x10] = 0x80; break;
+		case 2: regs[0x0b] |= BIT(3); break;
+		case 3: fail_fixed = 1; break;
+		case 4: fail_stop = 1; break;
+		}
+		clock_ms += 200;
+		tick();
+		assert(c.state == PPS_FAULT && !enable_count);
+		if (fault >= 3)
+			assert(claim_owned && c.stop_pending);
+		else
+			assert(smb_fault && !claim_owned);
+	}
+}
+
 int main(void) {
+ test_low_voltage_handoff();
+ test_handoff_guards();
  test_current_backoff();
  test_connector_timeout();
  test_pump_startup_transient();
