@@ -69,6 +69,33 @@ unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
 
 ## ISO 用户态和原生镜像
 
+### 重复构建时定位输入
+
+先检查上次使用的 Linux 构建环境和私有输入目录。`native-acceptance` 默认从 Linux 的
+`${XDG_CONFIG_HOME:-$HOME/.config}/sm8250-umi/acceptance/` 读取 `trimfs.tgz`、
+`firmware.tar` 和 `firmware.sha256`，也可用第二个参数指定目录。`boot-donor.img`
+存在时复用并核对锁定摘要，缺少时脚本自动下载。此入口还会自动获取官方 LineageOS
+Umi DTBO 并校验。私有固件归档需由有权取得的本地来源提供，脚本目前不会下载它。
+
+Windows 主机应先确认实际 Linux 环境及其原生文件系统位置。检查已有私有缓存、上次
+构建日志和输入清单后再报告缺失。仓库的 `out/` 是可选缓存位置，存在与否取决于主机。
+建议在私有目录保留输入路径、来源、SHA-256、源码和内核提交、CI 运行编号及构建日志；
+跨会话只记录位置和获取方法，勿提交固件、用户态或凭据。缺失输入时明确区分可自动
+获取的物料和需要本地提供的物料。完成组装和校验后再通知操作者连接设备。
+
+### 并行准备与组装顺序
+
+内核 CI 或本地编译可与 Linux 环境准备、锁定的 fnOS 用户态与 donor 下载、
+固件归档准备、官方 DTBO 元数据与镜像下载并行。各任务使用独立暂存目录，完成后
+分别核对来源和摘要。已有的 `lineage-dtbo.py --cache` 仅复用与最新官方摘要
+一致的镜像；当前 `native-acceptance` 仍自行获取 DTBO。
+
+组装前需汇合内核包及来源记录、用户态、donor、固件和 DTBO。最终 DTB 与
+DTBO 的保护检查依赖内核包，Boot 与 RootFS 绑定同一个生成的 UUID。
+当前 `build-native.sh` 按顺序完成暂存、Boot、RootFS、布局校验和 sparse
+转换。RootFS 校验通过后才能转换，全部完成后生成校验清单并通知刷写。
+并行任务应限制磁盘与内存占用，避免同时写入同一输出目录或复用未完成文件。
+
 原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。先从 ISO 提取该归档，再用[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验。Rockchip 磁盘镜像不作为构建输入。
 
 可用 Python 3.11+ 从官网页面发现当前 UEFI ARM ISO，调用官网的下载签名接口并提取归档。临时签名地址仅在内存中使用。
