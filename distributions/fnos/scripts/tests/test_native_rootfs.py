@@ -137,7 +137,7 @@ class NativeRootfsTests(unittest.TestCase):
             legacy_rule.parent.mkdir(parents=True, exist_ok=True)
             legacy_rule.write_bytes((overlay / native.LEGACY_USB_GETTY_RULE).read_bytes())
             for tool in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli",
-                         "usr/bin/docker", "usr/bin/dockerd", "usr/bin/python3.11"):
+                         "usr/bin/docker", "usr/bin/dockerd", "usr/bin/docker-proxy", "usr/bin/python3.11"):
                 executable = root / tool
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.touch(mode=0o755)
@@ -150,6 +150,13 @@ class NativeRootfsTests(unittest.TestCase):
             webdav_want = root / services.WEB_DAV_AUTOSTART
             webdav_want.parent.mkdir(parents=True, exist_ok=True)
             webdav_want.symlink_to(services.WEB_DAV_AUTOSTART_TARGET)
+            nfs_want = root / "etc/systemd/system/multi-user.target.wants/nfs-server.service"
+            nfs_want.parent.mkdir(parents=True, exist_ok=True)
+            nfs_want.symlink_to("/lib/systemd/system/nfs-server.service")
+            (root / "etc/exports").write_text("# no shares\n")
+            state = root / "var/lib/nfs/state"
+            state.parent.mkdir(parents=True, exist_ok=True)
+            state.touch()
             for path, (command, _) in services.NATIVE_SERVICE_POLICY.items():
                 unit = root / path
                 unit.write_text(f"[Service]\nExecStart={command}\nEnvironmentFile=-/etc/nut/nut.conf\n")
@@ -271,6 +278,11 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertNotIn("wait_resolv_nameserver.sh", docker.read_text())
             ftp = root / services.service_dropin("etc/systemd/system/smbftpd.service")
             self.assertIn("[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n", ftp.read_text())
+            self.assertFalse(nfs_want.is_symlink())
+            self.assertFalse(state.exists())
+            self.assertIn("Wants=dsmgr.service", docker.read_text())
+            self.assertIn("ConditionPathIsSocket=/run/docker.sock", stream.read_text())
+            self.assertIn("After=docker.service", stream.read_text())
             nfs_tracker = root / services.service_dropin("usr/lib/systemd/system/nfsdcld.service")
             self.assertIn("[Unit]\nPartOf=nfs-server.service\n", nfs_tracker.read_text())
             self.assertIn("LogRateLimitBurst=200\n", nfs_tracker.read_text())
@@ -290,6 +302,38 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertEqual(pstore_link.readlink(), Path("/lib/systemd/system/systemd-pstore.service"))
             self.assertEqual((root / "etc/initramfs-tools/update-initramfs.conf").read_text(), "update_initramfs=no\n")
             self.assertTrue((root / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn").is_file())
+
+    def test_nfs_preserves_state_and_configured_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            state = root / "var/lib/nfs/state"
+            state.parent.mkdir(parents=True)
+            state.write_bytes(b"\x09\x00\x00\x00")
+            want = root / "etc/systemd/system/multi-user.target.wants/nfs-server.service"
+            want.parent.mkdir(parents=True)
+            want.symlink_to("/lib/systemd/system/nfs-server.service")
+            (root / "etc/exports").write_text("/files localhost(ro)\n")
+            services.prepare_nfs(root)
+            self.assertTrue(want.is_symlink())
+            self.assertEqual(state.read_bytes(), b"\x09\x00\x00\x00")
+            (root / "etc/exports").write_text("")
+            (root / "etc/exports.d").mkdir()
+            (root / "etc/exports.d/share.exports").write_text("/files localhost(ro)\n")
+            services.prepare_nfs(root)
+            self.assertTrue(want.is_symlink())
+
+    def test_bluez_checks_donor_command_before_disabling_experimental_plugins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "etc/systemd/system").mkdir(parents=True)
+            unit = root / "usr/lib/systemd/system/bluetooth.service"
+            unit.parent.mkdir(parents=True)
+            unit.write_text("ExecStart=/custom\n")
+            with self.assertRaisesRegex(ValueError, "BlueZ"):
+                native.configure_bluez(root)
+            unit.write_text("ExecStart=/usr/libexec/bluetooth/bluetoothd\n")
+            native.configure_bluez(root)
+            self.assertIn("--noplugin=vcp,mcp,bap", (root / native.BLUEZ_DROPIN).read_text())
 
     def test_docker_socket_enablement_rejects_an_unreviewed_target(self):
         with tempfile.TemporaryDirectory() as directory:

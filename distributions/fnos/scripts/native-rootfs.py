@@ -24,6 +24,7 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_regdb import FILES as REGDB_FILES, install_regdb
+from native_rootfs_startup import BLUEZ_DROPIN, BLUEZ_POLICY, configure_bluez
 from native_rootfs_services import (
     DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
     EXIM_LOG_POLICY, EXIM_TMPFILES,
@@ -184,6 +185,7 @@ def install_bluez(root, archive):
         finally:
             no_start.unlink(missing_ok=True)
             devnull.unlink(missing_ok=True)
+    configure_bluez(root)
     return {"deb": BLUEZ_DEB, "sha256": BLUEZ_SHA256, "version": BLUEZ_VERSION,
             "source": f"https://sources.debian.org/src/bluez/{BLUEZ_VERSION}/",
             "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
@@ -367,8 +369,8 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     local_build = kernel / "local-build.json"
     profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
-    modem = profile == "csot-90-touch-audio-lte"
-    audio = modem or profile in {"csot-90-audio", "csot-90-touch-audio"}
+    modem = profile == "csot-touch-audio-lte"
+    audio = modem or profile in {"csot-audio", "csot-touch-audio"}
     with tempfile.TemporaryDirectory(prefix="umi-module-audit-") as scratch:
         archive_path = Path(scratch) / "modules.tar"
         root = Path(scratch) / "modules"
@@ -479,6 +481,8 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                         or guest.cat(f"/{WSD_DROPIN}") != WSD_CONFIG or not guest.is_file(f"/{WSD_DAEMON}")
                         or not guest.statns(f"/{WSD_DAEMON}")["st_mode"] & 0o111):
                     raise ValueError("Donor getty or wsdd2 correction was not preserved")
+                if guest.cat(f"/{BLUEZ_DROPIN}") != BLUEZ_POLICY:
+                    raise ValueError("BlueZ plugin policy missing")
                 for path, (_, contents) in NATIVE_SERVICE_POLICY.items():
                     dropin = f"/{service_dropin(path)}"
                     if (guest.is_symlink(dropin) or guest.cat(dropin) != contents

@@ -5,6 +5,9 @@
 set -u
 export LC_ALL=C SYSTEMD_PAGER=cat SYSTEMD_COLORS=0
 boot=${1:-0}
+journal() {
+    timeout -k 3s 20s journalctl --no-pager "$@"
+}
 if [[ ${1:-} == --help ]]; then
     echo 'Usage: sudo bash collect-boot-evidence.sh [0|-1|BOOT_ID]'
     exit 0
@@ -50,11 +53,11 @@ section 'Current boot ID' cat /proc/sys/kernel/random/boot_id
 section 'Uptime (seconds)' cat /proc/uptime
 section 'Kernel release' uname -r
 section 'Full Umi Boot partition digest (read-only)' boot_partition_digest
-section 'Journal boot index' journalctl --list-boots --no-pager
-section 'Kernel journal (selected boot, monotonic)' journalctl -b "$boot" -k --no-pager -o short-monotonic
+section 'Journal boot index' journal --list-boots --no-pager
+section 'Kernel journal (selected boot, monotonic)' journal -b "$boot" -k --no-pager -o short-monotonic
 section 'Kernel ring buffer (current)' dmesg --color=never
-section 'System journal (selected boot, monotonic)' journalctl -b "$boot" --no-pager -o short-monotonic
-section 'Journal warning or higher (selected boot)' journalctl -b "$boot" -p warning --no-pager -o short-monotonic
+section 'System journal (selected boot, monotonic)' journal -b "$boot" --no-pager -o short-monotonic
+section 'Journal warning or higher (selected boot)' journal -b "$boot" -p warning --no-pager -o short-monotonic
 # Inspect local resolver state without triggering external lookups.
 section 'IPv4 default routes (current)' ip -4 route show table all default
 section 'IPv6 default routes (current)' ip -6 route show table all default
@@ -69,12 +72,25 @@ section 'Root growth and module load units (current)' systemctl --no-pager --ful
 section 'Docker activation and control process (current)' systemctl --no-pager --full show \
     -p Id -p FragmentPath -p DropInPaths -p ActiveState -p Result -p Listen \
     -p ExecStartPre -p ExecMainStatus -p NRestarts docker.service docker.socket
-section 'Docker service journal (selected boot)' journalctl -b "$boot" --no-pager -o short-monotonic \
+section 'Docker service journal (selected boot)' journal -b "$boot" --no-pager -o short-monotonic \
     -u docker.service -u docker.socket -u dockermgr.service -u dsmgr.service -u rpc_broker.service -u containerd.service
+section 'NFS and Bluetooth units (current)' systemctl --no-pager show \
+    -p Id -p ActiveState -p Result -p ConditionResult -p NRestarts \
+    nfs-server.service nfsdcld.service rpc-statd.service bluetooth.service dsmgr.service
+section 'NFS and Bluetooth journal (selected boot)' journal -b "$boot" -n 120 -o short-monotonic \
+    -u nfs-server -u nfsdcld -u rpc-statd -u bluetooth
+section 'USB and charging snapshot (current)' timeout -k 2s 10s bash -ec '
+    shopt -s nullglob
+    for supply in /sys/class/power_supply/{pm8150b-charger,qcom-battery,bq25970-*,umi-wired-pps,tcpm-source-*}; do
+        [[ -d $supply ]] || continue
+        grep -E "^POWER_SUPPLY_(NAME|STATUS|HEALTH|ONLINE|USB_TYPE|VOLTAGE_NOW|CURRENT_NOW|CAPACITY|TEMP)=" "$supply/uevent"
+    done
+    test -r /sys/class/power_supply/pm8150b-charger/uevent'
+section 'Reserved UFS policy (current)' test -e /sys/firmware/devicetree/base/soc@0/ufshc@1d84000/xiaomi,umi-reserved-luns
 section 'Kernel packages (installed or retained)' dpkg-query -W \
     -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' 'linux-image-*' 'linux-modules-*'
 section 'Installed kernel module directories' ls -1 -- /lib/modules
-section 'Journal disk usage' journalctl --disk-usage
+section 'Journal disk usage' journal --disk-usage
 if [[ -d /var/log/umi-charge ]]; then
     section 'Charge archive inventory (all retained boots)' find /var/log/umi-charge -type f -name '*.log' -printf '%P %s bytes\n'
     section 'Charge recorder state' systemctl show umi-charge-recorder.service -p ActiveState -p Result -p ExecMainStatus
