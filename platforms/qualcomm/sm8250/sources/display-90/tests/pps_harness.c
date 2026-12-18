@@ -74,7 +74,7 @@ static struct power_supply pd, bms, sw;
 static unsigned int regs[0x30];
 static int io_count, fail_at, enable_count, fixed_count, release_count, wd_writes;
 static int fail_stop, fail_fixed, fail_claim, fail_sensor, fail_request, fail_caps;
-static int fail_pps_unsupported, smb_stage, smb_bypass, smb_fault;
+static int fail_pps_unsupported, smb_stage, smb_bypass, smb_fault, smb_present;
 static int busy_count, busy_delay_ms;
 static enum power_supply_property busy_prop;
 static int claim_owned, suspended, stale_contract, expired_negotiation, bad_readback, hot_during_request;
@@ -186,7 +186,7 @@ static int power_supply_set_property(struct power_supply *p, enum power_supply_p
  }
  return 0;
 }
-bool umi_smb5_wired_detached(struct power_supply *p) { return !pd.prop[POWER_SUPPLY_PROP_ONLINE]; }
+bool umi_smb5_wired_detached(struct power_supply *p) { return !smb_present && !pd.prop[POWER_SUPPLY_PROP_ONLINE]; }
 int umi_smb5_wireless_rx_state(struct power_supply *p) { return 0; }
 int umi_smb5_claim(struct power_supply *p, int *stage, bool *claimed) {
  *claimed=false;
@@ -234,7 +234,7 @@ static void reset(void) {
  c.pd=&pd;c.bms=&bms;c.sw=&sw;c.ready=true;
  clock_ms=100; io_count=fail_at=enable_count=fixed_count=release_count=wd_writes=0;
  fail_stop=fail_fixed=fail_claim=fail_sensor=fail_request=fail_caps=0;
- fail_pps_unsupported=smb_stage=smb_bypass=smb_fault=0;
+ fail_pps_unsupported=smb_stage=smb_bypass=smb_fault=smb_present=0;
  busy_count=busy_delay_ms=retry_sleeps=0;busy_prop=POWER_SUPPLY_PROP_ONLINE;
  claim_owned=suspended=stale_contract=expired_negotiation=bad_readback=0;
  missing_property=NULL;hot_during_request=pump_during_request=0;
@@ -262,6 +262,8 @@ static void reset(void) {
 static void tick(void) { umi_pps_work(&c.work.work); }
 static void begin(void) {
 	pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;
+	tick();
+	clock_ms += UMI_PPS_FIXED_STABLE_MS;
 	tick();
 }
 static void run(void) {
@@ -439,15 +441,15 @@ int main(void) {
  reset();run();assert(!umi_pps_suspend(NULL) && c.suspended && c.state==PPS_OFF);
  int previous_enable=enable_count;tick();assert(enable_count==previous_enable);
  assert(!umi_pps_resume(NULL) && !c.suspended && c.state==PPS_WAIT_PLUG);
- tick();assert(c.state==PPS_SETTLE);
+ begin();assert(c.state==PPS_SETTLE);
  reset();c.manual_stop=true;c.state=PPS_OFF;pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;
  assert(!umi_pps_suspend(NULL) && !umi_pps_resume(NULL) && c.manual_stop && c.state==PPS_OFF);
  tick();assert(scheduled && !enable_count);
  pd.prop[POWER_SUPPLY_PROP_ONLINE]=0;tick();assert(c.manual_stop && c.state==PPS_WAIT_PLUG);
  reset();c.state=PPS_FAULT;c.last_error=-EIO;
  assert(!umi_pps_suspend(NULL) && !umi_pps_resume(NULL) && c.state==PPS_FAULT);
- reset();c.state=PPS_WAIT_PLUG;pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;fail_sensor=1;tick();int first_error=info_count;
- tick();assert(first_error==2 && info_count==first_error && !claim_owned);
+ reset();fail_sensor=1;begin();int first_error=info_count;
+ begin();assert(first_error==2 && info_count==first_error && !claim_owned);
  reset();run();check_operating_power=1;c.request_mv=7300;pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW]=7300000;adc(1,7300);
  bms.prop[POWER_SUPPLY_PROP_TEMP]=400;for(int i=0;i<5;i++)thermal_mc[i]=40000;
  tick();assert(c.state==PPS_RUN && c.request_ma==1200);
@@ -479,7 +481,7 @@ int main(void) {
  assert(umi_bq_encode(INT_MAX,3475,25,63)<0);
 	reset();missing_property="ti,sense-resistor-micro-ohms";chip.nprotection=0;chip.owner=false;
 	assert(!umi_bq25970_profile(NULL, &chip) && chip.nprotection==20 && !enable_count);chip.owner=true;
- reset();pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;tick();
+ reset();begin();
  assert(c.state==PPS_SETTLE && claim_owned && !enable_count);
  reset();run();clock_ms+=200;tick();assert(c.state==PPS_RUN);
  pd.prop[POWER_SUPPLY_PROP_ONLINE]=0;tick();

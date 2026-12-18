@@ -66,7 +66,8 @@ struct umi_pps {
 	int request_mv, request_ma, max_bat_mv;
 	int last_error;
 	unsigned int startup_deferrals;
-	u64 retry_after_ms;
+	u64 retry_after_ms, fixed_ready_ms;
+	int fixed_uv;
 	/* Only a failed thermal IIO conversion may enter sensor recovery. */
 	bool thermal_read_timeout;
 	unsigned int sensor_restarts, sensor_good_samples;

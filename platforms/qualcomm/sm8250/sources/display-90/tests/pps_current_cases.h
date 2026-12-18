@@ -89,7 +89,7 @@ static void test_connector_timeout(void)
 		assert(!claim_owned);
 	}
 	assert(c.state == PPS_WAIT_PLUG);
-	tick();
+	begin();
 	assert(c.state == PPS_SETTLE && enable_count == 1);
 }
 

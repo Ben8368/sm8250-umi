@@ -45,6 +45,12 @@ static void test_power_policy(void)
         !pps_activations && !release_count);
  for(int i=1;i<=12;i++)umi_pps_power_update(&p,&s,38000,100+i*1000);
  assert(p.steady && p.target_mw==18000);
+ umi_pps_power_update(&p,&s,37999,12500);
+ assert(p.steady);
+ umi_pps_power_update(&p,&s,37001,12700);
+ assert(p.steady);
+ umi_pps_power_update(&p,&s,37000,12900);
+ assert(!p.steady && p.target_mw==18000);
  for(int i=13;i<=25;i++)umi_pps_power_update(&p,&s,35000,100+i*1000);
  assert(!p.steady && p.target_mw==30000);
  for(int soc=71;soc<80;soc++) {

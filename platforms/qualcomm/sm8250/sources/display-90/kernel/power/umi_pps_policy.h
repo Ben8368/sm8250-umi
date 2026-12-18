@@ -24,6 +24,8 @@
 #define UMI_PPS_TAPER_MA 2200
 #define UMI_PPS_TAPER_MS 10000
 #define UMI_PPS_PERIOD_MS 200
+/* Observe fixed PD across multiple polls before handing off from SMB5. */
+#define UMI_PPS_FIXED_STABLE_MS 1000
 /* USB-IF permits a 10 s SPR PPS request timeout; refresh with timing margin. */
 #define UMI_PPS_REFRESH_MS 8000
 #define UMI_PPS_START_MS 5000
@@ -36,6 +38,7 @@
  * This power-policy target does not replace any protection trip.
  */
 #define UMI_PPS_BOOST_EXIT_MC 38000
+#define UMI_PPS_BOOST_RESUME_MC 37000
 #define UMI_PPS_POWER_RAMP_MS 1000
 #define UMI_PPS_POWER_RAMP_MW 1000
 #define UMI_PPS_POWER_BAND_MW 500
@@ -243,8 +246,12 @@ static inline void umi_pps_power_update(struct umi_pps_power *p,
 	int goal, measured;
 
 	p->stage = umi_pps_max(p->stage, umi_pps_soc_stage(s->soc));
-	p->steady = virtual_mc >= UMI_PPS_BOOST_EXIT_MC ||
-		s->thermal_bat_ma < UMI_PPS_BAT_MAX_MA;
+	/* Keep the lower budget through temperature noise at the exit point. */
+	if (virtual_mc >= UMI_PPS_BOOST_EXIT_MC ||
+	    s->thermal_bat_ma < UMI_PPS_BAT_MAX_MA)
+		p->steady = 1;
+	else if (virtual_mc <= UMI_PPS_BOOST_RESUME_MC)
+		p->steady = 0;
 	goal = p->stage == 0 ? UMI_WIRED_LOW_MW : p->stage == 2 ?
 		UMI_WIRED_FINISH_MW : UMI_PPS_TARGET_MW;
 	if (p->steady)
