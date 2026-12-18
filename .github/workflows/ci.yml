@@ -53,7 +53,7 @@ jobs:
         run: python -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
       - name: CSOT charging staging and DTB regressions
         if: runner.os == 'Linux'
-        run: python -B -m unittest discover -v -s devices/xiaomi/umi/kernel/csot/tests
+        run: python -B -m unittest discover -v -s devices/xiaomi/umi/kernel/tests
 
   # ── Linux-only checks (shell lint + DTC + bash tests) ─────────────────
   checks:

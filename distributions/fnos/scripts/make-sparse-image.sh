@@ -32,10 +32,10 @@ command -v img2simg >/dev/null 2>&1 || {
 trap 'rm -f -- "$out"' ERR
 img2simg "$raw" "$out"
 python3 - "$out" <<'PY'
-import pathlib
 import sys
 
-magic = pathlib.Path(sys.argv[1]).read_bytes()[:4]
+with open(sys.argv[1], 'rb') as image:
+    magic = image.read(4)
 if magic != bytes.fromhex("3aff26ed"):
     raise SystemExit(f"Not an Android sparse image: {sys.argv[1]}")
 PY

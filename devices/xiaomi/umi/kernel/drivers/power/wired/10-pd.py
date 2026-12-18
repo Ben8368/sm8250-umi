@@ -1,0 +1,84 @@
+"""Wired only: replace, do not co-register, Armbian's FG/SMB5 drivers."""
+from shutil import copy2
+import subprocess
+import apply_adc5_fix as adc
+import apply_pd_diagnostics as pd
+from source_layout import POWER_GROUPS, POWER_HEADERS
+
+supply = linux / 'drivers/power/supply'
+dest = supply / 'umi-wired'
+dest.mkdir()
+power = inputs / 'kernel/power'
+for name in POWER_HEADERS:
+    copy2(power / name, dest / name)
+for group, symbol in [('qcom_fg', 'BATTERY_QCOM_FG_UMI'),
+                      ('qcom_pm8150b_charger', 'CHARGER_QCOM_SMB5_UMI')]:
+    for unit in POWER_GROUPS[group]:
+        copy2(power / (unit + '.c'), dest)
+    append(dest / 'Makefile', f'obj-$(CONFIG_{symbol}) += {group}.o')
+    append(dest / 'Makefile', group + '-y := ' + ' '.join(u + '.o' for u in POWER_GROUPS[group]))
+append(supply / 'Makefile', 'obj-y += umi-wired/')
+(dest / 'Kconfig').write_text((power / 'Kconfig').read_text().split('config CHARGER_BQ25970_CORE')[0])
+append(supply / 'Kconfig', 'source "drivers/power/supply/umi-wired/Kconfig"')
+for name in ('qcom,pm8150b-fg.yaml', 'qcom,pm8150b-charger.yaml'):
+    copy2(power / 'bindings' / name, linux / 'Documentation/devicetree/bindings/power/supply')
+adc.stage(linux)
+# A coldplug synthetic uevent can race power-supply initialization. Skip only
+# transiently unavailable attributes while serializing that event; sysfs reads
+# retain the kernel's normal -EAGAIN behavior.
+subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
+                '--no-backup-if-mismatch', '-i',
+                here / 'drivers/power/power-supply-uevent-eagain.patch'],
+               cwd=linux, check=True)
+# Reuse the pinned RX and TCPM fixes with a smaller native diagnostic budget.
+import hashlib
+import tcpm_fixed_profile
+# The platform applies 0071 before staging. Preserve its signal TX completion
+# and restore the ISR's device pointer for the lab RX diagnostics.
+pdphy_after_signal_tx = '562b7971cde8f1e4c402611b12aac394602d9dd09f4e13d10e1141c3f01dfaf0'
+for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_signal_tx)):
+    target = linux / name
+    if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+        raise ValueError(f'Unexpected TCPM/PHY baseline: {name}')
+    text = target.read_text()
+    if name == pd.TCPM:
+        # The 1024-entry log overflowed before the second PPS start.
+        # Use the existing lazy, failure-tolerant allocation for debugfs.
+        text = pd.replace_once(text, "#define LOG_BUFFER_ENTRIES\t1024",
+                               "#define LOG_BUFFER_ENTRIES\t16384")
+        for old, new in pd.TCPM_EDITS:
+            text = pd.replace_once(text, old, new)
+        text = tcpm_fixed_profile.transform(text, pd.replace_once)
+        if not lab:
+            # Port contract ONLINE is tri-state. The board supplies the
+            # boolean system-power view, including while SMB5 is suspended.
+            text = pd.replace_once(text, 'static enum power_supply_property tcpm_psy_props[] = {',
+                                   'static enum power_supply_property tcpm_psy_props[] = {\n'
+                                   '\tPOWER_SUPPLY_PROP_SCOPE,')
+            text = pd.replace_once(text, '\tcase POWER_SUPPLY_PROP_ONLINE:\n\t\tret = tcpm_psy_get_online(port, val);',
+                                   '\tcase POWER_SUPPLY_PROP_SCOPE:\n'
+                                   '\t\tval->intval = POWER_SUPPLY_SCOPE_DEVICE;\n\t\tbreak;\n'
+                                   '\tcase POWER_SUPPLY_PROP_ONLINE:\n\t\tret = tcpm_psy_get_online(port, val);')
+            # Sink selection may not change the native DRP source capabilities.
+            text = pd.replace_once(text, 'tcpm_profile_fixed_mv(const struct pd_data *data)',
+                                   'tcpm_profile_fixed_mv(const struct tcpm_port *port, const struct pd_data *data)')
+            text = pd.replace_once(text, 'if (data->source_desc.pdo[0])\n\t\treturn -EOPNOTSUPP;',
+                                   'if (memcmp(data->source_desc.pdo, port->pd_list[0]->source_desc.pdo,\n'
+                                   '\t\t   sizeof(data->source_desc.pdo)))\n\t\treturn -EOPNOTSUPP;')
+            text = text.replace('tcpm_profile_fixed_mv(port->pd_list[i])',
+                                'tcpm_profile_fixed_mv(port, port->pd_list[i])')
+    else:
+        isr_switch = '\n\tswitch (irq_data->virq) {\n\tcase PMIC_PDPHY_SIG_TX_IRQ:'
+        text = pd.replace_once(text, isr_switch,
+                               '\n\tstruct device *dev = pmic_typec_pdphy->dev;\n' + isr_switch)
+        text = pd.transform(name, text, (power / 'pmic_pdphy_receive.inc').read_text())
+    target.write_text(text)
+copy2(power / 'umi-pm8150b.dtsi', board)
+copy2(here / 'drivers/power/wired/wired-pd.dtsi', board)
+copy2(here / 'drivers/power/umi-fuel-gauge.dtsi', board)
+if not lab:
+    append(csot, '#define UMI_NATIVE_DRP')
+    copy2(here / 'drivers/power/wired/native-power-labels.dtsi', board)
+    append(csot, '#include "native-power-labels.dtsi"')
+append(csot, '#include "umi-pm8150b.dtsi"\n#include "wired-pd.dtsi"\n'
+             '#include "umi-fuel-gauge.dtsi"')

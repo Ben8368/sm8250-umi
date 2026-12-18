@@ -1,0 +1,15 @@
+SPDX-License-Identifier: GPL-2.0-only
+Log fault transitions from the existing sample without extra register reads.
+
+--- a/bq25970_sample.c
++++ b/bq25970_sample.c
+@@ -63,4 +63,9 @@
+ 	bq->sample_valid = !ret;
+ 	mutex_unlock(&bq->lock);
++	if (changed && (sample->hardware_fault || ret))
++		dev_warn_ratelimited(bq->dev,
++			"BQ25970 sample rc=%d fault=%02x latched=%02x status=%02x alarm=%02x watchdog=%02x enabled=%d\n",
++			ret, sample->fault, sample->latched, sample->status,
++			sample->alarm, sample->watchdog, sample->enabled);
+ 	if (changed && bq->psy)
+ 		power_supply_changed(bq->psy);

@@ -30,7 +30,7 @@ class UmiOtaTests(unittest.TestCase):
         (self.inputs / "image.deb").write_bytes(b"vendor kernel")
         self.before = {
             "schema": 1, "board": "xiaomi-umi", "fnos_version": "1.1.31",
-            "kernel": {"release": "6.18.66-csot90-sm8250", "profile": "csot-90",
+            "kernel": {"release": "6.18.66-csot-sm8250", "profile": "csot",
                        "package_sha256": "a" * 64, "files_sha256": "b" * 64},
             "boot_id": "00000000-0000-0000-0000-000000000001",
             "root_uuid": "00000000-0000-0000-0000-000000000002", "root_partuuid": "00000000-0000-0000-0000-000000000004",

@@ -4,7 +4,7 @@
 set -euo pipefail
 package=${1:?Umi kernel package}
 release=$(< "${2:?kernel.release from the same build}")
-[[ $release =~ ^6\.18\.[0-9]+-csot90-sm8250$ ]]
+[[ $release =~ ^6\.18\.[0-9]+-csot-sm8250$ ]]
 archive_root=lib/modules/$release
 # Check the packaged built-in inventory, including the shared RAID4/5/6 driver.
 builtin=$(tar -xOzf "$package" -- "$archive_root/modules.builtin")

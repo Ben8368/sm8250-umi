@@ -54,6 +54,28 @@ ls -l /var/lib/systemd/pstore/
 
 ACM 枚举前的内核记录会在 journald 收录后由调试镜像回放。固件或 Bootloader 输出、未进入 journal 的应用日志，以及已轮转记录不在该流中。
 
+## 充电长测日志
+
+`native-debug` 与 `native-local-debug` 镜像会自动运行 `umi-charge-recorder.service`。记录保存在 `/var/log/umi-charge/<boot-id>/`，每个启动单独编号分卷，按 2 秒间隔持久化内核环缓冲区和 USB-PD TCPM 记录。设备连接墙充时不需要电脑或串口采集器。
+
+开始长测前确认服务运行并查看剩余空间：
+
+```bash
+systemctl status umi-charge-recorder.service
+df -h /var/log
+find /var/log/umi-charge -maxdepth 2 -type f -printf '%P %s bytes\n'
+```
+
+日志约达到 1 GiB 或系统剩余空间低于 1 GiB 时，采集器停止且不删除旧分卷。文件中的 `INCOMPLETE` 表示发生序号缺口、TCPM 缓冲区溢出或存储限制；出现时本次记录不能视为完整。原始日志含设备状态，应保留在本机并在分享前审查。
+
+## 启动诊断
+
+- 使用 `sudo bash tools/verify/collect-boot-evidence.sh 0` 采集。单次 journal 查询限时 20 秒，充电快照限时 10 秒。超时会标出失败并继续，原始日志只保存在本机。
+- 核对内置 UFS 控制器上的 `xiaomi,umi-reserved-luns` 标记。仅 LUN 1–5 跳过 exFAT 探测，仍需验证 LUN 0 和外接 exFAT 盘。
+- 无导出配置的新镜像由 fnOS 管理 NFS 启停。检查 WebUI 启用、实际挂载、停用和重启后恢复，并检查 nfsdcld 断管。rpc.statd 首次启动自行初始化状态。
+- Docker 数据目录就绪且服务启动后再运行 dsmgr。配置存储后核对两项服务和容器重启。BlueZ 默认跳过需要实验 D-Bus 的 VCP、MCP、BAP，仍需验证配对。
+- 以 USB_TYPE 方括号内的值判断当前协议。区分基础充电、固定 PD 和 PPS，结合充电泵状态和 TCPM 日志验证。出现 BQ25970 故障时保留 fault、latched、status 和 watchdog 原值，先排查保护原因。
+
 ## 安装后检查
 
 至少确认以下项目，并保留镜像摘要、源码提交、Linux 提交和实际结果：

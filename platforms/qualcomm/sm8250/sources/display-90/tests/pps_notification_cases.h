@@ -17,6 +17,8 @@ static void test_notifications(void)
  tick();assert(changed==before+1 && c.state==PPS_WAIT_PLUG);
  before=changed;
  pd.prop[POWER_SUPPLY_PROP_ONLINE]=2;tick();assert(changed==before+1);
+ assert(!umi_pps_get_property(&sw, POWER_SUPPLY_PROP_ONLINE, &value) && value.intval == 1);
+ assert(pd.prop[POWER_SUPPLY_PROP_ONLINE] == 2);
  /* Actual switching status can change without any policy transition. */
  before=changed;regs[0x0a]|=BIT(2);tick();assert(changed==before+1);
  before=changed;tick();assert(changed==before);

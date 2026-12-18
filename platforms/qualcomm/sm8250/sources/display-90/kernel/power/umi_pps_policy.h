@@ -10,6 +10,10 @@
 
 #define UMI_PPS_STEP_MV 20
 #define UMI_PPS_STEP_MA 50
+/* USB PD R3.3 Table 4.7, iPpsCLNew for 1..3 A. Source CL accuracy
+ * bounds a single corrective attempt, never the requested current.
+ */
+#define UMI_PPS_CL_ACCURACY_MA 150
 #define UMI_PPS_MAX_MV 9500
 #define UMI_PPS_MAX_MA 3000
 /* USB PPS programmable current-limit region starts at 1 A, not 2 A. */
@@ -20,9 +24,12 @@
 #define UMI_PPS_TAPER_MA 2200
 #define UMI_PPS_TAPER_MS 10000
 #define UMI_PPS_PERIOD_MS 200
+/* Observe fixed PD across multiple polls before handing off from SMB5. */
+#define UMI_PPS_FIXED_STABLE_MS 1000
 /* USB-IF permits a 10 s SPR PPS request timeout; refresh with timing margin. */
 #define UMI_PPS_REFRESH_MS 8000
 #define UMI_PPS_START_MS 5000
+#define UMI_PPS_START_CONFIRM_MS 1000
 #define UMI_PPS_OPERATION_MS 10000
 #define UMI_PPS_MAX_SOC 95 /* LineageOS CAPACITY_TOO_HIGH_THR for Umi. */
 #define UMI_PPS_TARGET_MW 30000
@@ -31,6 +38,7 @@
  * This power-policy target does not replace any protection trip.
  */
 #define UMI_PPS_BOOST_EXIT_MC 38000
+#define UMI_PPS_BOOST_RESUME_MC 37000
 #define UMI_PPS_POWER_RAMP_MS 1000
 #define UMI_PPS_POWER_RAMP_MW 1000
 #define UMI_PPS_POWER_BAND_MW 500
@@ -191,7 +199,7 @@ static inline int umi_pps_sample_limits(const struct umi_pps_sample *s,
 		s->thermal_bat_ma > 0 && s->thermal_bat_ma <= UMI_PPS_BAT_MAX_MA &&
 		s->ibat_ma <= s->thermal_bat_ma &&
 		s->pump_vbat_mv >= UMI_PPS_MIN_BAT_MV && s->pump_vbat_mv < max_mv &&
-		s->ibus_ma >= 0 && s->ibus_ma <= max_ma &&
+		s->ibus_ma >= 0 && s->ibus_ma <= max_ma && s->ibus_ma <= UMI_PPS_MAX_MA &&
 		s->vbus_mv >= 2 * UMI_PPS_MIN_BAT_MV && s->vbus_mv <= UMI_PPS_MAX_MV;
 }
 
@@ -238,8 +246,12 @@ static inline void umi_pps_power_update(struct umi_pps_power *p,
 	int goal, measured;
 
 	p->stage = umi_pps_max(p->stage, umi_pps_soc_stage(s->soc));
-	p->steady = virtual_mc >= UMI_PPS_BOOST_EXIT_MC ||
-		s->thermal_bat_ma < UMI_PPS_BAT_MAX_MA;
+	/* Keep the lower budget through temperature noise at the exit point. */
+	if (virtual_mc >= UMI_PPS_BOOST_EXIT_MC ||
+	    s->thermal_bat_ma < UMI_PPS_BAT_MAX_MA)
+		p->steady = 1;
+	else if (virtual_mc <= UMI_PPS_BOOST_RESUME_MC)
+		p->steady = 0;
 	goal = p->stage == 0 ? UMI_WIRED_LOW_MW : p->stage == 2 ?
 		UMI_WIRED_FINISH_MW : UMI_PPS_TARGET_MW;
 	if (p->steady)
@@ -311,9 +323,19 @@ static inline int umi_pps_power_next_mv(const struct umi_pps_sample *s,
 		return -1;
 	if (p->filtered_mw > p->target_mw + UMI_PPS_POWER_BAND_MW)
 		next = mv - UMI_PPS_STEP_MV;
-	/* Follow twice the measured battery voltage plus the existing pump
-	 * headroom. Do not raise VBUS above that point to chase input power.
+	/* Correct only verified loaded cable drop. Keep the pump-side
+	 * headroom unchanged and never compensate a full-current source.
+	 * Leave a 100 mV margin and limit compensation to six PPS steps.
 	 */
+	if (s->switching && !s->alarm && !s->bus_low && !s->bus_high &&
+	    s->ibus_ma >= 1000 && s->ibus_ma < max_ma - 200 &&
+	    umi_pps_control_vbat(s) < max_bat_mv - 100 && !p->steady &&
+	    p->filtered_mw < p->target_mw - UMI_PPS_POWER_BAND_MW) {
+		int drop = umi_pps_min(120, umi_pps_max(0, mv - s->vbus_mv - 100));
+
+		target = umi_pps_min(target + drop / UMI_PPS_STEP_MV * UMI_PPS_STEP_MV,
+				     umi_pps_min(c->max_mv, UMI_PPS_MAX_MV));
+	}
 	if (mv > target)
 		next = umi_pps_min(next, umi_pps_max(target, mv - UMI_PPS_STEP_MV));
 	else

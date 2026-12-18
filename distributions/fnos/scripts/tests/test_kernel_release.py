@@ -20,8 +20,8 @@ spec.loader.exec_module(kernel_release)
 def SimpleNamespace(**overrides):
     return Namespace(**{"source_repo": "owner/repo", "source_branch": "main", **overrides})
 
-def asset(version, rate, state="uploaded"):
-    return {"name": f"{version}-qualcomm-sm8250-xiaomi-umi-csot{rate}.tar.gz", "state": state}
+def asset(version, state="uploaded"):
+    return {"name": f"{version}-qualcomm-sm8250-xiaomi-umi-csot.tar.gz", "state": state}
 
 
 class KernelReleaseTests(unittest.TestCase):
@@ -30,15 +30,15 @@ class KernelReleaseTests(unittest.TestCase):
             source = "a" * 40
             data = {"schema": 1, "repository": "owner/repo", "build_repository": "owner/repo",
                     "branch": "main",
-                    "version": version, "profile": f"csot-{rate}", "source_commit": source,
+                    "version": version, "profile": "csot" if rate == "90" else "csot-60", "source_commit": source,
                     "linux_commit": "b" * 40, "patches_sha256": "c" * 64,
                     "run_id": 42, "run_attempt": 1, "package_sha256": "d" * 64}
             data["acceptance"] = {**data, "device": "xiaomi-umi", "scope": "kernel", "result": "pass",
                                   "method": "fastboot-boot", "operator": "test", "tested_at": "test",
                                   "evidence_sha256": "e" * 64}
-            return {"tag_name": kernel_release.tag_for(version, rate, source), "body": json.dumps(data),
+            return {"tag_name": kernel_release.tag_for(version, source), "body": json.dumps(data),
                     "draft": False, "prerelease": False, "assets": [
-                        {**asset(version, rate), "digest": "sha256:" + "d" * 64},
+                        {**asset(version), "digest": "sha256:" + "d" * 64},
                         {"name": "device-evidence.log", "state": "uploaded", "digest": "sha256:" + "e" * 64}]}
 
         local = release("6.18.12")
@@ -72,7 +72,7 @@ class KernelReleaseTests(unittest.TestCase):
         valid = {"head_repository": {"full_name": "owner/repo"}, "head_branch": "main",
                  "head_sha": source, "conclusion": "success", "event": "push", "path": p.WORKFLOW,
                  "id": 123, "run_attempt": 2}
-        request = SimpleNamespace(source=source, profile="csot-90", run_id=123, run_attempt=2,
+        request = SimpleNamespace(source=source, profile="csot", run_id=123, run_attempt=2,
                                   release_repo=None, publish=False, local_package=None, linux_commit=None,
                                   package_sha256=None)
         for name, rejected in {"head_branch": "pr/qualcomm-test", "head_sha": "b" * 40,
@@ -90,7 +90,7 @@ class KernelReleaseTests(unittest.TestCase):
                "head_sha": source, "conclusion": "success", "event": "workflow_dispatch",
                "path": p.WORKFLOW, "id": 55, "run_attempt": 2}
         args = SimpleNamespace(source_repo="example/mobile", source_branch="next/release",
-                               source=source, profile="csot-90", run_id=55, run_attempt=2)
+                               source=source, profile="csot", run_id=55, run_attempt=2)
         repo = "repos/example/mobile"
         replies = [json.dumps(run), json.dumps({"commit": {"sha": tip}}),
                    json.dumps({"status": "ahead", "merge_base_commit": {"sha": source}})]
@@ -106,7 +106,7 @@ class KernelReleaseTests(unittest.TestCase):
     def test_acceptance_must_name_the_exact_package(self):
         p = kernel_release
         identity = {"run_id": 123, "run_attempt": 2, "source_commit": "a" * 40,
-                    "linux_commit": "b" * 40, "profile": "csot-90", "package_sha256": "c" * 64}
+                    "linux_commit": "b" * 40, "profile": "csot", "package_sha256": "c" * 64}
         stale = {**identity, "package_sha256": "d" * 64}
         with self.assertRaisesRegex(ValueError, "exact build and package"):
             p.acceptance_record(stale, identity)
@@ -114,13 +114,13 @@ class KernelReleaseTests(unittest.TestCase):
     def test_native_acceptance_requires_device_recovery_and_exact_images(self):
         p = kernel_release
         identity = {"run_id": 123, "run_attempt": 1, "source_commit": "a" * 40, "linux_commit": "b" * 40,
-                    "version": "6.18.65", "profile": "csot-90", "package_sha256": "c" * 64}
+                    "version": "6.18.65", "profile": "csot", "package_sha256": "c" * 64}
         record = {**identity, "device": "xiaomi-umi", "scope": "kernel", "result": "pass",
                   "method": "native-fastboot-flash", "operator": "operator", "tested_at": "date",
                   "evidence_sha256": "e" * 64, "dtbo_index": 11, "dtbo_sha256": "d" * 64,
                   "boot_sha256": "e" * 64, "rootfs_sha256": "f" * 64}
         p.acceptance_record(record, identity)
-        lines = ["UMI_NATIVE: kernel=6.18.65-csot90-sm8250", f"UMI_NATIVE: artifact_sha256={'c' * 64}",
+        lines = ["UMI_NATIVE: kernel=6.18.65-csot-sm8250", f"UMI_NATIVE: artifact_sha256={'c' * 64}",
                  *(f"UMI_NATIVE: {key}={record[key]}" for key in
                    ("dtbo_index", "dtbo_sha256", "boot_sha256", "rootfs_sha256"))]
         with self.assertRaisesRegex(ValueError, "incomplete for native-fastboot-flash"):
@@ -134,7 +134,7 @@ class KernelReleaseTests(unittest.TestCase):
             root = Path(directory)
             kernel = root / "build"
             version, rate = "6.18.65", "90"
-            release = f"{version}-csot{rate}-sm8250"
+            release = f"{version}-csot-sm8250"
             for name in kernel_release.FILES:
                 file = kernel / name
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -149,64 +149,64 @@ class KernelReleaseTests(unittest.TestCase):
             module = Path("lib/modules") / release / "modules.dep"
             (modules / module).parent.mkdir(parents=True)
             (modules / module).touch()
-            info = asset(version, rate)
+            info = asset(version)
             p = kernel_release
             with self.assertRaisesRegex(ValueError, "Build profile"):
-                p.pack(kernel, modules, root, "csot-90-touch", "f" * 40)
+                p.pack(kernel, modules, root, "csot-touch", "f" * 40)
             (kernel / "touch-profile").write_text("st-fts\n")
             with self.assertRaisesRegex(ValueError, "Build profile"):
-                p.pack(kernel, modules, root, "csot-90", "f" * 40)
+                p.pack(kernel, modules, root, "csot", "f" * 40)
             touch = root / "touch"
             touch.mkdir()
-            p.pack(kernel, modules, touch, "csot-90-touch", "f" * 40)
+            p.pack(kernel, modules, touch, "csot-touch", "f" * 40)
             candidate = touch / info["name"]
             local_touch = SimpleNamespace(output=root / "local-touch", local_package=candidate,
                                           source="f" * 40, linux_commit="a" * 40,
-                                          profile="csot-90", package_sha256=p.sha256(candidate))
+                                          profile="csot", package_sha256=p.sha256(candidate))
             with self.assertRaisesRegex(ValueError, "provenance do not match"):
                 p.fetch_local(local_touch)
-            local_touch.profile = "csot-90-touch"
+            local_touch.profile = "csot-touch"
             p.fetch_local(local_touch)
             self.assertEqual(json.loads((local_touch.output / "local-build.json").read_text())["profile"],
-                             "csot-90-touch")
+                             "csot-touch")
             (kernel / "touch-profile").write_text("off\n")
             with self.assertRaisesRegex(ValueError, "Build profile"):
-                p.pack(kernel, modules, root, "csot-90-audio", "f" * 40)
+                p.pack(kernel, modules, root, "csot-audio", "f" * 40)
             (kernel / "audio-profile").write_text("1\n")
             with self.assertRaisesRegex(ValueError, "Build profile"):
-                p.pack(kernel, modules, root, "csot-90", "f" * 40)
+                p.pack(kernel, modules, root, "csot", "f" * 40)
             audio = root / "audio"
             audio.mkdir()
-            p.pack(kernel, modules, audio, "csot-90-audio", "f" * 40)
+            p.pack(kernel, modules, audio, "csot-audio", "f" * 40)
             candidate = audio / info["name"]
             local_audio = SimpleNamespace(output=root / "local-audio", local_package=candidate,
                                           source="f" * 40, linux_commit="a" * 40,
-                                          profile="csot-90", package_sha256=p.sha256(candidate))
+                                          profile="csot", package_sha256=p.sha256(candidate))
             with self.assertRaisesRegex(ValueError, "provenance do not match"):
                 p.fetch_local(local_audio)
-            local_audio.profile = "csot-90-audio"
+            local_audio.profile = "csot-audio"
             p.fetch_local(local_audio)
             self.assertEqual(json.loads((local_audio.output / "local-build.json").read_text())["profile"],
-                             "csot-90-audio")
+                             "csot-audio")
             combined = root / "combined"
             combined.mkdir()
             with self.assertRaisesRegex(ValueError, "Build profile"):
-                p.pack(kernel, modules, combined, "csot-90-touch-audio", "f" * 40)
+                p.pack(kernel, modules, combined, "csot-touch-audio", "f" * 40)
             (kernel / "touch-profile").write_text("st-fts\n")
-            p.pack(kernel, modules, combined, "csot-90-touch-audio", "f" * 40)
+            p.pack(kernel, modules, combined, "csot-touch-audio", "f" * 40)
             candidate = combined / info["name"]
             local_combined = SimpleNamespace(output=root / "local-combined", local_package=candidate,
                                              source="f" * 40, linux_commit="a" * 40,
-                                             profile="csot-90-touch-audio", package_sha256=p.sha256(candidate))
+                                             profile="csot-touch-audio", package_sha256=p.sha256(candidate))
             p.fetch_local(local_combined)
             self.assertEqual(json.loads((local_combined.output / "local-build.json").read_text())["profile"],
-                             "csot-90-touch-audio")
+                             "csot-touch-audio")
             (kernel / "touch-profile").write_text("off\n")
             (kernel / "audio-profile").write_text("0\n")
-            p.pack(kernel, modules, root, "csot-90", "f" * 40)
-            provenance = {"source_commit": "f" * 40, "version": version, "profile": "csot-90",
+            p.pack(kernel, modules, root, "csot", "f" * 40)
+            provenance = {"source_commit": "f" * 40, "version": version, "profile": "csot",
                           "linux_commit": "a" * 40, "patches_sha256": kernel_release.sha256(kernel / "armbian-patches.tsv")}
-            tag = kernel_release.tag_for(version, rate, "f" * 40)
+            tag = kernel_release.tag_for(version, "f" * 40)
             bundle = root / info["name"]
             info.update(size=bundle.stat().st_size, digest="sha256:" + kernel_release.sha256(bundle))
             with patch.object(kernel_release, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
@@ -219,7 +219,7 @@ class KernelReleaseTests(unittest.TestCase):
                     kernel_release.fetch("owner/repo", version, rate, info, tag, provenance, root / "bad")
             self.assertFalse((root / "bad").exists())
 
-            candidate = SimpleNamespace(output=root / "candidate", profile="csot-90", package_sha256="0" * 64)
+            candidate = SimpleNamespace(output=root / "candidate", profile="csot", package_sha256="0" * 64)
             data = {**provenance, "package_sha256": kernel_release.sha256(bundle)}
             with patch.object(kernel_release, "check_run"), \
                  patch.object(kernel_release, "download_candidate", return_value=(bundle, data)):
@@ -231,7 +231,7 @@ class KernelReleaseTests(unittest.TestCase):
             self.assertFalse((candidate.output / "promotion.json").exists())
             self.assertEqual(json.loads((candidate.output / "candidate.json").read_text())["status"], "debug-candidate")
 
-            local = SimpleNamespace(output=root / "local", local_package=bundle, profile="csot-90",
+            local = SimpleNamespace(output=root / "local", local_package=bundle, profile="csot",
                                     source="f" * 40, linux_commit="a" * 40, package_sha256="0" * 64,
                                     release_repo=None, publish=False, run_id=None, run_attempt=None)
             p = kernel_release

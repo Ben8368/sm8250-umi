@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kernel-${{ github.ref }}-${{ github.sha }}-${{ vars.UMI_KERNEL_PROFILE || 'csot-90' }}
+  group: kernel-${{ github.ref }}-${{ github.sha }}-${{ vars.UMI_KERNEL_PROFILE || 'csot' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      PROFILE: ${{ vars.UMI_KERNEL_PROFILE || 'csot-90' }}
+      PROFILE: ${{ vars.UMI_KERNEL_PROFILE || 'csot' }}
       UMI_KERNEL_VERSION: 'auto'
       UMI_LINUX_SOURCE: stable-mirror
       PACKAGE_UMI_KERNEL: 'true'
@@ -46,7 +46,7 @@ jobs:
       - name: Build and verify selected kernel profile
         run: bash tools/build/ci-build.sh "$PROFILE" "$RUNNER_TEMP/umi"
       - name: Test Umi RAM Recovery protocol and built-in kernel support
-        if: ${{ !startsWith(env.PROFILE, 'lab-') }}
+        if: ${{ env.PROFILE != 'lab' }}
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"
@@ -55,21 +55,21 @@ jobs:
             bash devices/xiaomi/umi/boot/abl/recovery/test-linux.sh "$evidence/kernel/.config"
           } 2>&1 | tee "$evidence/recovery-test.log"
       - name: Verify NAS modules in the packaged Umi kernel
-        if: ${{ !startsWith(env.PROFILE, 'lab-') }}
+        if: ${{ env.PROFILE != 'lab' }}
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"
-          packages=("$evidence/"*-qualcomm-sm8250-xiaomi-umi-csot*.tar.gz)
+          packages=("$evidence/"*-qualcomm-sm8250-xiaomi-umi-csot.tar.gz)
           [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
           {
             cat "$evidence/project.sha" "$evidence/kernel-source.tsv"
             bash tools/verify/check-umi-nas-package.sh "${packages[0]}" "$evidence/kernel/include/config/kernel.release"
           } 2>&1 | tee "$evidence/nas-module-package-test.log"
       - name: Prepare native fnOS acceptance handoff
-        if: ${{ env.PROFILE == 'csot-90' }}
+        if: ${{ env.PROFILE == 'csot' }}
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"
-          packages=("$evidence/"*-qualcomm-sm8250-xiaomi-umi-csot*.tar.gz)
+          packages=("$evidence/"*-qualcomm-sm8250-xiaomi-umi-csot.tar.gz)
           [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
           digest=$(sha256sum < "${packages[0]}")
           digest=${digest%% *}

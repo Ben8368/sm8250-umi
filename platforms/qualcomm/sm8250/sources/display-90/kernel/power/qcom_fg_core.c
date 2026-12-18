@@ -47,6 +47,7 @@ static enum power_supply_property qcom_fg_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
 	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_CHARGE_NOW,
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_TEMP,
 	POWER_SUPPLY_PROP_TEMP_MIN,
@@ -151,6 +152,21 @@ static int qcom_fg_get_property(struct power_supply *psy,
 		if (!READ_ONCE(chip->initialized))
 			return -EAGAIN;
 		val->intval = chip->voltage_max_design_uv;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_NOW:
+		/* Estimate remaining uAh from gauge SOC and nominal capacity.
+		 * Do not expose a learned CHARGE_FULL or infer battery health.
+		 */
+		if (!READ_ONCE(chip->initialized))
+			return -EAGAIN;
+		if (chip->charge_full_design_uah <= 0)
+			return -ENODATA;
+		ret = chip->ops->get_capacity(chip, &temp);
+		if (ret)
+			return ret;
+		if (temp < 0 || temp > 100)
+			return -ERANGE;
+		val->intval = (s64)chip->charge_full_design_uah * temp / 100;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 		if (!READ_ONCE(chip->initialized))
@@ -507,16 +523,18 @@ static int qcom_fg_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-/* Optional: Get charger power supply for status checking */
-chip->chg_psy = devm_power_supply_get_by_reference(chip->dev,
-						    "power-supplies");
-if (IS_ERR(chip->chg_psy)) {
-	if (PTR_ERR(chip->chg_psy) == -EPROBE_DEFER)
-		return -EPROBE_DEFER;
-	dev_warn(chip->dev, "Failed to get charger supply: %ld\n",
-		 PTR_ERR(chip->chg_psy));
-	chip->chg_psy = NULL;
-}
+	/* The Umi board may report status through the wired owner instead. */
+	if (device_property_present(chip->dev, "power-supplies")) {
+		chip->chg_psy = devm_power_supply_get_by_reference(chip->dev,
+								 "power-supplies");
+		if (IS_ERR(chip->chg_psy)) {
+			if (PTR_ERR(chip->chg_psy) == -EPROBE_DEFER)
+				return -EPROBE_DEFER;
+			dev_warn(chip->dev, "Failed to get charger supply: %ld\n",
+				 PTR_ERR(chip->chg_psy));
+			chip->chg_psy = NULL;
+		}
+	}
 
 	if (chip->chg_psy) {
 		INIT_DELAYED_WORK(&chip->status_changed_work,

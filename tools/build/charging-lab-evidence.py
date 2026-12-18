@@ -91,7 +91,7 @@ def verify(repo, work):
         raise ValueError("missing or empty lab kernel build log")
     commit = source_sha(repo, work)
     profile = (evidence / "profile").read_text().strip()
-    if profile != "lab-90":
+    if profile != "lab":
         raise ValueError("a lab kernel build is required")
     require_same(kout / "wireless-rx-profile", evidence / "wireless-rx-profile")
     rx = (evidence / "wireless-rx-profile").read_text().strip()
@@ -102,7 +102,7 @@ def verify(repo, work):
         require_same(kout / name, evidence / name)
     version, linux_sha = (evidence / "kernel-source.tsv").read_text().split()
     if (not re.fullmatch(r"6\.18\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", linux_sha)
-            or (kout / "refresh").read_text().strip() != profile.removeprefix("lab-")
+            or (kout / "refresh").read_text().strip() != "90"
             or (evidence / "kernel/include/config/kernel.release").read_text().strip() != f"{version}-csot-lab"):
         raise ValueError("lab refresh, Linux source or kernel release does not match build evidence")
     for name in KERNEL_COPY | {"SHA256SUMS"}:

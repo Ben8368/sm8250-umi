@@ -20,13 +20,13 @@ DEFAULT_BRANCH = "main"
 WORKFLOW = ".github/workflows/build-kernel.yml"
 SHA = r"[0-9a-f]{40}"
 HASH = r"[0-9a-f]{64}"
-PROFILE_RATE = {"csot-90": "90"}
-LOCAL_MODEM_PROFILE = "csot-90-touch-audio-lte"
-LOCAL_TOUCH_PROFILES = {"csot-90-touch", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
-LOCAL_AUDIO_PROFILES = {"csot-90-audio", "csot-90-touch-audio", LOCAL_MODEM_PROFILE}
+PROFILE_RATE = {"csot": "90"}
+LOCAL_MODEM_PROFILE = "csot-touch-audio-lte"
+LOCAL_TOUCH_PROFILES = {"csot-touch", "csot-touch-audio", LOCAL_MODEM_PROFILE}
+LOCAL_AUDIO_PROFILES = {"csot-audio", "csot-touch-audio", LOCAL_MODEM_PROFILE}
 LOCAL_PROFILE_RATE = {**PROFILE_RATE, **dict.fromkeys(LOCAL_TOUCH_PROFILES | LOCAL_AUDIO_PROFILES, "90")}
 VERSION = r"6\.18\.(?:0|[1-9][0-9]*)"
-ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot(?P<rate>90)\.tar\.gz")
+ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot\.tar\.gz")
 BOOT_FILES = ("arch/arm64/boot/Image", "boot-csot.dtb", "native-display-cmdline")
 FILES = (*BOOT_FILES, "include/config/kernel.release", ".config", "System.map",
          "SHA256SUMS", "refresh", "kernel-source.tsv", "armbian-patches.tsv", "display-source.sha", "build.json")
@@ -43,7 +43,7 @@ def read_kernel(root):
             raise ValueError(f"Missing kernel file: {name}")
     version, commit = (root / "kernel-source.tsv").read_text().split()
     rate = (root / "refresh").read_text().strip()
-    release = f"{version}-csot{rate}-sm8250"
+    release = f"{version}-csot-sm8250"
     if (not re.fullmatch(VERSION, version) or not re.fullmatch(r"[0-9a-f]{40}", commit)
             or rate != "90"
             or (root / "include/config/kernel.release").read_text().strip() != release):
@@ -65,7 +65,7 @@ def pack(kernel, module_root, output, profile, source):
     module_path = f"lib/modules/{release}"
     if not (module_root / module_path / "modules.dep").is_file():
         raise ValueError(f"Missing installed module index for {release}")
-    name = f"{version}-qualcomm-sm8250-xiaomi-umi-csot{rate}.tar.gz"
+    name = f"{version}-qualcomm-sm8250-xiaomi-umi-csot.tar.gz"
     with tempfile.TemporaryDirectory(dir=output) as work:
         bundle = Path(work) / name
         identity = Path(work) / "build.json"
@@ -106,8 +106,8 @@ def release_api(repo, path):
         return json.load(response)
 
 
-def tag_for(version, rate, source):
-    return f"umi-kernel-{version}-csot{rate}-{source}"
+def tag_for(version, source):
+    return f"umi-kernel-{version}-csot-{source}"
 
 
 def acceptance_record(record, context):
@@ -133,7 +133,7 @@ def acceptance_record(record, context):
 
 
 def verify_evidence(record, context, text):
-    release = f"{context['version']}-csot{PROFILE_RATE[context['profile']]}-sm8250"
+    release = f"{context['version']}-csot-sm8250"
     package = context["package_sha256"]
     if record["method"] == "native-fastboot-flash":
         expected = {f"UMI_NATIVE: {key}={record[key]}" for key in
@@ -162,11 +162,11 @@ def describe_release(repo, release, rate, requested, source_repo=None, source_br
             or not re.fullmatch(VERSION, version) or (requested != "auto" and version != requested)
             or not re.fullmatch(SHA, source) or not re.fullmatch(SHA, data["linux_commit"])
             or not re.fullmatch(HASH, data["patches_sha256"]) or PROFILE_RATE.get(data["profile"]) != rate
-            or release["tag_name"] != tag_for(version, rate, source)):
+            or release["tag_name"] != tag_for(version, source)):
         return None
     acceptance_record(data["acceptance"], data)
     assets = {asset["name"]: asset for asset in release["assets"] if asset["state"] == "uploaded"}
-    package = assets[f"{version}-qualcomm-sm8250-xiaomi-umi-csot{rate}.tar.gz"]
+    package = assets[f"{version}-qualcomm-sm8250-xiaomi-umi-csot.tar.gz"]
     if (not re.fullmatch(HASH, data["package_sha256"])
             or package["digest"] != f"sha256:{data['package_sha256']}"
             or assets["device-evidence.log"]["digest"] != f"sha256:{data['acceptance']['evidence_sha256']}"):
@@ -223,7 +223,7 @@ def fetch(repo, version, rate, asset, tag, provenance, output):
 
 
 def unpack_kernel(bundle, version, rate, provenance, output):
-    module_path = f"lib/modules/{version}-csot{rate}-sm8250"
+    module_path = f"lib/modules/{version}-csot-sm8250"
     with tarfile.open(bundle, "r:gz") as archive:
         members = archive.getmembers()
         seen = set()
@@ -281,7 +281,6 @@ def check_run(args):
 def download_candidate(args, root):
     gh("run", "download", str(args.run_id), "--repo", args.source_repo, "--dir", str(root),
        "--name", f"umi-{args.profile}-{args.run_id}-{args.run_attempt}")
-    rate = PROFILE_RATE[args.profile]
     bundles = [path for path in root.iterdir() if ASSET.fullmatch(path.name)]
     if len(bundles) != 1 or not bundles[0].is_file():
         raise ValueError("Expected one kernel bundle")
@@ -295,7 +294,7 @@ def download_candidate(args, root):
     if (len(linux) != 2 or identity != {"source_commit": args.source, "linux_commit": linux[1],
                                        "profile": args.profile, "version": version,
                                        "patches_sha256": hashlib.sha256(patches).hexdigest()}
-            or match["rate"] != rate or linux[0] != version or not re.fullmatch(SHA, linux[1])
+            or linux[0] != version or not re.fullmatch(SHA, linux[1])
             or (root / "project.sha").read_text().strip() != args.source
             or (root / "kernel-source.tsv").read_text().split() != linux
             or (root / "armbian-patches.tsv").read_bytes() != patches):
@@ -328,7 +327,7 @@ def open_local_package(args, root, unpacked):
     path = args.local_package
     match = ASSET.fullmatch(path.name)
     if (path.is_symlink() or not path.is_file() or not match
-            or LOCAL_PROFILE_RATE[args.profile] != match["rate"]
+            or args.profile not in LOCAL_PROFILE_RATE
             or not all(re.fullmatch(pattern, value or "") for pattern, value in
                        ((SHA, args.source), (SHA, args.linux_commit), (HASH, args.package_sha256)))):
         raise ValueError("Require a regular local Umi package, pinned source/Linux SHAs, profile and SHA-256")
@@ -347,7 +346,7 @@ def open_local_package(args, root, unpacked):
             "profile": args.profile, "version": match["version"], "patches_sha256": patches_sha,
             "package_sha256": args.package_sha256, "schema": 2, "build_origin": "local",
             "build_repository": args.source_repo, "branch": args.source_branch}
-    unpack_kernel(bundle, match["version"], match["rate"], data, unpacked)
+    unpack_kernel(bundle, match["version"], LOCAL_PROFILE_RATE[args.profile], data, unpacked)
     return bundle, data
 
 
@@ -400,7 +399,6 @@ def promote(args):
         else:
             bundle, data = download_candidate(args, root)
         data["repository"] = destination
-        rate = PROFILE_RATE[args.profile]
         version = data["version"]
         record = json.loads(args.acceptance.read_text(encoding="utf-8"))
         acceptance_record(record, data)
@@ -412,7 +410,7 @@ def promote(args):
             raise ValueError("Physical device evidence digest mismatch")
         verify_evidence(record, data, evidence.read_text(encoding="utf-8", errors="replace"))
         data["acceptance"] = record
-        tag = tag_for(version, rate, args.source)
+        tag = tag_for(version, args.source)
         print(json.dumps({**data, "tag": tag}, indent=2))
         if not args.publish:
             return
@@ -521,12 +519,12 @@ def main():
         if args.version != "auto" and not re.fullmatch(VERSION, args.version):
             raise ValueError("Select auto or a concrete 6.18.x release")
         if args.command == "audit-tag":
-            tag_match = re.fullmatch(r"umi-kernel-(6\.18\.[0-9]+)-csot(90)-([0-9a-f]{40})", args.tag)
+            tag_match = re.fullmatch(r"umi-kernel-(6\.18\.[0-9]+)-csot-([0-9a-f]{40})", args.tag)
             if not tag_match:
                 raise ValueError("Require an exact promoted Umi kernel tag")
             release = release_api(args.repo, f"releases/tags/{args.tag}")
             if (release["tag_name"] != args.tag or not describe_release(
-                    args.repo, release, tag_match[2], tag_match[1], args.source_repo, args.source_branch)):
+                    args.repo, release, "90", tag_match[1], args.source_repo, args.source_branch)):
                 raise ValueError("Tag, release and evidence digest metadata do not agree")
             print(args.tag)
             return

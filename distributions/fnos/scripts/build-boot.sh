@@ -14,8 +14,8 @@ out=$5
 rate=$(cat "$kdir/refresh")
 [[ $rate == 90 ]]
 krel=$(< "$kdir/include/config/kernel.release")
-version=${krel%-csot${rate}-sm8250}
-[[ $version =~ ^6\.18\.(0|[1-9][0-9]*)$ && $krel == "$version-csot${rate}-sm8250" ]]
+version=${krel%-csot-sm8250}
+[[ $version =~ ^6\.18\.(0|[1-9][0-9]*)$ && $krel == "$version-csot-sm8250" ]]
 (cd "$kdir"; sha256sum -c SHA256SUMS)
 mkdir -- "$out"
 dtb="$kdir/boot-csot.dtb"
@@ -45,7 +45,7 @@ if (( $(stat -c %s -- "$out/Image.gz") > kernel_limit )); then
     gzip -dc -- "$out/Image.gz" | cmp "$image" -
     printf 'ABL compressed kernel: %s of %s bytes (libdeflate)\n' "$(stat -c %s -- "$out/Image.gz")" "$kernel_limit"
 fi
-boot="$out/boot-umi-csot-${rate}hz-$version.img"
+boot="$out/boot-umi-csot-$version.img"
 fs_args=()
 if [[ ${UMI_NATIVE_BTRFS:-0} == 1 ]]; then fs_args+=(--native-btrfs); fi
 # pack-abl-v2 checks exact v2 layout, root UUID and load-address overlap.

@@ -123,8 +123,8 @@ native_packages=()
 if (( local_debug )); then
     local_profile=$("$FNOS_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["profile"])' "$kernel/$package_record")
     case $local_profile in
-        csot-90-audio|csot-90-touch-audio) native_packages+=(--audio) ;;
-        csot-90-touch-audio-lte)
+        csot-audio|csot-touch-audio) native_packages+=(--audio) ;;
+        csot-touch-audio-lte)
             bash "$repo/devices/xiaomi/umi/userspace/modem/build.sh" "$scratch/modem-bin"
             native_packages+=(--audio --modem-bin "$scratch/modem-bin") ;;
     esac
@@ -175,6 +175,7 @@ bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
 btrfs check --readonly "$result/rootfs.img"
 UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
+bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else
@@ -188,7 +189,7 @@ install -m644 "$repo/docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$repo/tools/verify/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
 install -m644 "$repo/tools/verify/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
-checksum_files=(boot.img rootfs.img FLASH.md collect-boot-evidence.sh check-umi-usb.py
+checksum_files=(boot.img rootfs.img rootfs.simg FLASH.md collect-boot-evidence.sh check-umi-usb.py
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     cp -- "$scratch/ffmpeg-venus-build.log" "$result/"

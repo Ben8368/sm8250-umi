@@ -20,7 +20,7 @@ class UmiUsbAcceptanceTests(unittest.TestCase):
         self.sys = self.root / 'sys'
         self.proc = self.root / 'proc'
         self.put(self.proc / 'device-tree/compatible', 'xiaomi,umi\0qcom,sm8250\0')
-        self.put(self.proc / 'sys/kernel/osrelease', '6.18.66-csot90-sm8250\n')
+        self.put(self.proc / 'sys/kernel/osrelease', '6.18.66-csot-sm8250\n')
         self.put(self.proc / 'sys/kernel/random/boot_id', 'test-boot-id\n')
         self.port = self.sys / 'class/typec/port0'
         self.put(self.port / 'data_role', 'host [device]\n')

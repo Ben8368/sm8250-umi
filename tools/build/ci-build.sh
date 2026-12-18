@@ -8,12 +8,12 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     exit 0
 fi
 profile=${1:?specify a Umi kernel profile}
-case $profile in csot-90|csot-90-touch|csot-90-audio|csot-90-touch-audio|csot-90-touch-audio-lte|lab-90) ;; *) exit 2 ;; esac
+case $profile in csot|csot-touch|csot-audio|csot-touch-audio|csot-touch-audio-lte|lab) ;; *) exit 2 ;; esac
 [[ $# == 2 ]] || { echo "Usage: $0 PROFILE NEW_NATIVE_WORK_DIR" >&2; exit 2; }
 work=$(realpath -m -- "$2")
 case $work in /mnt/*) echo 'Use a native Linux filesystem for kernel builds.' >&2; exit 2 ;; esac
 package=false
-if [[ $profile != lab-* && ${PACKAGE_UMI_KERNEL:-false} == true ]]; then
+if [[ $profile != lab && ${PACKAGE_UMI_KERNEL:-false} == true ]]; then
     package=true
 fi
 if [[ -n ${UMI_LINUX_PIN:-} ]]; then
@@ -50,7 +50,7 @@ check_project() {
         return 1
     fi
 }
-if [[ $profile == lab-* || $package == true ]]; then
+if [[ $profile == lab || $package == true ]]; then
     check_project
 fi
 {
@@ -67,14 +67,14 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     printf '%s\t%s\t%s\t%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/evidence/actions.tsv"
 fi
 unset CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
-if [[ $profile != lab-* ]]; then
+if [[ $profile != lab ]]; then
     unset CSOT_RX_PROFILE
 fi
 case $profile in
-    csot-90-touch) export CSOT_TOUCH=st-fts ;;
-    csot-90-audio) export CSOT_AUDIO=1 ;;
-    csot-90-touch-audio) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
-    csot-90-touch-audio-lte) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
+    csot-touch) export CSOT_TOUCH=st-fts ;;
+    csot-audio) export CSOT_AUDIO=1 ;;
+    csot-touch-audio) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
+    csot-touch-audio-lte) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
 esac
 fetch "$boot"
 if [[ $package == true ]]; then
@@ -92,13 +92,13 @@ if [[ $package == true ]]; then
     export UMI_ZFS_ARCHIVE
     python3 -B "$lock" openzfs --archive "$UMI_ZFS_ARCHIVE"
 fi
-if [[ $profile == lab-* ]]; then
+if [[ $profile == lab ]]; then
     export CSOT_LAB=1
 fi
 # The project builders verify source revisions and baseline SHA-256 before use.
 UMI_PATCH_MANIFEST="$work/evidence/armbian-patches.tsv" bash tools/build/kernel.sh "$work/$boot" "$work/kernel"
 kernel_out=$work/kernel/kernel-out
-if [[ $profile == lab-* ]]; then
+if [[ $profile == lab ]]; then
     kernel_out=$work/kernel/csot-out
     install -m644 "$kernel_out/wireless-rx-profile" "$work/evidence/wireless-rx-profile"
     if [[ -f $kernel_out/wireless-rx-source.sha256 ]]; then
@@ -124,7 +124,7 @@ if [[ $package == true ]]; then
     module_root=$work/kernel-modules
     krel=$(< "$kernel_out/include/config/kernel.release")
     make -s -C "$work/kernel/linux" O="$kernel_out" ARCH=arm64 \
-        CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION="-csot90-sm8250" \
+        CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION="-csot-sm8250" \
         -j"${JOBS:-$(nproc)}" INSTALL_MOD_PATH="$module_root" INSTALL_MOD_STRIP=1 modules_install
     rm -f "$module_root/lib/modules/$krel/build" "$module_root/lib/modules/$krel/source"
     depmod -b "$module_root" "$krel"
@@ -143,6 +143,6 @@ fi
     } | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
     sha256sum -c SHA256SUMS
 )
-if [[ $profile == lab-* ]]; then
+if [[ $profile == lab ]]; then
     python3 -B tools/build/charging-lab-evidence.py verify "$repo" "$work"
 fi

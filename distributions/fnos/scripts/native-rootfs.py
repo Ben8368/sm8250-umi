@@ -24,6 +24,7 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_regdb import FILES as REGDB_FILES, install_regdb
+from native_rootfs_startup import BLUEZ_DROPIN, BLUEZ_POLICY, configure_bluez
 from native_rootfs_services import (
     DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
     EXIM_LOG_POLICY, EXIM_TMPFILES,
@@ -40,6 +41,7 @@ UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade
 USB_ACM_UNIT = "umi-usb-acm.service"
 USB_ACM_RULE = "etc/udev/rules.d/86-umi-usb-acm.rules"
 ROOT_GROW_UNIT = "umi-grow-rootfs.service"
+RECORDER_UNIT = "umi-charge-recorder.service"
 ISO_ROOTFS_LOCK = Path(__file__).resolve().parents[1] / "sources/fnos-arm64-uefi-iso.lock"
 DONOR_RESIZE_GUARD = "etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf"
 NATIVE_WANTS = "etc/systemd/system/multi-user.target.wants"
@@ -67,6 +69,8 @@ NATIVE_SUPPORT_FILES = {
     DONOR_RESIZE_GUARD: 0o644,
     "usr/local/libexec/umi-reconcile-module-loads": 0o755,
     f"usr/lib/systemd/system/{ROOT_GROW_UNIT}": 0o644,
+    f"usr/lib/systemd/system/{RECORDER_UNIT}": 0o644,
+    "usr/local/libexec/umi-charge-recorder": 0o755,
     "usr/local/libexec/umi-grow-rootfs": 0o755,
     "etc/udev/rules.d/85-umi-bluetooth-address.rules": 0o644,
     "usr/local/libexec/umi-bluetooth-address": 0o755,
@@ -181,6 +185,7 @@ def install_bluez(root, archive):
         finally:
             no_start.unlink(missing_ok=True)
             devnull.unlink(missing_ok=True)
+    configure_bluez(root)
     return {"deb": BLUEZ_DEB, "sha256": BLUEZ_SHA256, "version": BLUEZ_VERSION,
             "source": f"https://sources.debian.org/src/bluez/{BLUEZ_VERSION}/",
             "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
@@ -300,10 +305,12 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
     ota_tool = inside(root, Path(OTA_TOOL).parent) / "umi-ota"
     replace_file(ota_tool, Path(__file__).with_name("umi-ota.py").read_text(encoding="utf-8"))
     ota_tool.chmod(0o755)
-    for name in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli"):
+    for name in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli",
+                 "usr/bin/docker", "usr/bin/dockerd", "usr/bin/docker-proxy",
+                 "usr/bin/python3.11"):
         dependency = inside(root, name)
         if not dependency.is_file() or not dependency.stat().st_mode & 0o111:
-            raise ValueError(f"Missing native USB setup dependency: {name}")
+            raise ValueError(f"Missing native executable: {name}")
     # The board overlay's enrolment getty is for the legacy Debian image only.
     # Drop its udev trigger and mask only this tty, not other consoles.
     rule = Path(LEGACY_USB_GETTY_RULE)
@@ -322,11 +329,12 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
     wants = inside(root, NATIVE_WANTS)
     wants.mkdir(exist_ok=True)
     # The USB gadget is activated by udev when the controller enters device mode.
-    for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT):
+    for unit in (USB_ACM_UNIT, ROOT_GROW_UNIT, RECORDER_UNIT):
         link = wants / unit
         if link.exists() or link.is_symlink():
             raise ValueError(f"Unexpected pre-existing Umi enablement: {unit}")
-    (wants / ROOT_GROW_UNIT).symlink_to(f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}")
+    for unit in (ROOT_GROW_UNIT, RECORDER_UNIT):
+        (wants / unit).symlink_to(f"/usr/lib/systemd/system/{unit}")
     # Pin out donor kernel packages without rewriting dpkg's installed metadata.
     held = installed_donor_kernel_packages(root)
     preferences = inside(root, "etc/apt/preferences.d")
@@ -361,8 +369,8 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     local_build = kernel / "local-build.json"
     profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
-    modem = profile == "csot-90-touch-audio-lte"
-    audio = modem or profile in {"csot-90-audio", "csot-90-touch-audio"}
+    modem = profile == "csot-touch-audio-lte"
+    audio = modem or profile in {"csot-audio", "csot-touch-audio"}
     with tempfile.TemporaryDirectory(prefix="umi-module-audit-") as scratch:
         archive_path = Path(scratch) / "modules.tar"
         root = Path(scratch) / "modules"
@@ -459,8 +467,9 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 if (guest.is_symlink(webdav_config) or not guest.is_file(webdav_config)
                         or not guest.statns(webdav_config)["st_mode"] & 0o200):
                     raise ValueError("WebDAV global configuration is missing or not writable")
-                if guest.readlink(f"/{NATIVE_WANTS}/{ROOT_GROW_UNIT}") != f"/usr/lib/systemd/system/{ROOT_GROW_UNIT}":
-                    raise ValueError(f"Umi service is not enabled: {ROOT_GROW_UNIT}")
+                for unit in (ROOT_GROW_UNIT, RECORDER_UNIT):
+                    if guest.readlink(f"/{NATIVE_WANTS}/{unit}") != f"/usr/lib/systemd/system/{unit}":
+                        raise ValueError(f"Umi service is not enabled: {unit}")
                 if guest.readlink(f"/{PSTORE_LINK}") != PSTORE_UNIT or not guest.is_file(PSTORE_UNIT):
                     raise ValueError("systemd-pstore service is not enabled")
                 if (guest.readlink(f"/{USB_GETTY_MASK}") != "/dev/null"
@@ -472,12 +481,19 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                         or guest.cat(f"/{WSD_DROPIN}") != WSD_CONFIG or not guest.is_file(f"/{WSD_DAEMON}")
                         or not guest.statns(f"/{WSD_DAEMON}")["st_mode"] & 0o111):
                     raise ValueError("Donor getty or wsdd2 correction was not preserved")
+                if guest.cat(f"/{BLUEZ_DROPIN}") != BLUEZ_POLICY:
+                    raise ValueError("BlueZ plugin policy missing")
                 for path, (_, contents) in NATIVE_SERVICE_POLICY.items():
                     dropin = f"/{service_dropin(path)}"
                     if (guest.is_symlink(dropin) or guest.cat(dropin) != contents
                             or guest.statns(dropin)["st_mode"] & 0o7777 != 0o644
                             or guest.statns(f"/{path}")["st_mode"] & 0o111):
                         raise ValueError(f"Umi service compatibility policy missing: {path}")
+                for binary in ("/usr/bin/docker", "/usr/bin/dockerd",
+                               "/usr/bin/docker-proxy", "/usr/bin/python3.11"):
+                    if (guest.is_symlink(binary) or not guest.is_file(binary)
+                            or not guest.statns(binary)["st_mode"] & 0o111):
+                        raise ValueError(f"Missing native executable: {binary}")
                 docker_socket_want = f"/{DOCKER_SOCKET_ENABLEMENT}"
                 if guest.is_symlink(docker_socket_want) or guest.exists(docker_socket_want):
                     raise ValueError("Docker socket remains enabled before its data root is selected")

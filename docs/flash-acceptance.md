@@ -1,6 +1,6 @@
 # 小米 10 原生 fnOS 真机验收
 
-`native` 可直接使用本地编译并锁定来源和摘要的内核包，也可使用 CI 产物。默认完整包含 `dtbo.img`、`boot.img`、`rootfs.img`、`lineage-dtbo.json` 和 `SHA256SUMS`。`boot.img`、`rootfs.img` 绑定同一个根 UUID。构建时从 LineageOS 官方 Umi 发布源解析当时最新的 DTBO、验证大小与官方 SHA-256，并用本次装配的 DTB 保护性检查全部 overlay；任一步失败都不出包。构建和 CI 不写真机。
+`native` 可直接使用本地编译并锁定来源和摘要的内核包，也可使用 CI 产物。默认完整包含 `dtbo.img`、`boot.img`、`rootfs.img`、`rootfs.simg`、`lineage-dtbo.json` 和 `SHA256SUMS`。`boot.img`、`rootfs.img` 绑定同一个根 UUID。构建时从 LineageOS 官方 Umi 发布源解析当时最新的 DTBO、验证大小与官方 SHA-256，并用本次装配的 DTB 保护性检查全部 overlay；任一步失败都不出包。构建和 CI 不写真机。
 
 ## 开发刷写
 
@@ -10,9 +10,9 @@
 
 用户要求全量刷入时，直接写入项目完整镜像并重启。RAM 探针不能代替刷写。
 
-全量刷写依次执行 `dtbo → userdata → boot → reboot`。每一步成功后继续。使用项目随包镜像。禁止刷入 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。
+全量刷写依次执行 `dtbo → boot → userdata → reboot`。每一步成功后继续。使用项目随包镜像。禁止刷入 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。
 
-`rootfs.img` 通常远大于 fastboot 的 `max-download-size`。**不要直接用 `-S` 刷 raw 镜像**：当镜像小于目标分区时，fastboot 会在分片前执行 AVB footer 拷贝，把整个 raw 镜像读入内存；多 GiB 镜像会以 `fastboot: error: Failed reading from userdata` 失败，`-S` 的大小不影响这一步。先把 raw 镜像转成 Android sparse 镜像（`img2simg`，Debian/Ubuntu 包 `android-sdk-libsparse-utils`；macOS 可在 Linux VM 中执行，或使用仓库脚本）：
+构建会将通过验证的 `rootfs.img` 转为 `rootfs.simg` 并记录两者摘要。刷写使用随包的 `rootfs.simg`。旧包缺少 sparse 镜像时，可在 Linux 上安装 `android-sdk-libsparse-utils` 后转换：
 
 ```bash
 bash distributions/fnos/scripts/make-sparse-image.sh rootfs.img
@@ -22,8 +22,8 @@ sparse 镜像的 chunk 默认不超过 64 MiB，fastboot 会按 `max-download-si
 
 ```bash
 fastboot flash dtbo dtbo.img &&
-  fastboot flash userdata rootfs.simg &&
   fastboot flash boot boot.img &&
+  fastboot flash userdata rootfs.simg &&
   fastboot reboot
 ```
 
@@ -56,6 +56,14 @@ USB 设备控制器在切回设备模式时重新触发 NCM 和 ACM 服务。保
 - **重启与恢复。** 从已安装的 fnOS 请求进入 Fastboot，确认目标设备成功枚举，再重启回同一套 fnOS 并复查登录和存储。保留启动日志、镜像与内核包摘要、源提交和 Linux 提交；只有使用 CI 时才记录 Run ID 与 Attempt。分别记录内核、fnOS 用户态和 OTA 的实际验收结果。
 
 系统盘容量划分参见 [Umi 存储布局](umi-storage-layout.md)。在已切分的 64 GiB 布局上，原生镜像首次启动时自动将根 Btrfs 扩至现有分区边界。
+
+### UFS、内存回收与 CPU 调度
+
+使用同一份默认 `csot` 构建逐项验收。每项记录实际负载、持续时间、执行结果和对应 kernel journal 时间段，按 [证据模板](templates/evidence-record.md) 绑定设备、Boot ID、源码及产物摘要。
+
+- **Auto Hibern8**。读取 Qualcomm UFS 控制器的 `auto_hibern8`，记录计时器微秒值或返回的错误。计时器反映 AH8 配置，时钟请求和节能收益需要对应的硬件证据。重复空闲后读取获准使用的测试文件，再重启确认 UFS LUN 与 Btrfs 根卷可用。记录是否出现 UFS 超时、链路重置或块设备 I/O 错误。
+- **MGLRU**。确认 `/sys/kernel/mm/lru_gen/enabled` 的最低位为 1，记录 `/proc/swaps` 和 `/proc/pressure/memory`。使用可结束的容器负载产生内存压力，记录 zram 使用量、回收压力、OOM 事件和 NAS 服务响应。
+- **调度**。在相同 CPU 频率策略、温控和服务负载下运行 NAS 并发任务，记录吞吐和交互延迟。采集 `/proc/pressure/cpu`，需要排查迁核时记录 `sched_migrate_task` 和唤醒到运行的延迟。用前一已验收构建的同负载记录对照性能。
 
 ### 影视硬件转码与相册推理
 

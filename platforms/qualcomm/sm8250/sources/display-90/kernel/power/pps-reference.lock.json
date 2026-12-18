@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/LineageOS/android_kernel_xiaomi_sm8250",
+  "revision": "71b13e62f057a649b77fe4062feb73ee72ad609c",
+  "sha256": {
+    "drivers/power/supply/ti/bq25970_reg.h": "27e1c8edb82d1d268d67f941878e82df878f45af45d50b5e895b410409300f76",
+    "drivers/power/supply/ti/bq2597x_charger.c": "b7163dd262465b415dab053920adcc8a0c975f9a8d034d9900ec34268f46726e",
+    "drivers/power/supply/ti/pd_policy_manager.c": "9a0021a1b0b556fe7e45b15129b4ffd80177e1e38743599eb043e6c9c7521a40",
+    "drivers/power/supply/ti/pd_policy_manager.h": "31d449dcaf5f42f1f399a35e517e1d3c4d106a2153bd84e220d03bf4f45b2b2f",
+    "arch/arm64/boot/dts/vendor/qcom/umi-pinctrl.dtsi": "80bb179bff1aede9e949cd29819806b1b800bfed79369e7769da116a7ba1ccdc"
+  }
+}

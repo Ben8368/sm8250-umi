@@ -23,14 +23,17 @@ struct mutex { int unused; };
 struct regmap { int unused; };
 struct iio_channel { int index; };
 static struct iio_channel thermal_channels[5];
-static int thermal_mc[5], thermal_fail, thermal_delay_ms;
+static int thermal_mc[5], thermal_fail, thermal_delay_ms, thermal_errno;
+static int ibus_first, ibus_second;
 struct work_struct { int unused; };
 struct delayed_work { struct work_struct work; };
 #define to_delayed_work(p) container_of(p, struct delayed_work, work)
 #define mutex_lock(p) ((void)(p))
 #define mutex_unlock(p) ((void)(p))
 static int info_count, scheduled, check_operating_power;
-#define dev_info(dev, fmt, ...) (info_count++, (void)(0 ? fprintf(stderr, fmt, __VA_ARGS__) : 0))
+#define dev_info(dev, ...) (info_count++, (void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
+#define dev_dbg(dev, ...) ((void)(0 ? fprintf(stderr, __VA_ARGS__) : 0))
+#define dev_err(dev, ...) (void)fprintf(stderr, __VA_ARGS__)
 #define dev_err_probe(d,e,...) (e)
 #define system_wq NULL
 #define msecs_to_jiffies(v) (v)
@@ -71,19 +74,20 @@ static struct power_supply pd, bms, sw;
 static unsigned int regs[0x30];
 static int io_count, fail_at, enable_count, fixed_count, release_count, wd_writes;
 static int fail_stop, fail_fixed, fail_claim, fail_sensor, fail_request, fail_caps;
-static int fail_pps_unsupported, smb_stage, smb_bypass, smb_fault;
+static int fail_pps_unsupported, smb_stage, smb_bypass, smb_fault, smb_present;
 static int busy_count, busy_delay_ms;
 static enum power_supply_property busy_prop;
 static int claim_owned, suspended, stale_contract, expired_negotiation, bad_readback, hot_during_request;
 static unsigned int delayed_reg;
 static u64 read_delay_ms, request_delay_ms;
 static int voltage_requests, current_requests, pps_activations, pump_during_request, vbus_request_drop, bus_fault_during_request, disconnect_after_online_reads;
+static int startup_transient_status, startup_transient_control;
 static void pps_detach_during_online_read(struct power_supply *p, enum power_supply_property prop, int *reads_left);
 static const char *missing_property;
 static int io_fail(void) { return ++io_count == fail_at ? -EIO : 0; }
 static int iio_read_channel_processed(struct iio_channel *chan, int *v) {
  int ret=io_fail();if(ret)return ret;
- if(thermal_fail && chan->index==thermal_fail-1)return -EIO;
+ if(thermal_fail && chan->index==thermal_fail-1)return thermal_errno;
  clock_ms+=thermal_delay_ms;*v=thermal_mc[chan->index];return 0;
 }
 static void adc(int channel, int value) {
@@ -93,7 +97,16 @@ static void adc(int channel, int value) {
 static int regmap_read(struct regmap *map, unsigned int r, unsigned int *v) {
  int ret = io_fail(); if (ret) return ret;
  if (read_delay_ms && r == delayed_reg) { clock_ms += read_delay_ms; read_delay_ms=0; }
- *v=regs[r];if(r==0x0b)regs[r]&=~BIT(3); /* Watchdog timeout is read-to-clear. */
+ *v=regs[r];
+ if (r == 0x0a && startup_transient_status) {
+  *v = 0x02;
+  startup_transient_status--;
+ }
+ if (r == 0x0c && startup_transient_control) {
+  *v = 0x07;
+  startup_transient_control--;
+ }
+ if(r==0x0b)regs[r]&=~BIT(3); /* Watchdog timeout is read-to-clear. */
  if (bad_readback && r == 0x02) *v ^= 0x80;
  return 0;
 }
@@ -163,15 +176,23 @@ static int power_supply_set_property(struct power_supply *p, enum power_supply_p
  if (pump_during_request && prop == POWER_SUPPLY_PROP_VOLTAGE_NOW) adc(4,pump_during_request);
  if (!stale_contract) p->prop[prop]=v->intval;
  if (prop == POWER_SUPPLY_PROP_VOLTAGE_NOW) {
+  if (ibus_first) {
+   adc(0,ibus_first);
+   ibus_first=ibus_second;
+   ibus_second=0;
+  }
   adc(1,v->intval/1000-vbus_request_drop);
   regs[0x0a] |= bus_fault_during_request;
  }
  return 0;
 }
-int umi_smb5_claim(struct power_supply *p, int *stage) {
- if (fail_claim || smb_bypass || smb_fault || smb_stage>=2) return -EBUSY;
+bool umi_smb5_wired_detached(struct power_supply *p) { return !smb_present && !pd.prop[POWER_SUPPLY_PROP_ONLINE]; }
+int umi_smb5_wireless_rx_state(struct power_supply *p) { return 0; }
+int umi_smb5_claim(struct power_supply *p, int *stage, bool *claimed) {
+ *claimed=false;
+ if (fail_claim || smb_bypass || smb_fault || smb_stage>=3) return -EBUSY;
  *stage=smb_stage;
- claim_owned=1; suspended=1; return 0;
+ *claimed=true; claim_owned=1; suspended=1; return 0;
 }
 int umi_smb5_check(struct power_supply *p, int stage) {
  if(stage>smb_stage)smb_stage=stage;
@@ -213,13 +234,15 @@ static void reset(void) {
  c.pd=&pd;c.bms=&bms;c.sw=&sw;c.ready=true;
  clock_ms=100; io_count=fail_at=enable_count=fixed_count=release_count=wd_writes=0;
  fail_stop=fail_fixed=fail_claim=fail_sensor=fail_request=fail_caps=0;
- fail_pps_unsupported=smb_stage=smb_bypass=smb_fault=0;
+ fail_pps_unsupported=smb_stage=smb_bypass=smb_fault=smb_present=0;
  busy_count=busy_delay_ms=retry_sleeps=0;busy_prop=POWER_SUPPLY_PROP_ONLINE;
  claim_owned=suspended=stale_contract=expired_negotiation=bad_readback=0;
  missing_property=NULL;hot_during_request=pump_during_request=0;
  vbus_request_drop=bus_fault_during_request=0;
  delayed_reg=0;read_delay_ms=request_delay_ms=0;voltage_requests=current_requests=pps_activations=0;
- thermal_fail=thermal_delay_ms=0;
+ thermal_fail=thermal_delay_ms=ibus_first=ibus_second=0;
+ startup_transient_status=startup_transient_control=0;
+ thermal_errno=-EIO;
  disconnect_after_online_reads=0;
  for(int i=0;i<5;i++){thermal_channels[i].index=i;thermal_mc[i]=30000;c.thermal_channels[i]=&thermal_channels[i];}
  pd.prop[POWER_SUPPLY_PROP_USB_TYPE]=POWER_SUPPLY_USB_TYPE_PD_PPS;
@@ -240,6 +263,8 @@ static void tick(void) { umi_pps_work(&c.work.work); }
 static void begin(void) {
 	pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;
 	tick();
+	clock_ms += UMI_PPS_FIXED_STABLE_MS;
+	tick();
 }
 static void run(void) {
  begin(); assert(c.state==PPS_SETTLE && !enable_count);
@@ -249,7 +274,131 @@ static void run(void) {
 #include "pps_snapshot_cases.h"
 #include "pps_detach_cases.h"
 #include "pps_protection_cases.h"
+#include "pps_current_cases.h"
+
+static void test_low_voltage_handoff(void)
+{
+	/* Charged terminal voltage falls sharply when SMB5 is suspended. */
+	reset();
+	bms.prop[POWER_SUPPLY_PROP_CAPACITY] = 21;
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 4052000;
+	begin();
+	assert(c.request_mv == 8520);
+	adc(4, 3600);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count);
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3583000;
+	adc(4, 3505);
+	regs[0x0a] = BIT(4);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count && claim_owned);
+	adc(4, 3537);
+	clock_ms += 200;
+	tick();
+	assert(!enable_count && !claim_owned && !smb_fault && fixed_count == 1);
+	assert(pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] == 5000000);
+	regs[0x0a] = 0;
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+	adc(4, 3800);
+	clock_ms += 1000;
+	tick();
+	assert(!claim_owned);
+	clock_ms += 10000;
+	tick();
+	assert(claim_owned && !enable_count);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+
+	/* Both ADCs are now stable, but the old request is much too high. */
+	reset();
+	begin();
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3650000;
+	adc(4, 3640);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_SETTLE && !enable_count && c.request_mv == 7700);
+	clock_ms += 200;
+	tick();
+	assert(c.state == PPS_RUN && enable_count == 1);
+}
+
+static void test_handoff_guards(void)
+{
+	reset();
+	for (int i = 0; i < 3; i++) {
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+		clock_ms += 11000;
+		begin();
+		assert(claim_owned);
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3550000;
+		adc(4, 3540);
+		clock_ms += 200;
+		tick();
+		assert(!claim_owned && !enable_count && !smb_fault);
+	}
+	bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3800000;
+	clock_ms += 60000;
+	tick();
+	assert(!claim_owned && pps_activations == 3);
+	pd.prop[POWER_SUPPLY_PROP_ONLINE] = 0;
+	tick();
+	begin();
+	assert(claim_owned && pps_activations == 4);
+
+	for (int fault = 0; fault < 5; fault++) {
+		reset();
+		begin();
+		bms.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 3550000;
+		adc(4, 3540);
+		switch (fault) {
+		case 0: adc(4, 3444); break;
+		case 1: regs[0x10] = 0x80; break;
+		case 2: regs[0x0b] |= BIT(3); break;
+		case 3: fail_fixed = 1; break;
+		case 4: fail_stop = 1; break;
+		}
+		clock_ms += 200;
+		tick();
+		assert(c.state == PPS_FAULT && !enable_count);
+		if (fault >= 3)
+			assert(claim_owned && c.stop_pending);
+		else
+			assert(smb_fault && !claim_owned);
+	}
+}
+
+static void test_loaded_headroom(void)
+{
+	struct umi_pps_sample s = {
+		.switching = 1, .vbat_mv = 4116, .pump_vbat_mv = 4127,
+		.vbus_mv = 8402, .ibus_ma = 1610, .ibat_ma = 2732,
+		.thermal_bat_ma = 6000,
+	};
+	struct umi_pps_caps caps = { 5000, 11000, 5000 };
+	struct umi_pps_power p = { .target_mw = 30000, .filtered_mw = 13542 };
+
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8680);
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8780, &p) == 8780);
+	s.switching = 0;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8660);
+	s.switching = 1;
+	s.vbus_mv = 8610;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8660);
+	s.vbus_mv = 8402;
+	s.ibus_ma = 2950;
+	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8640);
+}
+
 int main(void) {
+	test_loaded_headroom();
+ test_low_voltage_handoff();
+ test_handoff_guards();
+ test_current_backoff();
+ test_connector_timeout();
+ test_pump_startup_transient();
  test_chip_boundary();
  test_notifications();
  test_partial_fault_snapshot();
@@ -292,15 +441,15 @@ int main(void) {
  reset();run();assert(!umi_pps_suspend(NULL) && c.suspended && c.state==PPS_OFF);
  int previous_enable=enable_count;tick();assert(enable_count==previous_enable);
  assert(!umi_pps_resume(NULL) && !c.suspended && c.state==PPS_WAIT_PLUG);
- tick();assert(c.state==PPS_SETTLE);
+ begin();assert(c.state==PPS_SETTLE);
  reset();c.manual_stop=true;c.state=PPS_OFF;pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;
  assert(!umi_pps_suspend(NULL) && !umi_pps_resume(NULL) && c.manual_stop && c.state==PPS_OFF);
  tick();assert(scheduled && !enable_count);
  pd.prop[POWER_SUPPLY_PROP_ONLINE]=0;tick();assert(c.manual_stop && c.state==PPS_WAIT_PLUG);
  reset();c.state=PPS_FAULT;c.last_error=-EIO;
  assert(!umi_pps_suspend(NULL) && !umi_pps_resume(NULL) && c.state==PPS_FAULT);
- reset();c.state=PPS_WAIT_PLUG;pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;fail_sensor=1;tick();int first_error=info_count;
- tick();assert(first_error==1 && info_count==first_error && !claim_owned);
+ reset();fail_sensor=1;begin();int first_error=info_count;
+ begin();assert(first_error==2 && info_count==first_error && !claim_owned);
  reset();run();check_operating_power=1;c.request_mv=7300;pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW]=7300000;adc(1,7300);
  bms.prop[POWER_SUPPLY_PROP_TEMP]=400;for(int i=0;i<5;i++)thermal_mc[i]=40000;
  tick();assert(c.state==PPS_RUN && c.request_ma==1200);
@@ -332,7 +481,7 @@ int main(void) {
  assert(umi_bq_encode(INT_MAX,3475,25,63)<0);
 	reset();missing_property="ti,sense-resistor-micro-ohms";chip.nprotection=0;chip.owner=false;
 	assert(!umi_bq25970_profile(NULL, &chip) && chip.nprotection==20 && !enable_count);chip.owner=true;
- reset();pd.prop[POWER_SUPPLY_PROP_ONLINE]=1;tick();
+ reset();begin();
  assert(c.state==PPS_SETTLE && claim_owned && !enable_count);
  reset();run();clock_ms+=200;tick();assert(c.state==PPS_RUN);
  pd.prop[POWER_SUPPLY_PROP_ONLINE]=0;tick();
@@ -419,7 +568,10 @@ int main(void) {
    case 9: regs[0x10]=0x80;break;
   }
   clock_ms+=200;tick();
-  assert(c.state==PPS_FAULT && !claim_owned && !(regs[0x0c]&BIT(7)));
+  if(fault==7)
+   assert(c.state==PPS_THERMAL && claim_owned && !(regs[0x0c]&BIT(7)));
+  else
+   assert(c.state==PPS_FAULT && !claim_owned && !(regs[0x0c]&BIT(7)));
  }
  /* Faults arriving during the negotiated request still fail the fresh read. */
  for(int fault=0;fault<4;fault++) {

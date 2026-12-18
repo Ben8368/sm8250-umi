@@ -36,32 +36,46 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 {
 	int ret, raw, i, temp_mc[UMI_PPS_THERMAL_SENSORS];
 	u64 start = umi_pps_now();
+	const char *failed_read = "pd_online";
 
 	c->thermal_read_timeout = false;
 	ret = umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &s->online);
-	if (!ret)
-		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_PRESENT, &s->present);
-	if (!ret)
-		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_TEMP, &s->temp);
-	if (!ret)
-		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_CAPACITY, &s->soc);
 	if (!ret) {
+		failed_read = "bms_present";
+		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_PRESENT, &s->present);
+	}
+	if (!ret) {
+		failed_read = "bms_temperature";
+		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_TEMP, &s->temp);
+	}
+	if (!ret) {
+		failed_read = "bms_capacity";
+		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_CAPACITY, &s->soc);
+	}
+	if (!ret) {
+		failed_read = "switch_health";
 		ret = umi_pps_get(c->sw, POWER_SUPPLY_PROP_HEALTH, &raw);
 		s->good = !ret && raw == POWER_SUPPLY_HEALTH_GOOD;
 	}
 	if (!ret) {
+		failed_read = "bms_voltage";
 		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_VOLTAGE_NOW, &raw);
 		if (!ret)
 			s->vbat_mv = raw / 1000;
 	}
 	if (!ret) {
+		failed_read = "bms_current";
 		ret = umi_pps_get(c->bms, POWER_SUPPLY_PROP_CURRENT_NOW, &raw);
 		/* Standard battery CURRENT_NOW is positive while charging. */
 		if (!ret)
 			s->ibat_ma = raw / 1000;
 	}
-	if (ret)
+	if (ret) {
+		if (c->state != PPS_WAIT_PLUG || ret != c->last_error)
+			dev_err(c->dev, "umi-pps battery sample read failed source=%s error=%d\n",
+				failed_read, ret);
 		return ret;
+	}
 	/* Validate before the deci-C -> milli-C multiplication. */
 	if (s->temp <= -400 || s->temp >= 1250) {
 		dev_err(c->dev, "umi-pps battery temperature out of range temp_decic=%d\n",
@@ -83,8 +97,14 @@ int umi_pps_battery(struct umi_pps *c, struct umi_pps_sample *s)
 			return ret;
 		}
 	}
+	/* The work period is a scheduling target, not a sensor validity limit.
+	 * A complete, fresh sample remains safe when ADC/provider reads take
+	 * longer than one polling interval; returning -ETIME here stopped PPS
+	 * despite all measurements being valid.
+	 */
 	if (umi_pps_now() - start > UMI_PPS_PERIOD_MS)
-		return -ETIME;
+		dev_dbg(c->dev, "umi-pps battery sample latency_ms=%llu period_ms=%u\n",
+			(unsigned long long)(umi_pps_now() - start), UMI_PPS_PERIOD_MS);
 	/* Until the diagnostic image has a reviewed display-state provider, use
 	 * the more restrictive of both LOS screen-dependent battery limits.
 	 */

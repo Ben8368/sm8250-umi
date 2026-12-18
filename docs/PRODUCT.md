@@ -8,7 +8,7 @@ SM8250-UMI 是面向小米 10（Umi）与高通骁龙 865（SM8250）的独立�
 
 ## MVP（取自既有文档，非新增承诺）
 
-CSOT 面板、默认 profile `csot-90`、经 ABL 引导的原生 fnOS ARM64 镜像；每个新构建需独立验收。能力与限定环境见[能力表](xiaomi-umi/capabilities.md)。
+CSOT 面板、默认 profile `csot`、经 ABL 引导的原生 fnOS ARM64 镜像；每个新构建需独立验收。能力与限定环境见[能力表](xiaomi-umi/capabilities.md)。
 
 ## 非目标
 

@@ -61,9 +61,13 @@ struct umi_pps {
 	enum umi_pps_state state;
 	bool claimed, configured, pps, removing, stop_pending, manual_stop;
 	bool suspended, resume_pps;
-	u64 deadline, start_deadline, taper_start, last_pps_request_ms, last_current_step_ms;
+	u64 deadline, start_deadline, startup_grace_deadline, taper_start;
+	u64 last_pps_request_ms, last_current_step_ms, last_raise_ms;
 	int request_mv, request_ma, max_bat_mv;
 	int last_error;
+	unsigned int startup_deferrals;
+	u64 retry_after_ms, fixed_ready_ms;
+	int fixed_uv;
 	/* Only a failed thermal IIO conversion may enter sensor recovery. */
 	bool thermal_read_timeout;
 	unsigned int sensor_restarts, sensor_good_samples;

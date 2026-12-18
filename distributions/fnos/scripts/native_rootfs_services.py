@@ -4,9 +4,10 @@ from pathlib import Path
 
 from native_rootfs_paths import inside, replace_file
 from native_rootfs_rpc import (
-    AI_MANAGER_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
+    AI_MANAGER_RPC_STARTUP, DSMGR_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
     TRIM_SAC_RPC_STARTUP, TRIM_TFA_RPC_STARTUP, WEB_DAV_RPC_STARTUP,
 )
+from native_rootfs_startup import prepare_nfs
 from native_rootfs_webdav import initialize_webdav_config
 
 
@@ -37,6 +38,12 @@ NATIVE_SERVICE_POLICY = {
     # Type=simple marks RPC clients started before their endpoints register.
     # WebDAV needs all three permission services, not only rpc_broker's socket.
     "etc/systemd/system/webdav.service": ("/usr/trim/bin/webdav", SHARE_TLS_REQUIRED + WEB_DAV_RPC_STARTUP),
+    # Keep the TrimRPC gate. Docker's Type=notify start must also complete.
+    "etc/systemd/system/dsmgr.service": (
+        "/usr/trim/bin/dsmgr", DSMGR_RPC_STARTUP +
+        "[Unit]\nAfter=docker.service\nPartOf=docker.service\n"
+        "ConditionPathIsSocket=/run/docker.sock\n"
+        "[Service]\nExecCondition=/usr/bin/systemctl is-active --quiet docker.service\n"),
     "etc/systemd/system/ai_manager.service": (
         "/usr/trim/bin/ai_manager", AI_MANAGER_RPC_STARTUP),
     "etc/systemd/system/trim_sac.service": (
@@ -55,8 +62,13 @@ NATIVE_SERVICE_POLICY = {
         # ExecCondition turns that expected state into a clean service skip.
         # dockerd does not need DNS to start; the donor wait script delays boot
         # and emits an error on Umi's intentionally DNS-free USB network.
-        "[Service]\nExecStartPre=\n"
+        "[Unit]\nWants=dsmgr.service\n[Service]\nExecStartPre=\n"
+        "ExecStart=\n"
+        "ExecStart=/usr/bin/dockerd --log-level=error --tls=false -H unix:///var/run/docker.sock --userland-proxy-path=/usr/bin/docker-proxy\n"
         "ExecCondition=/usr/trim/bin/dockermgr --prepare-docker-config\n"
+        # Keep a damaged runtime visible. A missing executable must fail
+        # the start without triggering a restart loop.
+        "RestartPreventExitStatus=203\n"
         "ExecStop=\n"
         "ExecStop=/bin/sh -ec 'ids=$$(/usr/bin/docker ps --quiet); "
         "[ -z \"$$ids\" ] || exec /usr/bin/docker stop --time 3 $$ids'\n"),
@@ -196,6 +208,7 @@ def apply_native_service_policy(root):
         stream.write(EXIM_LOG_POLICY)
     tmpfiles.chmod(0o644)
     install_file_monitor_policy(root)
+    prepare_nfs(root)
     remove_docker_socket_autoactivation(root)
     remove_webdav_autoactivation(root)
     initialize_webdav_config(root)

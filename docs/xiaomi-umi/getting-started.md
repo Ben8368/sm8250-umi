@@ -15,7 +15,7 @@
 - 已解锁 BootLoader 的小米 10（代号 Umi）。
 - 面板确认是 **CSOT**；SMS 面板没有已验证的原生 fnOS 镜像。
 - 一台装有新版 `adb`、`fastboot` 的电脑，可靠 USB 数据线和稳定供电。
-- 同一次构建输出的 `dtbo.img`、`boot.img`、`rootfs.img`、`SHA256SUMS` 和 `FLASH.md`。
+- 同一次构建输出的 `dtbo.img`、`boot.img`、`rootfs.simg`、`SHA256SUMS` 和 `FLASH.md`。
 - 已确认镜像摘要、目标设备和分区容量，并明确授权覆盖 `dtbo`、`userdata`、`boot`。
 
 ## 备份红线
@@ -32,12 +32,12 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 ## 安装
 
-完整步骤、摘要校验、分区容量检查、RootFS sparse 转换和日志留存，以 [`flash-acceptance.md`](../flash-acceptance.md) 为准。
+完整步骤和日志留存以 [`flash-acceptance.md`](../flash-acceptance.md) 为准。构建时已生成 RootFS sparse 镜像。
 
 当前完整包使用**随包 DTBO**，默认顺序为：
 
 ```text
-dtbo → userdata → boot → reboot
+dtbo → boot → userdata → reboot
 ```
 
 不要换用未通过本包校验的 DTBO，也不要刷 LineageOS 的 `boot.img`、`recovery.img` 或 `vbmeta.img`。任一步失败立即停止。

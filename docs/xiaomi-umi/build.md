@@ -10,7 +10,7 @@
 - 在线选源从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
 - 补丁必须零 fuzz，或由反向应用证明已经存在。跳过项必须匹配补丁名称和摘要并记录理由；未知冲突立即停止。
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
-- `Build Umi kernel` 默认 profile 为 `csot-90`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
+- `Build Umi kernel` 默认 profile 为 `csot`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
 
 ## 原生 fnOS 真机验收
 
@@ -18,7 +18,7 @@
 
 当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](../flash-acceptance.md) 与 [`umi-storage-layout.md`](../umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
 
-完整输出包含 `boot.img`、`rootfs.img`、`dtbo.img`、`lineage-dtbo.json`、`SHA256SUMS` 和 `FLASH.md`。获得明确授权后，按随包文档执行 `dtbo → userdata → boot`，不要求 RAM 探针。保留 Android 时改用 [RAM 探针](ram-probe.md)。
+完整输出包含 `boot.img`、`rootfs.img`、`rootfs.simg`、`dtbo.img`、`lineage-dtbo.json` 和 `SHA256SUMS`、`FLASH.md`。构建验证 raw RootFS 后自动生成刷写用 sparse 镜像。获得明确授权后，按随包文档执行 `dtbo → boot → userdata → reboot`。保留 Android 时改用 [RAM 探针](ram-probe.md)。
 
 若使用 CI 清单（含源码仓库、分支、SHA、profile、Run ID、Attempt、包摘要）：
 
@@ -38,6 +38,8 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 
 `auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
 
+原生 CSOT 构建校验 QCA6390 所在的 PCIe RC0 使用四单元 `iommu-map`。6.18.68 的 Qualcomm PCIe 驱动支持五单元格式，但 OF 核心的 `of_map_id()` 仍按四单元解析。切换格式前须确认 OF 核心与 IOMMU 调用方均支持新格式，并验证真机 Wi-Fi 枚举及 DMA。[OF 上游改动](https://github.com/gregkh/linux/commit/ccb2fd725d411265df8f7ce12a66c226b16014e6) · [SM8250 DTS 上游改动](https://github.com/gregkh/linux/commit/c41749e9554d4e03e7074f5d1e46140bc4ac77bd)
+
 ```bash
 ./tools/build/image.sh kernel query --repo "$RELEASE_REPO" --version auto
 ```
@@ -46,7 +48,7 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 
 ```bash
 UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
-  bash tools/build/ci-build.sh csot-90 "$NEW_KERNEL_WORK"
+  bash tools/build/ci-build.sh csot "$NEW_KERNEL_WORK"
 ```
 
 从 `$NEW_KERNEL_WORK/evidence/` 读取 `project.sha`、`kernel-source.tsv`、包文件和摘要，不要手工猜测来源字段。
@@ -58,7 +60,7 @@ UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
 ```bash
 unshare -n env UMI_LINUX_PIN="$LINUX_PIN" KERNEL_BUNDLE="$LINUX_STABLE_CACHE" \
   UMI_BASE_INPUT_DIR="$BASE_INPUTS" PACKAGE_UMI_KERNEL=true \
-  bash tools/build/ci-build.sh csot-90 "$NEW_KERNEL_WORK"
+  bash tools/build/ci-build.sh csot "$NEW_KERNEL_WORK"
 ```
 
 字节对照还需锁定构建目录、工具版本及并行度。`pahole` 1.25 的并行 BTF 编码对同一 ELF 可产生不同字节，导致 `Image`、模块和 Boot 镜像摘要变化；需要排除该变量时，两侧均设 `JOBS=1`，不要据配置或模块清单相同判定二进制相同。
@@ -86,7 +88,7 @@ python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-guestfs libguestfs-tools btrfs-progs rsync \
-  mkbootimg cpio kmod initramfs-tools-core uuid-runtime
+  mkbootimg cpio kmod initramfs-tools-core uuid-runtime android-sdk-libsparse-utils
 ```
 
 构建机还需可用的 libguestfs appliance 内核。工作目录使用原生 Linux 文件系统，不要放在 WSL 的 `/mnt/c`、`/mnt/d` 等挂载点。
@@ -124,7 +126,7 @@ qca/htnv20.bin
 sudo ./tools/build/image.sh native-local-debug \
   "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   --local-package "$PACKAGE" --source "$FULL_SHA" --linux-commit "$LINUX_SHA" \
-  --profile csot-90 --package-sha256 "$PACKAGE_SHA256"
+  --profile csot --package-sha256 "$PACKAGE_SHA256"
 ```
 
 CI 来源使用：
@@ -134,7 +136,7 @@ sudo ./tools/build/image.sh native-debug \
   "$ISO_TRIMFS_TGZ" "$DONOR_BOOT" "$FIRMWARE_TAR" "$FIRMWARE_SHA256" "$NEW_OUTPUT" \
   "$STOCK_DTBO" "$DTBO_INDEX" \
   --source-repo "$SOURCE_REPO" --source-branch main \
-  --source "$FULL_SHA" --profile csot-90 --run-id "$RUN_ID" \
+  --source "$FULL_SHA" --profile csot --run-id "$RUN_ID" \
   --run-attempt "$ATTEMPT" --package-sha256 "$PACKAGE_SHA256"
 ```
 

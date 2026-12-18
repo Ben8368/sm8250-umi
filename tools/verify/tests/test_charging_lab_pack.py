@@ -98,7 +98,7 @@ for name, part in zip(('kernel', 'ramdisk', 'dtb'), parts):
             write(self.kout, name, data)
             write(self.evidence, name, data)
         write(self.kout, 'refresh', '90\n')
-        write(self.evidence, 'profile', 'lab-90\n')
+        write(self.evidence, 'profile', 'lab\n')
         write(self.evidence, 'project.sha', self.git('rev-parse', 'HEAD'))
         write(self.evidence, 'project-status.txt', '')
         write(self.evidence, 'kernel-toolchain.txt', 'fixture compiler\n')
@@ -175,7 +175,7 @@ for name, part in zip(('kernel', 'ramdisk', 'dtb'), parts):
                 self.out = self.root / f'packed-{rx}'
                 result = self.pack()
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                boot = self.out / f'boot-umi-lab-90-rx-{rx}.img'
+                boot = self.out / f'boot-umi-lab-rx-{rx}.img'
                 _, kernel, initrd, dtb = fmt['split_boot'](boot.read_bytes())
                 self.assertEqual(gzip.decompress(kernel), (self.kout / IMAGE).read_bytes())
                 self.assertIn(b'fixture init', gzip.decompress(initrd))

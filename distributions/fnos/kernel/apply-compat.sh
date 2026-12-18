@@ -83,3 +83,21 @@ for fix in "$platform/sources/trimafs-vm-arm64.patch" \
     }
     printf '%s\t%s\tapplied\n' "${fix##*/}" "$digest" >> "$manifest"
 done
+
+# TRIM 0043 can remove the Stable abort on a failed inode update.
+# Check the result of the entire series, including any later Btrfs patches.
+fix="$here/0078-btrfs-restore-abort-on-inode-update-failure.patch"
+digest=$(sha256sum < "$fix"); digest=${digest%% *}
+reason='Restore Stable 9588850bfa75c78ce73c2f6f72544d19d2e9beb6 after TRIM'
+if [[ $digest != b4b3963eb7008efaf4a28e11388b49672970088329c51679756c9becf46114dd ]]; then
+    printf '%s\t%s\tconflict\tStable patch digest mismatch\n' "${fix##*/}" "$digest" >> "$manifest"
+    exit 1
+elif git -C linux apply --reverse --check -- "$fix" 2>/dev/null; then
+    status=already-present
+elif git -C linux apply -- "$fix"; then
+    status=applied
+else
+    printf '%s\t%s\tconflict\t%s\n' "${fix##*/}" "$digest" "$reason" >> "$manifest"
+    exit 1
+fi
+printf '%s\t%s\t%s\t%s\n' "${fix##*/}" "$digest" "$status" "$reason" >> "$manifest"

@@ -24,7 +24,6 @@ static void qcom_pmic_typec_pdphy_pd_receive(struct pmic_typec_pdphy *pmic_typec
 	 * message on this error path, even if the register access succeeded.
 	 */
 	if (size < 1 || size > sizeof(msg.payload) + 1) {
-		dev_warn_ratelimited(dev, "umi-pdphy invalid_rx_size=%u\n", size);
 		ret = -EINVAL;
 		goto release_rx;
 	}
@@ -48,13 +47,11 @@ release_rx:
 	 */
 	ack_ret = regmap_write(pmic_typec_pdphy->regmap,
 			      pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, 0);
-	if (ack_ret)
-		ret = ack_ret;
 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
 
-	if (ret) {
-		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d size=%u status=0x%x\n",
-				     ret, size, rx_status);
+	if (ret || ack_ret) {
+		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d ack_error=%d size=%u status=0x%x\n",
+				     ret, ack_ret, size, rx_status);
 		return;
 	}
 	/* A genuinely read zero header is evidence, not permission to bypass
