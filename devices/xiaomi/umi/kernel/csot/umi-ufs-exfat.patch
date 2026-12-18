@@ -4,19 +4,10 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 --- a/fs/exfat/super.c
 +++ b/fs/exfat/super.c
-@@ -18,6 +18,8 @@
- #include <linux/nls.h>
- #include <linux/buffer_head.h>
- #include <linux/magic.h>
+@@ -20,0 +21,2 @@
 +#include <linux/of.h>
 +#include <scsi/scsi_device.h>
- 
- #include "exfat_raw.h"
- #include "exfat_fs.h"
-@@ -644,6 +646,23 @@
- 	return ret;
- }
- 
+@@ -646,0 +649,17 @@
 +static bool umi_reserved_ufs(struct block_device *bdev)
 +{
 +	struct device *dev = disk_to_dev(bdev->bd_disk)->parent;
@@ -34,16 +25,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +	return false;
 +}
 +
- static int exfat_fill_super(struct super_block *sb, struct fs_context *fc)
- {
- 	struct exfat_sb_info *sbi = sb->s_fs_info;
-@@ -651,6 +670,9 @@
- 	struct inode *root_inode;
- 	struct exfat_chain root_clu;
- 	int err;
+@@ -653,0 +673,3 @@
 +
 +	if (umi_reserved_ufs(sb->s_bdev))
 +		return -EINVAL;
- 
- 	if (opts->allow_utime == (unsigned short)-1)
- 		opts->allow_utime = ~opts->fs_dmask & 0022;
