@@ -31,6 +31,35 @@ fastboot flash dtbo dtbo.img &&
 
 PowerShell 可逐步执行相同命令。写入失败时停止后续写入。按需保留 Fastboot 输出作为验收记录。
 
+## Windows 驱动故障恢复
+
+新主机出现 `< waiting for any device >` 时，检查 Windows 的 USB 驱动绑定。
+本次曾出现设备管理器显示 Android、错误码 28 的情况，硬件 ID 为
+`USB\VID_18D1&PID_D00D`。仅在识别失败时使用下面的主机诊断命令。
+
+```powershell
+Get-PnpDevice -PresentOnly | Where-Object {
+    $_.InstanceId -like 'USB\*' -and $_.Status -ne 'OK'
+} | Select-Object Status, Class, FriendlyName, InstanceId
+```
+
+按实际硬件 ID 在 [Microsoft Update Catalog](https://www.catalog.update.microsoft.com/Search.aspx?q=USB%5CVID_18D1%26PID_D00D) 查找
+Windows 对应架构的签名驱动。本次使用 Google Android Bootloader Interface
+11.0.0.0（更新 ID `76f2c233-6100-4a64-8bee-113c2da0991d`）。
+下载 CAB 后解压，确认 INF 包含实际硬件 ID，且目录签名有效。Google USB Driver
+单独下载的版本可能不包含此 ID，须查看 INF。不要修改签名 INF 或关闭签名验证。
+
+在管理员 PowerShell 中执行以下命令，路径替换为 CAB 解压目录。
+
+```powershell
+Get-AuthenticodeSignature .\androidwinusb.cat
+pnputil /add-driver .\android_winusb.inf /install
+```
+
+安装可能触发 Windows 管理员授权。驱动绑定后继续已授权的刷写流程。
+若 fastboot 自身打印 `fetch:super ... unknown command`，以各分区的
+`Writing ... OKAY` 和命令退出码判断写入结果。保留重启命令的结果。
+
 ## USB Host 与设备模式往返
 
 原生 CSOT 发布配置通过 PM8150B Type-C 协商自动切换数据角色。先通过 Wi-Fi 建立独立管理会话，再用同一次开机验收以下三个阶段。运行命令前把 `check-umi-usb.py` 从原生镜像包或仓库的 `scripts/` 目录复制到 Umi 的管理会话工作目录。
