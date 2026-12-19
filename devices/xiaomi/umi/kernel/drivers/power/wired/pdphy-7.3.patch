@@ -1,0 +1,168 @@
+Subject: [PATCH] usb: typec: qcom: retain Umi PD PHY receive and reset diagnostics
+
+Rebase Umi wired-power staging onto Linux v7.3.9.
+Source: display-90/tools/apply_pd_diagnostics.py and the staged
+display-90/kernel/power/pmic_pdphy_receive.inc after pdphy-rx.patch.
+Apply after platform patch 0071.
+---
+diff --git a/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c b/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c
+--- a/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c
++++ b/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c
+@@ -150,6 +150,7 @@
+ 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
+ 
+ 	tcpm_pd_hard_reset(pmic_typec_pdphy->tcpm_port);
++	dev_info_ratelimited(pmic_typec_pdphy->dev, "umi-pdphy rx_reset_dispatched\n");
+ }
+ 
+ static int
+@@ -208,6 +209,8 @@
+ done:
+ 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
+ 
++	dev_info_ratelimited(dev, "umi-pdphy tx_reset_signal type=%d revision=%u rc=%d\n",
++			     type, negotiated_rev, ret);
+ 	dev_vdbg(dev, "pd_transmit_signal: type %d negotiate_rev %d send %d\n",
+ 		 type, negotiated_rev, ret);
+ 
+@@ -323,58 +326,108 @@
+ 	return ret;
+ }
+ 
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Copyright (c) 2023, Linaro Ltd. All rights reserved.
++ * Adapted from Linux f45ed76d6791cf72ff1265ee93511175bbbc2f18,
++ * drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c.
++ * Umi: reject invalid RX lengths, release their buffer, and log faults.
++ */
+ static void qcom_pmic_typec_pdphy_pd_receive(struct pmic_typec_pdphy *pmic_typec_pdphy)
+ {
+ 	struct device *dev = pmic_typec_pdphy->dev;
+-	struct pd_message msg;
+-	unsigned int size, rx_status;
++	struct pd_message msg = { 0 };
++	unsigned int size = 0, rx_status = 0, token = 0;
++	int rechecked = 0;
+ 	unsigned long flags;
+-	int ret;
++	int ret, ack_ret;
+ 
+ 	spin_lock_irqsave(&pmic_typec_pdphy->lock, flags);
+ 
+ 	ret = regmap_read(pmic_typec_pdphy->regmap,
+ 			  pmic_typec_pdphy->base + USB_PDPHY_RX_SIZE_REG, &size);
+ 	if (ret)
+-		goto done;
+-
+-	/* Hardware requires +1 of the real read value to be passed */
++		goto release_rx;
++
++	/* An RX IRQ can coincide with SIG_RX. Recheck zero exactly once
++	 * while the buffer still belongs to software, before the sole ACK.
++	 * No sleeps or polling under the lock. A reset or an unowned buffer
++	 * must never cause an old payload to be delivered to TCPM.
++	 */
++	if (!size) {
++		ret = regmap_read(pmic_typec_pdphy->regmap,
++				  pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, &token);
++		if (ret)
++			goto release_rx;
++		if (token & RX_BUFFER_TOKEN) {
++			rechecked = 1;
++			ret = regmap_read(pmic_typec_pdphy->regmap,
++					  pmic_typec_pdphy->base + USB_PDPHY_RX_SIZE_REG, &size);
++			if (ret)
++				goto release_rx;
++		}
++	}
++
++	/* Hardware encodes the wire length minus one. Never forward an unread
++	 * message on this error path, even if the register access succeeded.
++	 */
+ 	if (size < 1 || size > sizeof(msg.payload) + 1) {
+-		dev_dbg(dev, "pd_receive: invalid size %d\n", size);
+-		goto done;
++		ret = -EINVAL;
++		goto release_rx;
+ 	}
+ 
+ 	size += 1;
+ 	ret = regmap_read(pmic_typec_pdphy->regmap,
+ 			  pmic_typec_pdphy->base + USB_PDPHY_RX_STATUS_REG,
+ 			  &rx_status);
+-
+-	if (ret)
+-		goto done;
++	if (ret)
++		goto release_rx;
+ 
+ 	ret = regmap_bulk_read(pmic_typec_pdphy->regmap,
+ 			       pmic_typec_pdphy->base + USB_PDPHY_RX_BUFFER_REG,
+ 			       (u8 *)&msg, size);
+ 	if (ret)
+-		goto done;
+-
+-	/* Return ownership of RX buffer to hardware */
+-	ret = regmap_write(pmic_typec_pdphy->regmap,
+-			   pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, 0);
+-
+-done:
++		goto release_rx;
++
++	if (rechecked) {
++		ret = regmap_read(pmic_typec_pdphy->regmap,
++				  pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, &token);
++		if (!ret && (!(token & RX_BUFFER_TOKEN) || !msg.header ||
++			     size != sizeof(msg.header) + 4 * pd_header_cnt_le(msg.header)))
++			ret = -EINVAL;
++	}
++
++release_rx:
++	/* Release both a consumed valid frame and a rejected invalid length.
++	 * An ACK failure must not turn either path into a successful receive.
++	 */
++	ack_ret = regmap_write(pmic_typec_pdphy->regmap,
++			      pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, 0);
+ 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
+ 
+-	if (!ret) {
+-		dev_vdbg(dev, "pd_receive: handing %d bytes to tcpm\n", size);
+-		tcpm_pd_receive(pmic_typec_pdphy->tcpm_port, &msg, TCPC_TX_SOP);
+-	}
++	if (ret || ack_ret) {
++		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d ack_error=%d size=%u status=0x%x token=0x%x rechecked=%d\n",
++				     ret, ack_ret, size, rx_status, token, rechecked);
++		return;
++	}
++	/* A genuinely read zero header is evidence, not permission to bypass
++	 * TCPM's role/protocol validation. Keep the ordinary receive path.
++	 */
++	if (!msg.header)
++		dev_warn_ratelimited(dev, "umi-pdphy zero_rx_header size=%u status=0x%x\n",
++				     size, rx_status);
++	tcpm_pd_receive(pmic_typec_pdphy->tcpm_port, &msg, TCPC_TX_SOP);
++	if (rechecked)
++		dev_info_ratelimited(dev, "umi-pdphy rx_recovered size=%u status=0x%x\n",
++				     size, rx_status);
+ }
+ 
+ static irqreturn_t qcom_pmic_typec_pdphy_isr(int irq, void *dev_id)
+ {
+ 	struct pmic_typec_pdphy_irq_data *irq_data = dev_id;
+ 	struct pmic_typec_pdphy *pmic_typec_pdphy = irq_data->pmic_typec_pdphy;
++
++	struct device *dev = pmic_typec_pdphy->dev;
+ 
+ 	switch (irq_data->virq) {
+ 	case PMIC_PDPHY_SIG_TX_IRQ:
+@@ -382,7 +435,8 @@
+ 					  TCPC_TX_SUCCESS);
+ 		break;
+ 	case PMIC_PDPHY_SIG_RX_IRQ:
+-		schedule_work(&pmic_typec_pdphy->reset_work);
++		queue_work(system_highpri_wq, &pmic_typec_pdphy->reset_work);
++		dev_info_ratelimited(dev, "umi-pdphy rx_irq_signal\n");
+ 		break;
+ 	case PMIC_PDPHY_MSG_TX_IRQ:
+ 		tcpm_pd_transmit_complete(pmic_typec_pdphy->tcpm_port,

@@ -1,0 +1,23 @@
+Subject: [PATCH] sched/fair: verify dequeued task active balance guard
+
+Original upstream commit cdd9e37ed46ac1a80c1c9d4ec430096a0f1c419c
+by Xin Zhao. Context adapted to Linux v7.3.9 for reverse checking.
+---
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -13985,6 +13985,14 @@
+ 		if (busiest->active_balance)
+ 			goto out_unbalanced;
+ 
++		/*
++		 * @busiest dropped its rq_lock in the middle of
++		 * scheduling out its ->curr task (->on_rq := 0), no
++		 * need to forcefully punt it away with active balance.
++		 */
++		if (!busiest->curr->on_rq)
++			goto out_unbalanced;
++
+ 		busiest->active_balance = 1;
+ 		busiest->push_cpu = this_cpu;
+ 		active_balance = 1;

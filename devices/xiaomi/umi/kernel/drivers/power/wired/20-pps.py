@@ -8,6 +8,10 @@ dest = linux / 'drivers/power/supply/umi-wired'
 for group in ('umi-bq25970', 'bq25970_core'):
     for unit in POWER_GROUPS[group]:
         copy2(power / (unit + '.c'), dest)
+source_pin = work / 'kernel-source.tsv'
+if source_pin.is_file() and source_pin.read_text().split()[0].startswith('7.3.'):
+    subprocess.run(['git', '-C', linux, 'apply',
+                    here / 'drivers/power/wired/thermal-cooling-7.3.patch'], check=True)
 subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
                 '-i', here / 'drivers/power/wired/bq25970-fault-log.patch',
                 dest / 'bq25970_sample.c'], check=True)

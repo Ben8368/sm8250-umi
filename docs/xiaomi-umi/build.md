@@ -7,7 +7,7 @@
 本地构建和 CI 都是可选产物来源；正式验收与发布必须绑定同一组来源记录。
 
 - 工作流以独立项目的 `main` 为默认分支。迁移前仓库 `Ben8368/fnnas` 的历史提交不在本仓库历史中，见[端口历史](../architecture/qualcomm-port-history.md)。
-- 在线选源从 Linux Stable 解析最高正式 `6.18.y`，编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
+- 在线选源从 Linux Stable 解析最高正式 `7.3.y`（实验）或 `6.18.y`（原生），编译和回归使用同一 Linux commit。`locked`（当前为 `6.18.60`）和具体版本仅用于复现。
 - 补丁必须零 fuzz，或由反向应用证明已经存在。跳过项必须匹配补丁名称和摘要并记录理由；未知冲突立即停止。
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
 - `Build Umi kernel` 默认 profile 为 `csot`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
@@ -32,11 +32,12 @@
 
 ```bash
 ./tools/build/kernel.sh query auto
+./tools/build/kernel.sh query auto-6.18
 ./tools/build/kernel.sh query locked
-UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
+CSOT_LAB=1 UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 ```
 
-`auto` 解析最高正式 `6.18.y`。`locked` 保留历史 6.18.60 的选源标识。当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突，原生构建应使用已验证的目标版本。镜像工具可从发布仓库选择相同刷新率的已提升内核。
+`auto` 解析最高正式 `7.3.y`，过滤 RC 并使用剥离后的提交 SHA。`auto-6.18` 解析最高正式 `6.18.y`。lab 构建默认使用前者，原生构建默认使用后者，直至 7.3 的 fnOS TRIM 兼容栈完成移植。`locked` 保留历史 6.18.60 的选源标识，当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突。镜像工具的发布选择仍适用于原生内核。
 
 原生 CSOT 构建校验 QCA6390 所在的 PCIe RC0 使用四单元 `iommu-map`。6.18.68 的 Qualcomm PCIe 驱动支持五单元格式，但 OF 核心的 `of_map_id()` 仍按四单元解析。切换格式前须确认 OF 核心与 IOMMU 调用方均支持新格式，并验证真机 Wi-Fi 枚举及 DMA。[OF 上游改动](https://github.com/gregkh/linux/commit/ccb2fd725d411265df8f7ce12a66c226b16014e6) · [SM8250 DTS 上游改动](https://github.com/gregkh/linux/commit/c41749e9554d4e03e7074f5d1e46140bc4ac77bd)
 
@@ -47,7 +48,7 @@ UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 本地编译可复用 CI 构建脚本，但不依赖 Actions：
 
 ```bash
-UMI_KERNEL_VERSION=auto PACKAGE_UMI_KERNEL=true \
+UMI_KERNEL_VERSION=auto-6.18 PACKAGE_UMI_KERNEL=true \
   bash tools/build/ci-build.sh csot "$NEW_KERNEL_WORK"
 ```
 

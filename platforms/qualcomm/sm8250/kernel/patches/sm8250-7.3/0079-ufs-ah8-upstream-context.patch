@@ -1,0 +1,53 @@
+Subject: [PATCH] scsi: ufs: verify AH8 clock request support
+
+Original upstream commit 76417038c4d61fc3d407625c0b9332942f13e142
+by Palash Kambar. Context adapted to Linux v7.3.9 for reverse checking.
+---
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -705,6 +705,13 @@
+ 	return 0;
+ }
+ 
++static void ufs_qcom_link_startup_post_change(struct ufs_hba *hba)
++{
++	if (ufshcd_is_auto_hibern8_supported(hba))
++		ufshcd_rmwl(hba, UFS_HW_CLK_CTRL_EN, UFS_HW_CLK_CTRL_EN,
++			    UFS_AH8_CFG);
++}
++
+ static int ufs_qcom_link_startup_notify(struct ufs_hba *hba,
+ 					enum ufs_notify_change_status status)
+ {
+@@ -739,6 +746,9 @@
+ 		    (host->hw_ver.major == 0x6 && host->hw_ver.minor >= 0x2))
+ 			ufshcd_writel(hba, host->boot_spare_cfg,
+ 				      REG_UFS_DEBUG_SPARE_CFG);
++		break;
++	case POST_CHANGE:
++		ufs_qcom_link_startup_post_change(hba);
+ 		break;
+ 	default:
+ 		break;
+diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
+--- a/drivers/ufs/host/ufs-qcom.h
++++ b/drivers/ufs/host/ufs-qcom.h
+@@ -268,6 +268,17 @@
+  */
+ #define NUM_TX_R1W1 13
+ 
++/* bit definitions for UFS_AH8_CFG register */
++#define CC_UFS_SYS_CLK_REQ_EN          BIT(2)
++#define CC_UFS_ICE_CORE_CLK_REQ_EN     BIT(3)
++#define CC_UFS_UNIPRO_CORE_CLK_REQ_EN  BIT(4)
++#define CC_UFS_AUXCLK_REQ_EN           BIT(5)
++
++#define UFS_HW_CLK_CTRL_EN	(CC_UFS_SYS_CLK_REQ_EN |\
++				CC_UFS_ICE_CORE_CLK_REQ_EN |\
++				CC_UFS_UNIPRO_CORE_CLK_REQ_EN |\
++				CC_UFS_AUXCLK_REQ_EN)
++
+ static inline void
+ ufs_qcom_get_controller_revision(struct ufs_hba *hba,
+ 				 u8 *major, u16 *minor, u16 *step)

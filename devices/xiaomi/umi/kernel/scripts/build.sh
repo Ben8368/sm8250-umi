@@ -130,7 +130,13 @@ if [[ $out == kernel-out ]]; then
         grep -Eq "^CONFIG_${symbol}=[ym]$" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }
     done
 fi
-for symbol in BTRFS_FS CRYPTO_XXHASH CRYPTO_BLAKE2B RAID6_PQ XOR_BLOCKS BLK_DEV_LOOP; do
+if [[ $linux_version == 7.3.* ]]; then
+    # Native 7.3 Btrfs uses library checksums directly.
+    btrfs_checksums=(XXHASH CRYPTO_LIB_BLAKE2B CRYPTO_LIB_SHA256)
+else
+    btrfs_checksums=(CRYPTO_XXHASH CRYPTO_BLAKE2B)
+fi
+for symbol in BTRFS_FS "${btrfs_checksums[@]}" RAID6_PQ XOR_BLOCKS BLK_DEV_LOOP; do
     grep -Fxq "CONFIG_${symbol}=y" "$out/.config" || {
         echo "Btrfs must be built into the kernel; CONFIG_${symbol} is not y" >&2
         exit 1

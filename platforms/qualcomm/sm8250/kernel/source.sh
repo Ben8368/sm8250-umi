@@ -8,6 +8,7 @@ case ${UMI_LINUX_SOURCE:-kernel.org} in
 esac
 umi_linux_locked_version=6.18.60
 umi_linux_locked_commit=f45ed76d6791cf72ff1265ee93511175bbbc2f18
+umi_linux_version_pattern='(6\.18|7\.3)\.(0|[1-9][0-9]*)'
 umi_boot_donor_url=https://github.com/misaka-link/umi-linux/releases/download/v2026-09-27/boot-umi-csot-ovf-wifi6-gpu-oc-final.img
 umi_boot_donor_sha256=a7e4d341e35a663683bf41a8fe99d472bc6b8568aa1b54b05901dc7e9f2d842a
 
@@ -18,12 +19,15 @@ read_umi_linux_pin() {
         echo 'UMI_LINUX_PIN must name a local kernel-source.tsv file.' >&2; return 2;
     }
     if ((${#lines[@]} != 1)) ||
-        [[ ! ${lines[0]} =~ ^(6\.18\.(0|[1-9][0-9]*))$'\t'([a-f0-9]{40})$ ]]; then
-        echo 'Linux pin must contain one final 6.18.y version and a full commit separated by a tab.' >&2
+        [[ ! ${lines[0]} =~ ^($umi_linux_version_pattern)$'\t'([a-f0-9]{40})$ ]]; then
+        echo 'Linux pin must contain one final 6.18.y or 7.3.y version and a full commit separated by a tab.' >&2
         return 2
     fi
-    version=${BASH_REMATCH[1]} commit=${BASH_REMATCH[3]}
+    version=${BASH_REMATCH[1]} commit=${BASH_REMATCH[4]}
     [[ $requested != locked ]] || requested=$umi_linux_locked_version
+    if [[ $requested == auto-6.18 && $version == 6.18.* ]]; then
+        requested=$version
+    fi
     if [[ $requested != auto && $requested != "$version" ]] ||
         [[ $version == "$umi_linux_locked_version" && $commit != "$umi_linux_locked_commit" ]]; then
         echo 'Linux pin disagrees with the requested version or historical lock.' >&2
@@ -33,7 +37,7 @@ read_umi_linux_pin() {
 }
 
 resolve_umi_linux() {
-    local requested=${1:-auto} refs ref object version candidate picked
+    local requested=${1:-auto} refs ref object version candidate picked series
     if [[ -n ${2:-} ]]; then
         read_umi_linux_pin "$requested" "$2"
         return
@@ -43,35 +47,40 @@ resolve_umi_linux() {
             printf '%s\t%s\n' "$umi_linux_locked_version" "$umi_linux_locked_commit"
             return
             ;;
-        auto) refs=$(git ls-remote --tags -- "$umi_linux_repo" 'refs/tags/v6.18.*') || return ;;
+        auto|auto-6.18)
+            series=7.3
+            [[ $requested != auto-6.18 ]] || series=6.18
+            refs=$(git ls-remote --tags -- "$umi_linux_repo" "refs/tags/v$series.*") || return ;;
         *)
-            if [[ ! $requested =~ ^6\.18\.(0|[1-9][0-9]*)$ ]]; then
-                echo 'Select locked, auto or a concrete 6.18.x version.' >&2
+            if [[ ! $requested =~ ^$umi_linux_version_pattern$ ]]; then
+                echo 'Select locked, auto, auto-6.18 or a concrete 6.18.x or 7.3.x version.' >&2
                 return 2
             fi
+            series=${requested%.*}
             refs=$(git ls-remote --tags -- "$umi_linux_repo" "refs/tags/v$requested" "refs/tags/v$requested^{}") || return
             ;;
     esac
 
-    # Sort only final 6.18.x tag names. Prefer the peeled commit of an annotated tag.
+    # Sort only final tags within the requested series.
     local -A commits=() peeled=()
     while read -r object ref; do
         [[ $object =~ ^[0-9a-f]{40}$ &&
-            $ref =~ ^refs/tags/v(6\.18\.(0|[1-9][0-9]*))(\^\{\})?$ ]] || continue
+            $ref =~ ^refs/tags/v($umi_linux_version_pattern)(\^\{\})?$ ]] || continue
         version=${BASH_REMATCH[1]}
-        if [[ -n ${BASH_REMATCH[3]} ]]; then
+        [[ ${version%.*} == "$series" ]] || continue
+        if [[ -n ${BASH_REMATCH[4]} ]]; then
             peeled[$version]=$object
         else
             commits[$version]=$object
         fi
     done <<< "$refs"
-    if [[ $requested == auto ]]; then
+    if [[ $requested == auto || $requested == auto-6.18 ]]; then
         picked=$(printf '%s\n' "${!commits[@]}" | LC_ALL=C sort -V | tail -n 1)
     else
         picked=$requested
     fi
     if [[ -z $picked || ! -v 'commits[$picked]' ]]; then
-        echo "Linux Stable has no matching release for $requested (6.18.y)." >&2
+        echo "Linux Stable has no matching release for $requested ($series.y)." >&2
         return 1
     fi
     candidate=${peeled[$picked]:-${commits[$picked]}}
@@ -81,17 +90,21 @@ resolve_umi_linux() {
 # Only named, reviewed omissions. A digest binds the decision to the exact patch.
 apply_umi_armbian_patches() {
     local linux=$1 selected=$2 patches=$3 manifest=$4 file name sha reason status replacement replacement_sha
-    local series=$5 line expected
-    local -A seen=()
+    local series=$5 line expected omission
+    local -A seen=() omissions=()
     local -a files=()
     printf 'patch\tsha256\tstatus\treason\n' > "$manifest" || return
     # Check the entire series and its exact bytes before changing any Linux file.
     while IFS= read -r line || [[ -n $line ]]; do
         [[ -z $line || $line == \#* ]] && continue
-        if [[ ! $line =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._+-]+\.patch)$ ]]; then
+        omission=
+        if [[ $line =~ ^skip\ ([0-9a-f]{64})\ \ ([A-Za-z0-9._+-]+\.patch)\ (.+)$ ]]; then
+            expected=${BASH_REMATCH[1]} name=${BASH_REMATCH[2]} omission=${BASH_REMATCH[3]}
+        elif [[ $line =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._+-]+\.patch)$ ]]; then
+            expected=${BASH_REMATCH[1]} name=${BASH_REMATCH[2]}
+        else
             echo 'Invalid Armbian series entry.' >&2; return 1
         fi
-        expected=${BASH_REMATCH[1]} name=${BASH_REMATCH[2]}
         file=$patches/$name
         if [[ -v 'seen[$name]' || ! -f $file || -L $file ]]; then
             echo "Duplicate or missing Armbian patch: $name" >&2; return 1
@@ -103,6 +116,9 @@ apply_umi_armbian_patches() {
         fi
         files+=("$file")
         seen[$name]=$expected
+        if [[ $omission ]]; then
+            omissions[$name]=$omission
+        fi
     done < "$series" || return
     ((${#files[@]})) || { echo 'Empty Armbian patch series' >&2; return 1; }
     for file in "${files[@]}"; do
@@ -114,6 +130,10 @@ apply_umi_armbian_patches() {
             return 1
         fi
         printf '\n=== %s ===\n' "$name"
+        if [[ -v 'omissions[$name]' ]]; then
+            printf '%s\t%s\treviewed-skip\t%s\n' "$name" "$sha" "${omissions[$name]}" >> "$manifest"
+            continue
+        fi
         reason=
         # These exact Stable commits share the common SoundWire lifecycle.
         if [[ ( $selected == 2c7bb1d0212c23234a9f85123eb7a36eecc76776 ||

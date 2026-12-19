@@ -134,6 +134,37 @@ def check_pd(phy, inputs):
     run_harness(tests['HARNESS'].replace('@RECEIVE@', function(text, "qcom_pmic_typec_pdphy_pd_receive")))
 
 
+def check_tcpm_73(linux, inputs):
+    tcpm = (linux / "drivers/usb/typec/tcpm/tcpm.c").read_text(encoding="utf-8")
+    # The shared 7.3 augmented-supply API must check the limit before
+    # starting a PPS/AVS negotiation.
+    set_volt = function(tcpm, "tcpm_aug_set_out_volt")
+    ceiling = "port->psy_voltage_limit_mv && req_out_volt_mv > port->psy_voltage_limit_mv"
+    if ceiling not in set_volt or set_volt.index(ceiling) > set_volt.index("tcpm_ams_start"):
+        raise ValueError("7.3 augmented-supply voltage ceiling missing")
+    activate = function(tcpm, "tcpm_spr_avs_activate")
+    if "activate && port->psy_selected_profile" not in activate:
+        raise ValueError("7.3 AVS activation can bypass a selected Umi profile")
+    start = tcpm.index("static int tcpm_profile_fixed_mv(")
+    end = tcpm.index("static void tcpm_reset_port(", start)
+    harness = (inputs / "tests/tcpm_profile_harness.c").read_text(encoding="utf-8")
+    if "tcpm_profile_fixed_mv(const struct tcpm_port *port," in tcpm:
+        harness = "#include <string.h>\n" + harness
+        harness = harness.replace("linked=&ids[0];", """linked=&ids[0];
+ data[0].source_desc.pdo[0]=data[1].source_desc.pdo[0]=123;
+ assert(tcpm_profile_fixed_mv(&p,&data[1])==9000);
+ data[1].source_desc.pdo[0]=124;
+ assert(tcpm_profile_fixed_mv(&p,&data[1])==-EOPNOTSUPP);
+ data[1].source_desc.pdo[0]=123;""", 1)
+    harness = harness.replace("} pps_data;", "} pps_data, spr_avs_data;")
+    harness = harness.replace("linked=&ids[0];", """linked=&ids[0];
+ p.spr_avs_data.active=true;
+ assert(tcpm_psy_set_fixed_limit(&p,9000000)==-EOPNOTSUPP);
+ assert(!starts && !p.psy_selected_profile && !p.psy_voltage_limit_mv);
+ p.spr_avs_data.active=false;""", 1)
+    run_harness(harness.replace("/* DRIVER_UNDER_TEST */", tcpm[start:end]))
+
+
 def check_rx(supply):
     text = (supply / "rx1619.c").read_text(encoding="utf-8")
     run_harness(RX_HARNESS.replace('@FUNCTION@', function(text, "rx1619_get_property")))
@@ -152,6 +183,13 @@ def check_stage(linux, inputs, rx):
     phy = linux / "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c"
     check_pd(phy, inputs)
     supply = linux / "drivers/power/supply/umi-wired"
+    pin = linux.parent / "kernel-source.tsv"
+    if pin.is_file() and pin.read_text().split()[0].startswith("7.3."):
+        check_tcpm_73(linux, inputs)
+        for file in ("qcom_pm8150b_thermal.c", "umi_pps_driver.c"):
+            text = (supply / file).read_text(encoding="utf-8")
+            if not re.search(r"devm_thermal_of_cooling_device_register\([^,]+,\s*0,", text):
+                raise ValueError(f"7.3 cooling device ID missing in {file}")
     if rx != "off":
         check_rx(supply)
     elif (supply / "rx1619.c").exists():

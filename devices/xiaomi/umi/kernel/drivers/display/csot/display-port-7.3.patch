@@ -1,0 +1,45 @@
+Subject: [PATCH] Umi display: adapt ABL UBWC fallback to 7.3 match-data API
+
+Keep the upstream SMEM bank-bit override for the matched SoC data.
+Also accept the upstream MSM system-memory fbdev flag, originally backported
+from ea9dadeac79cef509a4b8b4a3e3b39a741e63313 by Dmitry Baryshkov.
+Source files: the staged display-90 tools; the imported snapshot stays intact.
+---
+diff --git a/tools/apply_display_port.py b/tools/apply_display_port.py
+--- a/tools/apply_display_port.py
++++ b/tools/apply_display_port.py
+@@ -15,12 +15,15 @@
+ 
+ UBWC_PATH = "drivers/soc/qcom/ubwc_config.c"
+ UBWC_SHA256 = "54351cbd9cad8293c312ef519fb227aeaa6d8f5abb90b0bbc694e7e8ea3752c0"
+-UBWC_CALL = '\tmatch = of_match_node(qcom_ubwc_configs, root);\n'
++UBWC_CALL = '\tdata = of_machine_get_match_data(qcom_ubwc_configs);\n'
+ UBWC_QUIRK = '''#if IS_ENABLED(CONFIG_DRM_PANEL_XIAOMI_UMI_CSOT)
+-	if (!match && umi_umi_abl_ubwc_root(root)) {
++	if (!data) {
++		struct device_node *root = of_find_node_by_path("/");
++		if (root && umi_umi_abl_ubwc_root(root)) {
++			pr_warn_once("Umi ABL Umi root: using standard SM8250 UBWC data\\n");
++			data = &ubwc_4_0_hbb16;
++		}
+ 		of_node_put(root);
+-		pr_warn_once("Umi ABL Umi root: using standard SM8250 UBWC data\\n");
+-		return &sm8250_data;
+ 	}
+ #endif
+ '''
+diff --git a/tools/apply_msm_fbdev.py b/tools/apply_msm_fbdev.py
+--- a/tools/apply_msm_fbdev.py
++++ b/tools/apply_msm_fbdev.py
+@@ -27,6 +27,11 @@
+         if parent == source:
+             break
+     current = path.read_bytes()
++    # The system-memory flag is present in 7.3 upstream. Accept it only
++    # when the entire file still matches the selected Git commit.
++    if (expected_sha256 and hashlib.sha256(current).hexdigest() == expected_sha256
++            and current.count(FBDEV_AFTER.encode()) == 1):
++        return
+     original = current.replace(FBDEV_AFTER.encode(), FBDEV_BEFORE.encode())
+     patched = transform_fbdev(original, expected_sha256)
+     if current not in (original, patched):

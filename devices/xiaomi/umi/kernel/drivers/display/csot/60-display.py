@@ -34,6 +34,11 @@ subprocess.run(['git', '-C', linux, 'diff', '--quiet', 'HEAD', '--',
                 'drivers/gpu/drm/msm/dsi/dsi_manager.c'], check=True)
 # The source stager expects its board entry. Keep it separate from fnOS.
 copy2(source / 'kernel/umi-csot.dts', board)
+if (work / 'kernel-source.tsv').read_text().split()[0].startswith('7.3.'):
+    subprocess.run(['patch', '-p1', '--batch', '--forward', '--fuzz=0',
+                    '--no-backup-if-mismatch', '-i',
+                    here / 'drivers/display/csot/display-port-7.3.patch'],
+                   cwd=source, check=True)
 subprocess.run([sys.executable, source / 'tools/apply_display_port.py',
                 '--source', linux, '--native', '--expected-revision', linux_rev], check=True)
 

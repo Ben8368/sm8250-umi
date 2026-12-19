@@ -101,7 +101,8 @@ def verify(repo, work):
     for name in ("kernel-source.tsv", "armbian-patches.tsv"):
         require_same(kout / name, evidence / name)
     version, linux_sha = (evidence / "kernel-source.tsv").read_text().split()
-    if (not re.fullmatch(r"6\.18\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", linux_sha)
+    if (not re.fullmatch(r"(?:6\.18|7\.3)\.(?:0|[1-9][0-9]*)", version)
+            or not re.fullmatch(r"[0-9a-f]{40}", linux_sha)
             or (kout / "refresh").read_text().strip() != "90"
             or (evidence / "kernel/include/config/kernel.release").read_text().strip() != f"{version}-csot-lab"):
         raise ValueError("lab refresh, Linux source or kernel release does not match build evidence")
