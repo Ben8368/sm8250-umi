@@ -15,8 +15,7 @@ output=$(realpath -m -- "$6")
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 mkdir -m 700 -- "$staging"
 (cd "$staging"; gzip -dc -- "$ramdisk" | cpio --quiet -idm --no-absolute-filenames)
-# The boot donor contains a bytewise different ZAP blob under the same name.
-# Use the verified release rootfs copy for Adreno's early secure initialization.
+# Match the verified RootFS selection for Adreno's early secure initialization.
 zap=usr/lib/firmware/qcom/sm8250/a650_zap.mbn
 test -s "$rootfs/$zap" || { echo "Missing or empty release firmware: $rootfs/$zap" >&2; exit 1; }
 install -Dm644 "$rootfs/$zap" "$staging/$zap"
@@ -85,6 +84,7 @@ lsinitramfs "$output" > "$output.list"
 grep -q "^usr/lib/modules/$krel/" "$output.list"
 grep -Fxq "$rule" "$output.list"
 grep -Fxq "$zap" "$output.list"
+gzip -dc -- "$output" | cpio --quiet -i --to-stdout "$zap" | cmp - "$rootfs/$zap"
 if [[ -n ${UMI_ROOT_UUID:-} && ${UMI_NATIVE_BTRFS:-0} == 1 ]]; then
     grep -Fxq 'conf/conf.d/umi-boot-log' "$output.list"
 fi

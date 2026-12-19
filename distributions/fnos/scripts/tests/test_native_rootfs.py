@@ -392,6 +392,43 @@ class NativeRootfsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     firmware_policy.install_firmware(root, firmware, native.digest(firmware, "sha256"))
 
+    def test_zap_precedence_and_runtime_digest(self):
+        image = bytearray(156)
+        image[:6] = b"\x7fELF\x01\x01"
+        struct.pack_into("<I", image, 28, 52)
+        struct.pack_into("<HH", image, 42, 32, 3)
+        struct.pack_into("<8I", image, 52, 0, 0, 0, 0, 148, 0, 0, 0)
+        struct.pack_into("<8I", image, 84, 0, 148, 0, 0, 4, 4, 2 << 24, 0)
+        struct.pack_into("<8I", image, 116, 1, 152, 0, 0, 4, 4, 0, 0)
+        for generic, umi in ((True, False), (False, True), (True, True)):
+            with self.subTest(generic=generic, umi=umi), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                (root / "etc").mkdir()
+                files = {name: b"generic" for name in firmware_policy.REQUIRED_FIRMWARE}
+                if not generic:
+                    del files[firmware_policy.ZAP_RUNTIME]
+                if umi:
+                    files[firmware_policy.ZAP_UMI] = image
+                bundle = root / "test.tar"
+                with tarfile.open(bundle, "w") as archive:
+                    for path, data in files.items():
+                        member = tarfile.TarInfo(path)
+                        member.size = len(data)
+                        archive.addfile(member, io.BytesIO(data))
+                firmware_policy.install_firmware(root, bundle, native.digest(bundle, "sha256"))
+                record = json.loads((root / "etc/umi-build/firmware.json").read_text())
+                source = firmware_policy.ZAP_UMI if umi else firmware_policy.ZAP_RUNTIME
+                self.assertEqual(record["zap_source"], source)
+                installed = root / "usr/lib/firmware" / firmware_policy.ZAP_RUNTIME
+                self.assertEqual(installed.read_bytes(), files[source])
+                self.assertEqual(record["files"][source], native.digest(installed, "sha256"))
+        member = tarfile.TarInfo(firmware_policy.ZAP_UMI)
+        member.size = len(image) - 1
+        archive = unittest.mock.Mock(spec=tarfile.TarFile)
+        archive.extractfile.return_value = io.BytesIO(image[:-1])
+        with self.assertRaisesRegex(ValueError, "all segments"):
+            firmware_policy.check_umi_zap(archive, member)
+
     def test_audio_firmware_requires_stock_mdt_and_complete_split_segments(self):
         header = bytearray(52 + 2 * 32)
         header[:6] = b"\x7fELF\x01\x01"

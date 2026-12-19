@@ -19,7 +19,7 @@ from native_rootfs_btrfs import seed_subvolumes, verify_layout
 from native_rootfs_ffmpeg import verify_ffmpeg
 from native_rootfs_firmware import (
     AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
-    UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS,
+    UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS, ZAP_RUNTIME, ZAP_UMI,
     check_modem_firmware, install_audio_ucm, install_firmware, install_modem,
 )
 from native_rootfs_paths import inside, remove_path, replace_file
@@ -521,6 +521,10 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))
+                source = ZAP_UMI if ZAP_UMI in firmware["files"] else ZAP_RUNTIME
+                if (firmware.get("zap_source") != source or
+                        firmware["files"].get(ZAP_RUNTIME) != firmware["files"].get(source)):
+                    raise ValueError("RootFS Adreno ZAP selection mismatch")
                 if not REQUIRED_FIRMWARE <= firmware["files"].keys() or any(
                     guest.checksum("sha256", f"/usr/lib/firmware/{name}") != sha
                     for name, sha in firmware["files"].items()
