@@ -89,7 +89,7 @@ Apply only to the private display-90 working copy before staging.
  	c->thermal_read_timeout = false;
  	if (c->removing || c->suspended)
  		goto out;
-@@ -274,6 +290,8 @@
+@@ -274,9 +290,12 @@
  		goto fail;
  	if (!online) {
  		c->fixed_ready_ms = 0;
@@ -97,8 +97,13 @@ Apply only to the private display-90 working copy before staging.
 +			umi_pps_link_loss(c);
  		if (c->state == PPS_SETTLE || c->state == PPS_RUN || c->pps || c->claimed)
  			umi_pps_stop(c, PPS_WAIT_PLUG, 0);
- 		if (umi_smb5_wired_detached(c->sw) && !c->stop_pending) {
-@@ -346,7 +364,8 @@
+-		if (umi_smb5_wired_detached(c->sw) && !c->stop_pending) {
++		if (!c->stop_pending && !c->claimed && !c->pps &&
++		    umi_smb5_ack_detach(c->sw)) {
+ 			c->state = PPS_WAIT_PLUG;
+ 			c->power = (struct umi_pps_power){0};
+ 			c->sensor_restarts = 0;
+@@ -346,7 +365,8 @@
  			c->fixed_uv = uv;
  			c->fixed_ready_ms = now + UMI_PPS_FIXED_STABLE_MS;
  		}
@@ -108,7 +113,7 @@ Apply only to the private display-90 working copy before staging.
  			goto out;
  	}
  	c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
-@@ -356,8 +375,12 @@
+@@ -356,8 +376,12 @@
  		ret = umi_pps_check_deadline(c);
  	if (ret)
  		goto fail;
@@ -121,7 +126,7 @@ Apply only to the private display-90 working copy before staging.
  		if (s.online != PPS_FIXED) {
  			c->fixed_ready_ms = 0;
  			goto out;
-@@ -440,7 +463,7 @@
+@@ -440,7 +464,7 @@
  		umi_pps_power_update(&c->power, &s, c->thermal.virtual_mc, now);
  		next = umi_pps_request_current(&s, &c->caps, &c->power);
  		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
@@ -130,7 +135,7 @@ Apply only to the private display-90 working copy before staging.
  			/* Keep PPS at its minimum current limit while the pump is off.
  			 * This is a source limit, not a request to charge the battery.
  			 */
-@@ -652,6 +675,10 @@
+@@ -652,6 +676,10 @@
  		goto fail;
  	}
  request:
@@ -141,7 +146,7 @@ Apply only to the private display-90 working copy before staging.
  	previous_mv = c->request_mv;
  	ret = umi_pps_request(c, next);
  	if (!ret && next > previous_mv)
-@@ -693,11 +720,12 @@
+@@ -693,11 +721,12 @@
  	ret = umi_pps_validate_cycle(c);
  	if (ret)
  		goto fail;
@@ -156,7 +161,7 @@ Apply only to the private display-90 working copy before staging.
  	goto out;
  thermal_pause:
  	ret = umi_pps_disable(c);
-@@ -717,6 +745,31 @@
+@@ -717,6 +746,30 @@
  		if (ret != c->last_error)
  			dev_info(c->dev, "umi-pps pre-claim error=%d\n", ret);
  		c->last_error = ret;
@@ -174,11 +179,10 @@ Apply only to the private display-90 working copy before staging.
 +
 +		if (!umi_pps_stop(c, PPS_FAULT, ret) &&
 +		    !umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &live) &&
-+		    !live && umi_smb5_wired_detached(c->sw)) {
++		    !live && umi_smb5_ack_detach(c->sw)) {
 +			dev_info(c->dev, "umi-pps voltage TX failed at detach error=%d stop=0\n", ret);
 +			umi_pps_link_loss(c);
-+			/* Do not publish a spurious pump fault after a confirmed
-+			 * removal. SMB5 clears its own block on physical detach. */
++			/* SMB5 has acknowledged the detach and cleared its latch. */
 +			c->state = PPS_WAIT_PLUG;
 +			c->last_error = 0;
 +		} else {
@@ -218,9 +222,60 @@ Apply only to the private display-90 working copy before staging.
  	bool stop_pending;
  	bool pps_owned;
  	bool full_bypass;
+@@ -122,7 +124,7 @@
+ 
+ int smb5_read_typec_misc(struct smb5_chip *chip, unsigned int *status);
+ bool smb5_wired_detached(struct smb5_chip *chip);
+-void smb5_reset_detached_session(struct smb5_chip *chip, int owner);
++bool smb5_reset_detached_session(struct smb5_chip *chip, int owner);
+ int smb5_usbin_owner(struct smb5_chip *chip);
+ int smb5_wired_source(struct smb5_chip *chip, int *present);
+ int smb5_get_prop_usb_online(struct smb5_chip *chip, int *val);
 --- a/kernel/power/qcom_pm8150b_policy.c
 +++ b/kernel/power/qcom_pm8150b_policy.c
-@@ -294,8 +294,16 @@
+@@ -30,6 +30,32 @@
+ 	return smb5_is_ours(psy) && smb5_wired_detached(power_supply_get_drvdata(psy));
+ }
+ 
++/* Confirm detach and reset SMB5's session in the same locked operation.
++ * PPS may acknowledge recovery only after both stop mechanisms and release.
++ */
++bool umi_smb5_ack_detach(struct power_supply *psy)
++{
++	struct smb5_chip *chip;
++	bool detached = false;
++
++	if (!smb5_is_ours(psy))
++		return false;
++	chip = power_supply_get_drvdata(psy);
++	mutex_lock(&chip->lock);
++	if (!chip->stopping && !chip->stop_pending && !chip->pps_owned)
++		detached = smb5_reset_detached_session(chip, smb5_usbin_owner(chip));
++	mutex_unlock(&chip->lock);
++	return detached;
++}
++
++/* Called under chip->lock by both the worker and the PPS claim. */
++static bool smb5_cold_held(struct smb5_chip *chip)
++{
++	if (chip->cold_hold && time_after_eq(jiffies, chip->cold_until))
++		chip->cold_hold = false;
++	return chip->cold_hold;
++}
++
+ int umi_smb5_wireless_rx_state(struct power_supply *psy)
+ {
+ 	if (!smb5_is_ours(psy))
+@@ -52,7 +78,7 @@
+ 	if (chip->stopping || chip->stop_pending || chip->pps_owned || chip->inhibit ||
+ 	    chip->full_bypass || chip->power_stage >= UMI_WIRED_BYPASS_STAGE ||
+ 	    chip->pd_transition || chip->cooling_state || chip->pps_fault ||
+-	    smb5_wireless_rx_state(chip)) {
++	    smb5_cold_held(chip) || smb5_wireless_rx_state(chip)) {
+ 		rc = -EBUSY;
+ 		goto out;
+ 	}
+@@ -294,8 +320,14 @@
   if (!rc && health == POWER_SUPPLY_HEALTH_GOOD && online &&
       !chip->pps_owned && !chip->inhibit && !chip->full_bypass && !chip->pps_fault)
    rc = smb5_power_limit(chip, soc);
@@ -230,11 +285,42 @@ Apply only to the private display-90 working copy before staging.
 +  chip->cold_hold = true;
 +  chip->cold_until = jiffies + msecs_to_jiffies(UMI_CHARGE_COLD_HOLD_MS);
 + }
-+ if (chip->cold_hold && time_after_eq(jiffies, chip->cold_until))
-+  chip->cold_hold = false;
   if (!rc && !chip->inhibit && !chip->cooling_state && !chip->full_bypass &&
 -     !chip->pps_fault)
-+     !chip->cold_hold && !chip->pps_fault)
++     !smb5_cold_held(chip) && !chip->pps_fault)
    allow = umi_charge_policy(online, present, health == POWER_SUPPLY_HEALTH_GOOD,
                             temp, voltage, soc, chip->max_fv_uv,
                             chip->enabled, false);
+--- a/kernel/power/qcom_pm8150b_core.c
++++ b/kernel/power/qcom_pm8150b_core.c
+@@ -38,10 +38,10 @@
+ }
+ 
+ /* Called under chip->lock. Loss of wired eligibility is not a cable detach. */
+-void smb5_reset_detached_session(struct smb5_chip *chip, int owner)
++bool smb5_reset_detached_session(struct smb5_chip *chip, int owner)
+ {
+ 	if (owner != SMB5_INPUT_NONE || !smb5_wired_detached(chip))
+-		return;
++		return false;
+ 	chip->full_bypass = false;
+ 	chip->power_stage = 0;
+ 	chip->pps_fault = false;
+@@ -49,6 +49,7 @@
+ 	chip->pd_limit_uv = chip->pd_voltage_uv = chip->pd_current_ua = 0;
+ 	chip->thermal_sampled = chip->thermal_recover = false;
+ 	chip->thermal_drop_ua = 0;
++	return true;
+ }
+ 
+ static irqreturn_t smb5_handle_usb_plugin(int irq, void *data)
+--- a/kernel/power/umi_wired_internal.h
++++ b/kernel/power/umi_wired_internal.h
+@@ -6,6 +6,7 @@
+ /* claimed remains true on a post-claim I/O error; unwind before release. */
+ int umi_smb5_claim(struct power_supply *psy, int *stage, bool *claimed);
+ bool umi_smb5_wired_detached(struct power_supply *psy);
++bool umi_smb5_ack_detach(struct power_supply *psy);
+ int umi_smb5_wireless_rx_state(struct power_supply *psy);
+ /* Carry the validated SOC stage while ownership still excludes SMB5 charging. */
+ int umi_smb5_check(struct power_supply *psy, int stage);
