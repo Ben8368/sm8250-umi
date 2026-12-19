@@ -1,0 +1,113 @@
+0001-event_report-CONFIG_EVENT_REPORT.patch	b1132b1168d55d76497ad34a751a00b32fb0203df322fe34dcba0d443baa1180	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0002-ata-ACPI-ATA_FORCE_MANAGE_RESTART-libata.patch	1b9864b189ee8b9c8aec3bac105ad7b284ec74a3c045096afab9f0fa5e5717e3	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0003-fs-7.x-RCU-hlist-proc-filesystems.patch	4ed3a49e68eb3f245e1ce50fdd33a02fc000782a2acc642ebaebb58cd06870cd	rebased	Retain native 7.3 filesystem RCU list and proc implementation; preserve private VFS fields
+0004-genirq-7.0-fcc1d0dabdb6.patch	888dbd5a9b87e38c5580cbf345edaa0d08258a33c9f8dafc76b07a7d6d98a089	reviewed-skip	Retain native 7.3 interrupt implementation
+0005-drm-fb-helper-fbdev.patch	40ad68c1cb5f8c182380f53144cd6ee918552aa3e816b899a2fdfdccdb5f69a5	reviewed-skip	Retain native 7.3 DRM fbdev lifetime and Umi display staging
+0006-x86-cpu-Drop-vestigial-PBE-logic-in-AMD-Hygon-Centau.patch	502c36778722494fb2c3ed41340b2a1ee5a6f64a936868ae3efdd34f16a5c53d	reviewed-skip	x86 CPU paths outside ARM64 Umi
+0007-PCI-quirk-initcall_debug-10ms-fixup.patch	7fdce19328f09777c93f6a84a5371db53e31b45ed50fce65ac89952a61fee571	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0008-ACPICA-BIOS.patch	bba3dd1b386501df6b817e8b4f656c5dd0a435c2ed002e97b14f4b798f11d243	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0009-quota-CAP_SYS_RESOURCE.patch	12f05e3f33e0b48c370236ed7993ded301f569100e278ac95b5278f959943802	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0010-x86-cpu-topology-Consolidate-AMD-and-Hygon-cases-in-.patch	1afcb895469451bd4f23036e3493c1fb273bec86767e885c80c53e27afd5e542	reviewed-skip	x86 CPU paths outside ARM64 Umi
+0011-gpiolib-acpi-AZW-ME-Pro-T-4.patch	2d8dfca5690b64d2d401fbd33dbbcafd270f6b33734b11ec9ac732fdfaf0f4e0	reviewed-skip	AZW ACPI machine GPIO quirk outside Umi
+0012-iommu-amd-check_sb_ioapic-PCI-IOAPIC.patch	5325b01a1a92c756f70e78ae011f0629cf94db3140218511278f9f772ee8b2d2	reviewed-skip	AMD IOMMU outside ARM64 Umi
+0013-event_report-er_emit-er_event_-GPL.patch	09743e2957b4210278a77d3c986e20ed0eab5e4303c4aedef9bc1f9a031447a9	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0014-mm-slab-block-ZFS-GPL.patch	1bacfa3df8a4ffa5a71420a90658d5a17a3e7b336f9ffc86cc2fecc9754051a9	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch	80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0016-trimacl-trim_acl.c-trim_flags.c-attr.c.patch	836a58b565db3c9dac8f3db12ef880d5922d958acd61f09f1e5cdb22908d933f	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0017-trimvfs-fs-trimvfs.c-POSIX-ACL-11-trim-syscall.patch	41351a11dfecf907e7429cab98cbea3c0e872c6490dcb61580c8185604c49b46	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0018-net-phy-motorcomm-YT8531S-GMII-RGMII.patch	202f37ee10553494691e0bd2b181d953dde77da305ac29531d0cb3dcc1259534	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0019-net-stmmac-dwmac-motorcomm-YT6801-LED.patch	28e7d9eedda72fe1b646ee6ca5a4dfa3e9ce4564386854e479683f0d763649cd	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0020-r8169-RTL8127ATF-10G-SFP.patch	dbe1770d6aff2ecc320ccb8f4435597ed778f468b2077bcfe2dcd62cca6a4fa6	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0021-net-phy-realtek-RTL8221-LED-DT.patch	d62ae547c283dc39933119347a5fd5da88bd3c44c51a6224ffa90fd5033bd212	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0022-r8169-Realtek-RSS-MSI-X-RFC-v1-RTL8127.patch	7b99ae7df76e41f09c0a62736e4d48dcc189300fab6b8d5532df2b7e843a1b39	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0023-r8169-label.patch	94b4f891012b8948abb5d1103dbc71ac485e465eca721cfbc9bc4abb97c57106	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0024-r8169-RSS-MSI-X-RTL8125B-D-BP-RTL8126A.patch	818afd7a7586987ab27a95a89e8c7d658bb8bfee41bafd53ace0247a380f77d2	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0025-r8169-EEE.patch	debdfccc89f31d172511f8c392016db6cd706ed7938f4ab5656498764fbd0b63	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0026-r8169-realtek-led-data-RTL8125-LED.patch	026aac92d7e1fe67e8b2ff59aa4995fc97616c8ad581f664ad1b918e95e14a1f	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0027-net-mdio-PHY-ID-PHY-reset-before-id-read.patch	c915a72eb91cc32aa136981893b87ae15b454c5fd7c5db06082e9993c8bd763a	reviewed-skip	Motorcomm and Realtek wired Ethernet hardware outside Umi support scope
+0028-trim_trashbin-dev-trim-trashbin.patch	8624ea6714698e94914952a433530091ded45b45578569a9fc3ce010f0a82b68	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0029-namei-trimacl-fanotify.patch	00cff816fb14008c334e2018f4097a807d98e50870530b43d209cd9ab0d165d7	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0030-open-trimacl-faccessat2.patch	03f4f22f77087f269cdd0aa9853464964091e635ce559549187a4aceaa783f68	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0031-namespace-trim_mounts-insert-delete-query_by_sb.patch	8c9fed6713ed426d7984a1acd48e85f34f012326e1a99efd41b7a8cacb954ce8	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0032-xattr-posix_acl-trim-acl-trim-flags.patch	3a523e74207635b464c5ea103bbce13a8c5e2375ca007c8c1097a039917e227b	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0033-vfs-stat-remap_range-notify-inode-trimacl.patch	ea374ff5c05f6e8cbaa8be170e1ea33f58a6ed9ea1e3b0d3962e2c28b53e773d	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0034-trimacl-6.patch	9a0b264ca42f263361853f2de5e123666b70ad281867adc5f0a7d16ff7df2a57	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0035-blkdev-ext4-trace-unused-hint-QUEUE_FLAG_UNUSED_HINT.patch	f6c9ca399bb3606f526e1360da2b09ce43c50143a3d3a3de9961551619287146	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0036-nfsd-trimacl-trim_permission.patch	c2aa02837ad9315eae15c77e5e4b1911328ccff6e3a7521d11cffedbab22d1d8	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0037-fuse-trimacl-trim_access-trim_access_delete.patch	6f31f2de158837502ee329908af1d041ec67257209c018b6d27a1c7555d4ebc4	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0038-ext4-trimacl-system.trim_acl-trim-flags-chmod.patch	abcc0e3d34a046c5de7e27710a87bc3b96b0b00c101dae6a641d8fa35fd02791	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0039-ext4-trimacl-notrimacl.patch	8e604bdf36af67d4f48d53220c800c48dd46542aa851e036cfed92f288d36fa0	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0040-ext4-sysfs-resize_progress.patch	a33a6db71cacf78ee648647e6da6e5b2798273803bbfce8aaa7d62f2d1abf5bf	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0041-ext4-FIHINTUNUSED-ioctl-unused-hint.patch	4bc3a022401d7e9422f0176c463b8767741ab6e024da1945cb916e8b4edf502f	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0042-nfsd-svc_export-svc_expkey-rcu_work-6.19.patch	b50f7a7be31db837ddda2501fd25ef5d90ad99ceac77a705a7302929d6bcf332	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0043-btrfs-7.0.9-btrfs.patch	55328ba2d9d2e113f1805e09d04cef9056e60a86accff275f314e1ee626b7799	reviewed-skip	Retain native 7.3 Btrfs implementation instead of 7.0 backport
+0044-btrfs-3-7.0.10-stable.patch	c089476026c3afffa80aaa245671a7019d9142e17f7dbc89da788f21e163952e	reviewed-skip	Retain native 7.3 Btrfs Stable fixes
+0045-btrfs-6.18-API-7.0-btrfs-6.19-7.0.patch	81da8f483d0320b59a3f49a77fa39dcadb07da4d35df1b0aece682b4e1eaaaf9	reviewed-skip	6.18 API bridge obsolete on 7.3
+0046-btrfs-6.18-ded9958704-vfs_utimes-inode_update_time.patch	8b9b0422f1ca3205fd5ee66b78b8673dc588fa9da6e31beb10cdef749caec9dd	reviewed-skip	Native 7.3 VFS timestamp interfaces
+0047-btrfs-trimacl-system.trim_acl-trim-flags-trimacl.patch	5e52c91ca75d05d060514e4503eea20c66fac47d66b08060af7d10d00ebcb063	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0048-btrfs-FIHINTUNUSED.patch	1f792c4e470f9f1726cbdbc2e0865d5da24b323ec757459077f7a40f8c2cf1f6	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0049-btrfs-qgroup-ioctl-quota-root.patch	a55cba80d455f412e278a14f0bd6358606b1787738977c1d9b911106a9bbb221	reviewed-skip	Retain native quota-root transaction implementation
+0050-btrfs-compat.h-k-alloc_objs-kmalloc_array-kcalloc-kv.patch	57c22270df3cf752b8b59cf3a6984af28c12c74aec7b6b69dfd100ad5a9e44dd	reviewed-skip	6.18 Btrfs compat header obsolete
+0051-x86-syscalls-recvfile-802.patch	4b7f394742c80af398576f3d725f4fe4ee6bd0c6cf5024e0a7664181331f69eb	reviewed-skip	x86 syscall table outside ARM64 Umi
+0052-fs-mm-recvfile-generic_recvfile.patch	937749e1cdbe53b469acc54e58f9ac0bdca06e27eb8507284e7e77344d5552fa	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0053-bonding-802.3ad.patch	08b0796885672095cc91d2355be9903647e54ac14b1b63740618ed4a924337ba	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0054-bonding-802.3ad-fn_mode.patch	6f8d6a120fce5d406bc51931d44bc5f85618600a023ab8bba38e9cbf4951aeac	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0055-btrfs-file_operations.recvfile-btrfs_recvfile.patch	295009832b8627c03131afe3896310621f32eba323a68ac4b7ecc2e5106c4f3d	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0056-trimafs2-dentry.patch	6582902fa9a91e0d9b1d42b6b7b2b27fe8d473075b4db0043014247abc4efae4	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0057-trimafs2-inode.patch	d0111540784e3cfdc3f80f8d11d711b78bed2653eea6b709e7ba18b000aa9308	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0058-trimafs2.patch	c4a98b3f63f9520b163802341bc2e0afa9b96f3809465f17dbe80e389584a77a	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0059-trimafs2-NFS-Kconfig-Makefile.patch	7b8fe72ccaaa6d3a03aada59fdb1158e6386b5b287a3c0f29b3bf4743c8eb1f8	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0060-trimafs2.patch	3628da66fe1e31970b014146e8e7b590a7b5a57dd716c3576c38d24f4bb60074	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0061-md-raid5-stripe_request_ctx-mempool-sectors_to_do.patch	7471487b8f2363ed915656a90f35ed3e6e892c288a965c268c6d6e9db9ffe435	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0062-uapi-md_p.h-logical_block_size-ext_status-MD_FEATURE.patch	4b95198a0706a78aba898eb01e8dd3632968507dbdbf23de9562882ed1f13933	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0063-md-md.h-md-bitmap.h-llbitmap.patch	8a8ce62ef64251166d1472bd670003f71375ebe8f2006b7fe27b8f2fb64f0205	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0064-md-raid1-raid10-raid5.patch	98fbc7d3834a157bc7fd8b08a39ae11360e551ede6ae3a0b9d8e40a84a9d85e1	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0065-md-Kconfig-CONFIG_MD_DEGRADATION_FREE_RECOVER.patch	80f11eb6d0ef3c04d50883ee40e26573f1fa82022f2b47b1b377d901de5f0cde	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0066-block-REQ_OP_UNUSED_HINT-QUEUE_FLAG_UNUSED_HINT-BIO_.patch	de2f81ad98bbd1fc10da86591dc1b3346d302ab9bf14cc892feb6366b8269568	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0067-block-REQ_OP_UNUSED_HINT-blkdev_hint_unused.patch	90f640116b7bf02abf614c95a603a6cc0d84159fe7ea2d33bfb63ac4047330bf	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0068-block-BIO_DELAYED-__submit_bio_noacct-memalloc_noio.patch	fe17445ac863eace22ab41c4250f0d1b1b1a9ba04628a73095db1aa6f5ae8927	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0069-block-plug-raid5-BIO_FULL_STRIPE_MERGE.patch	a6efa06fdf4542922fe56b73436dce2a0f51ac899bd491eeedf6af52a503e586	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0070-md.h-md_done_sync-ok-md_sync_error-mddev_bio_split_a.patch	d6879980f95bd1d0894a71758f418ec8d112fb517400aa5c87172f6b9f1f9125	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0071-md-009-013-014-022-023-032-066-070-128-141.patch	8a79941c99388795343496ba93a7fca4e3729cd467d350c52828d99376b39906	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0072-md.h-md.c-md-resync-hint.c-md-dfr.c-llbitmap.patch	14a6a8f81dbe020732fc0aee23977e44224697945054b0777eb832019aded939	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0073-md-resync-hint-failures-discard-sysfs.patch	086979b903995d49240d4329ea3afc87230d77c4f49b4c113576b69bb4c7399e	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0074-md-stop_sync_thread_nolock.patch	996ca342cb8916040b1afb5486dd8905143eeb34a293ebcd11b3a53013cfa088	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0075-md-silent-md_open_candidate-validate_rdev_super.patch	c8e92c4c1f6d81a3ebdd6ba68de1d1bb01241e6ef907598fd9775e9e73774214	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0076-md-bitmap.h-md_llbitmap_sync_remaining-md_llbitmap_s.patch	faf004187d7c1616e3b1b78abcf31a73753e2f78c6aaa8d496ef7ecb47d441f8	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0077-md-md-bitmap-prepare_range-end_discard-md-bitmap-4.patch	678f28297ac38dc4b67d72f7116c675b5beb6c4278aaf3762646cb7433139875	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0078-md-md-llbitmap-7.x-llbitmap-CleanUnwritten-reshape-s.patch	6a1d2808cc82e4aea2e3fdabe0ed405721f4260c2b031c924afd73f9ac7c6ad6	rebased	Retain native 7.3 reshape checkpoint safety; port private bitmap state and accounting
+0079-md-md-llbitmap-resync_mode.patch	afefb354bde584ec3fcd64c4f2b430dd9db8dac8656a0cd4e286343126e01356	rebased	Retain private resync-mode and recovery-target behavior with native ordinary recovery safeguards
+0080-md-raid10-reshape-r10bio_pool-123.patch	c9084d0e58fde45dd7609a04a91c726aca78e5a7480f435832ca16485dff00bf	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0081-md-md.h-md_clone_set_rdev-DFR.patch	9fdd8fe3b9fc52af1ecc2e67d1805dda472778de77ec7df226973e109df1f016	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0082-md-raid0-1-10-linear-set_limits-mddev-logical_block_.patch	526efe8f4f8fee9a20419bc607b6a2a5382decfaaab6e8a8912420ad0a011f43	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0083-md-raid0-queue-limits-r0conf-012.patch	a4dc2fe33cd5d1e248e0e97847a651d7e79e7377dfd6aac68455d8a7e16ece91	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0084-md-raid0-linear-md_io_clone-is_rdev_broken.patch	32a82315085c414c344cb6bd699993d9720a850aeae9fcdfa50ce3c8ec45ebb6	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0085-md-md.h-raid1-raid10-md.c-md_cloned_bio.patch	ce3a73324b7458113c0b23f9f426002d5c0a92e9f5cb5689f3a0d4ff556aa1ad	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0086-md-raid1-raid10-stable-089-090-073-096-032-118.patch	df6486f004312b0f8f691d45808ce8b43b3dcd25ed63211bdfed4c4f6425d96c	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0087-md-raid1-DFR-UNUSED_HINT-resync-map_sector.patch	a4aad682cbe24a14fc8c673ad1e897727ae8ec28e09f7b6124823f0960b1731d	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0088-md-raid10-raid_end_bio_io-raid_end_discard_bio-r10bi.patch	bd3e5cd4ebe492cc44666a083dfe45199296951eecf5691ee802e954bb0d079b	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0089-md-raid10-llbitmap-reshape-153-154-155.patch	7f7fed62c0db0b271383b1a81f01905e1989ea011c7c77a823ff7a94ab82c11c	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0090-md.h-raid456-md.c.patch	3784ba0cbf770a96bd4642b58ea9e783829a12ffc245f9983b424930e4adb86c	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0091-md-raid5-defer-groups-stable_list.patch	0ee45fa7af4a287ed7e5b760beb3f06a79c3fb569aced06bd3e2a7368a05eea1	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0092-md-md_done_sync-md_sync_error-2a5d4549a28d.patch	3d4a3d79fb0dc3b2f357c288d867ca88d98a52c899cc073daf58cd0a1e808ea0	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0093-md-raid5-DFR-stable-llbitmap.patch	0b352f3e4b07cae00b152ad201e1f1b5abb9431f2585a9c419af4f60f62a2da4	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0094-md-raid5-DFR.patch	f0ae094b3fcf89b53a41d22ca4bc12e1b499502f174f568d8f1089035e392b7e	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0095-md-raid5-llbitmap-reshape-discard-map_sector-align-r.patch	001d230c2bd747c1ecb63bf7d72fb72e2af9ff232f39a6d63e94cc5351f1aca6	rebased	Port private discard and mapping; retain native 7.3 reshape checkpoint safety
+0096-md-raid5-release_stripe_plug-check_plugged-reshape-l.patch	bb7f4aa11dc286792c3c2c69546e42958e8cdee814c76d726283dfef3b985946	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0097-md-md-dfr.c-DFR-md.c.patch	c1b668914d779d60487e5268076a51c0f5f8c67c704f1456c47ae48173380c37	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0098-md.c-bitmap_type_store-llbitmap-resync-hint-start_sy.patch	be6ae379baf785ddce4ebbbc02c5bb8e0f6fa1dfcc1a062385751fdcd40fe519	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0099-md-raid10-DFR-map_sector-align-fast-discard-UNUSED_H.patch	572014d8bb3ed740124136aa6fb05e2020d7efa8763b1dfa6776d9566159cc42	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0100-md-DFR-llbitmap-EXPORT_SYMBOL_GPL-raid5-break_stripe.patch	7b68efe939b6379a38a8ff17304e3c820536d904739d6443aa13d7d11dcc5f65	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0101-md-super_1_validate-super_1_sync-LLBITMAP_CONVERTING.patch	351cd4d612bc7352e2e92f55a3b04f43f57a70999e9dee695f5c90c8c94420bf	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0102-md-6.18.65-bitmap_type_store-sysfs-group-md_cloned_b.patch	f7de8a16d0bf5c6a11a390e72c3ce9295d7bd72ef0507438771355f682e70e81	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0103-btrfs-3-7.0.9.patch	895ac99112da4a44651031f4b12f4b066a8527115e2dbbac1f33ec1f77f0d22f	reviewed-skip	7.0 Btrfs compatibility helpers superseded by native 7.3
+0104-trimafs2-6.18.65-backing_file_open-backing_tmpfile_o.patch	a056d45da000091a1c577e909ee7ca3628aff6941075dbd969b795f8c6079c74	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0105-btrfs-compat.h-folio_next_pos-6.18.65-pagemap.h.patch	61c8c8c067d66d6f5ff97a565a6942317c2948f1bde258e18aadb60d8d1b47ee	reviewed-skip	6.18 Btrfs compat header obsolete
+0106-md-action_store-llbitmap-raid1-raid10-check-reshape.patch	98e742433d9a3b3ea8d708e11723ce3b76e9d4a591df9788aaf6941e4a8b154c	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0107-nfsd-trimacl-nfsd_permission.patch	bd0374b803f2a7d8328a2b87b5b3b2ed72f9604dba15a046b26fd515d29b4ef2	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0108-nfsd-fh_getattr-trimacl-0777.patch	015f61e5798765efddc8c6949cfec11bd8211939fff7aba8d82023547060c3df	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0109-trimafs2-NFS.patch	7c405951a1fbe236b0a3fd3bfa79c6ce42c30441fe62bb9c10e111f934f25499	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0110-trimafs2-nfs-NFS.patch	612d8bdc136f9acdca8aeb240439bfce988dc23284476828bde405a8c7c49d0f	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+trimafs-vm-arm64.patch	8a4588fcb4607181ec1cf44c7a0fc1a981268a8ec4feaf37f9038105623fb542	rebased	Rebase ARM64 virtual-memory compatibility
+0075-fs-honor-fnos-legacy-faccessat-read-check.patch	acde31e7dfbd26b9f0534fdf9ce00a76d5fbb6a96f752871306f1baa7b32c350	rebased	Retain legacy faccessat read semantics
+0078-btrfs-restore-abort-on-inode-update-failure.patch	b4b3963eb7008efaf4a28e11388b49672970088329c51679756c9becf46114dd	reviewed-skip	Retain native Btrfs transaction-abort safety

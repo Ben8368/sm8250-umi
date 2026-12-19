@@ -1,0 +1,60 @@
+Subject: [PATCH] usb: typec: preserve native Umi DRP source profiles
+
+Source: existing Umi native 10-pd.py transformation.
+Apply after tcpm-7.3.patch in the native hardware stage.
+---
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -5174,12 +5174,13 @@
+  * No raw PDO or board register ABI.
+  * The first firmware profile is the attach/reset default. All calls hold lock.
+  */
+-static int tcpm_profile_fixed_mv(const struct pd_data *data)
++static int tcpm_profile_fixed_mv(const struct tcpm_port *port, const struct pd_data *data)
+ {
+ 	int i, mv = 0;
+ 
+ 	/* Never change source capabilities through a sink voltage limit. */
+-	if (data->source_desc.pdo[0])
++	if (memcmp(data->source_desc.pdo, port->pd_list[0]->source_desc.pdo,
++		   sizeof(data->source_desc.pdo)))
+ 		return -EOPNOTSUPP;
+ 	for (i = 0; i < PDO_MAX_OBJECTS && data->sink_desc.pdo[i]; i++) {
+ 		u32 pdo = data->sink_desc.pdo[i];
+@@ -5278,7 +5279,7 @@
+ 	for (i = 0; i < port->pd_count; i++) {
+ 		if (port->pd_list[i]->pd != port->selected_pd)
+ 			continue;
+-		ret = tcpm_profile_fixed_mv(port->pd_list[i]);
++		ret = tcpm_profile_fixed_mv(port, port->pd_list[i]);
+ 		if (ret > 0) {
+ 			val->intval = ret * 1000;
+ 			ret = 0;
+@@ -5326,7 +5327,7 @@
+ 		goto out;
+ 	}
+ 	for (i = 0; i < port->pd_count; i++) {
+-		mv = tcpm_profile_fixed_mv(port->pd_list[i]);
++		mv = tcpm_profile_fixed_mv(port, port->pd_list[i]);
+ 		if (mv > best_mv && mv <= uv / 1000) {
+ 			best = port->pd_list[i];
+ 			best_mv = mv;
+@@ -8790,6 +8791,7 @@
+ };
+ 
+ static enum power_supply_property tcpm_psy_props[] = {
++	POWER_SUPPLY_PROP_SCOPE,
+ 	POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+ 	POWER_SUPPLY_PROP_ONLINE,
+@@ -8906,6 +8908,9 @@
+ 		break;
+ 	case POWER_SUPPLY_PROP_USB_TYPE:
+ 		val->intval = port->usb_type;
++		break;
++	case POWER_SUPPLY_PROP_SCOPE:
++		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
+ 		break;
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		ret = tcpm_psy_get_online(port, val);

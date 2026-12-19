@@ -55,16 +55,24 @@ armbian_patches=$repo/platforms/qualcomm/sm8250/sources/armbian-34f4924/patch/ke
 test -d "$armbian_patches"
 patch_manifest=${UMI_PATCH_MANIFEST:-$work/armbian-patches.tsv}
 port="$repo/platforms/qualcomm/sm8250/kernel"
+patch_series="$port/patches/sm8250-${linux_version%.*}"
 apply_umi_armbian_patches "$work/linux" "$linux_commit" "$armbian_patches" "$patch_manifest" \
-    "$port/patches/sm8250-6.18/armbian.series"
+    "$patch_series/armbian.series"
+if [[ $linux_version == 7.3.* ]]; then
+    bash "$port/apply-7.3.sh" "$work/linux" "$patch_manifest"
+fi
 patch_path="$port/patches/sm8250-6.18/0070-soc-qcom-match-abl-kona-compatible.patch"
 patch_sha=$(sha256sum < "$patch_path")
 patch_sha=${patch_sha%% *}
-if ! git -C linux apply --exclude=drivers/soc/qcom/ubwc_config.c "$patch_path"; then
+if git -C linux apply --reverse --check --exclude=drivers/soc/qcom/ubwc_config.c "$patch_path" 2>/dev/null; then
+    status=already-present
+elif git -C linux apply --exclude=drivers/soc/qcom/ubwc_config.c "$patch_path"; then
+    status=applied
+else
     printf '%s\t%s\tconflict\tFailed mandatory Umi cpufreq/PD mapper changes\n' "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
     exit 1
 fi
-printf '%s\t%s\tapplied\tCPUfreq and PD mapper hunks\n' "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
+printf '%s\t%s\t%s\tCPUfreq and PD mapper hunks\n' "${patch_path##*/}" "$patch_sha" "$status" >> "$patch_manifest"
 printf '%s:ubwc_config.c\t%s\treviewed-skip\tNative DSI port handles UBWC; preserve upstream table\n' \
     "${patch_path##*/}" "$patch_sha" >> "$patch_manifest"
 for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
@@ -74,6 +82,10 @@ for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
         0079-scsi-ufs-qcom-enable-auto-hibern8-clock-request.patch \
         0080-sched-fair-skip-misfit-load-when-dst-cannot-help.patch \
         0081-sched-fair-skip-active-balance-for-dequeued-task.patch; do
+    if [[ $linux_version == 7.3.* && ( $name == 0079-* || $name == 0081-* ) ]]; then
+        # The 7.3 platform step verifies the upstream implementation.
+        continue
+    fi
     patch_path="$port/patches/sm8250-6.18/$name"
     patch_sha=$(sha256sum < "$patch_path")
     patch_sha=${patch_sha%% *}

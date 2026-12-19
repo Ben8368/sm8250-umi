@@ -1,4 +1,4 @@
-"""Package built Umi kernels and select the latest promoted 6.18.y release."""
+"""Package built Umi kernels and select the latest promoted release."""
 
 import argparse
 import hashlib
@@ -25,7 +25,7 @@ LOCAL_MODEM_PROFILE = "csot-touch-audio-lte"
 LOCAL_TOUCH_PROFILES = {"csot-touch", "csot-touch-audio", LOCAL_MODEM_PROFILE}
 LOCAL_AUDIO_PROFILES = {"csot-audio", "csot-touch-audio", LOCAL_MODEM_PROFILE}
 LOCAL_PROFILE_RATE = {**PROFILE_RATE, **dict.fromkeys(LOCAL_TOUCH_PROFILES | LOCAL_AUDIO_PROFILES, "90")}
-VERSION = r"6\.18\.(?:0|[1-9][0-9]*)"
+VERSION = r"(?:6\.18|7\.3)\.(?:0|[1-9][0-9]*)"
 ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot\.tar\.gz")
 BOOT_FILES = ("arch/arm64/boot/Image", "boot-csot.dtb", "native-display-cmdline")
 FILES = (*BOOT_FILES, "include/config/kernel.release", ".config", "System.map",
@@ -199,7 +199,7 @@ def select_asset(repo, rate, version, source_repo=None, source_branch=DEFAULT_BR
     if not candidates:
         raise ValueError(f"{repo} has no accepted Umi CSOT {rate} Hz kernel for {version}")
     # REST returns newest releases first. For the same version prefer the first eligible promotion.
-    return max(candidates, key=lambda item: int(item[0].rsplit(".", 1)[1]))
+    return max(candidates, key=lambda item: tuple(map(int, item[0].split("."))))
 
 
 def fetch(repo, version, rate, asset, tag, provenance, output):
@@ -517,9 +517,9 @@ def main():
         if not re.fullmatch(REPOSITORY, args.repo):
             raise ValueError("Use OWNER/REPO for the GitHub release repository")
         if args.version != "auto" and not re.fullmatch(VERSION, args.version):
-            raise ValueError("Select auto or a concrete 6.18.x release")
+            raise ValueError("Select auto or a concrete 6.18.x or 7.3.x release")
         if args.command == "audit-tag":
-            tag_match = re.fullmatch(r"umi-kernel-(6\.18\.[0-9]+)-csot-([0-9a-f]{40})", args.tag)
+            tag_match = re.fullmatch(rf"umi-kernel-({VERSION})-csot-([0-9a-f]{{40}})", args.tag)
             if not tag_match:
                 raise ValueError("Require an exact promoted Umi kernel tag")
             release = release_api(args.repo, f"releases/tags/{args.tag}")

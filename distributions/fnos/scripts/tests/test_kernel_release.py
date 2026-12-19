@@ -64,6 +64,11 @@ class KernelReleaseTests(unittest.TestCase):
         with patch.object(kernel_release, "release_api", return_value=[rejected]):
             with self.assertRaisesRegex(ValueError, "no accepted"):
                 kernel_release.select_asset("owner/repo", "90", "auto")
+        with patch.object(kernel_release, "release_api", side_effect=[
+            [release("6.18.68"), release("7.3.9"), release("7.3.10")],
+            *[{"object": {"type": "commit", "sha": "a" * 40}}] * 3,
+        ]):
+            self.assertEqual(kernel_release.select_asset("owner/repo", "90", "auto")[0], "7.3.10")
 
     def test_promotion_rejects_wrong_source_or_attempt_before_download(self):
         p = kernel_release

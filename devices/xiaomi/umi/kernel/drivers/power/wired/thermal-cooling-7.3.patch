@@ -1,0 +1,30 @@
+Subject: [PATCH] power: supply: use 7.3 thermal cooling device ID
+
+Linux v7.3.9 cooling registration takes a numeric controller ID and
+uses dev->of_node internally. The Umi nodes each expose a single
+cooling device and retain their two-cell lower/upper cooling maps.
+---
+diff --git a/drivers/power/supply/umi-wired/qcom_pm8150b_thermal.c b/drivers/power/supply/umi-wired/qcom_pm8150b_thermal.c
+--- a/drivers/power/supply/umi-wired/qcom_pm8150b_thermal.c
++++ b/drivers/power/supply/umi-wired/qcom_pm8150b_thermal.c
+@@ -92,7 +92,7 @@
+ 	struct thermal_zone_device *zone;
+ 
+ 	cooling = devm_thermal_of_cooling_device_register(chip->dev,
+-		chip->dev->of_node, "umi-wired-pd", chip, &smb5_cooling_ops);
++		0, "umi-wired-pd", chip, &smb5_cooling_ops);
+ 	if (IS_ERR(cooling))
+ 		return PTR_ERR(cooling);
+ 	zone = devm_thermal_of_zone_register(chip->dev, 0, chip, &smb5_thermal_ops);
+diff --git a/drivers/power/supply/umi-wired/umi_pps_driver.c b/drivers/power/supply/umi-wired/umi_pps_driver.c
+--- a/drivers/power/supply/umi-wired/umi_pps_driver.c
++++ b/drivers/power/supply/umi-wired/umi_pps_driver.c
+@@ -149,7 +149,7 @@
+ 	c->psy = devm_power_supply_register(dev, &umi_pps_desc, &config);
+ 	if (IS_ERR(c->psy))
+ 		return PTR_ERR(c->psy);
+-	c->cooling = devm_thermal_of_cooling_device_register(dev, dev->of_node,
++	c->cooling = devm_thermal_of_cooling_device_register(dev, 0,
+ 			"umi-wired-pps", c, &umi_pps_cooling_ops);
+ 	if (IS_ERR(c->cooling))
+ 		return PTR_ERR(c->cooling);

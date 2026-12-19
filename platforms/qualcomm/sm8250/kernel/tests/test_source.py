@@ -68,18 +68,19 @@ fi
         self.assertEqual(f"6.18.60\t{LOCK_SHA}\n", self.resolve("6.18.60").stdout)
 
     def test_auto_selects_highest_final_tag_and_peeled_commit(self):
-        refs = (f"{'a' * 40}\trefs/tags/v6.18.9\n{'b' * 40}\trefs/tags/v6.18.100\n"
-                f"{'c' * 40}\trefs/tags/v6.18.100^{{}}\n{'d' * 40}\trefs/tags/v6.18.101-rc1\n"
-                f"{'e' * 40}\trefs/tags/v6.19.1\n")
-        self.assertEqual(f"6.18.100\t{'c' * 40}\n", self.resolve(refs=refs).stdout)
+        refs = (f"{'a' * 40}\trefs/tags/v7.3.9\n{'b' * 40}\trefs/tags/v7.3.100\n"
+                f"{'c' * 40}\trefs/tags/v7.3.100^{{}}\n{'d' * 40}\trefs/tags/v7.3.101-rc1\n"
+                f"{'e' * 40}\trefs/tags/v7.4.1\n{'f' * 40}\trefs/tags/v6.18.68\n")
+        self.assertEqual(f"7.3.100\t{'c' * 40}\n", self.resolve(refs=refs).stdout)
+        self.assertEqual(f"6.18.68\t{'f' * 40}\n", self.resolve("auto-6.18", refs=refs).stdout)
 
     def test_concrete_tag_uses_peeled_commit(self):
         refs = f"{'a' * 40}\trefs/tags/v6.18.67\n{'b' * 40}\trefs/tags/v6.18.67^{{}}\n"
         self.assertEqual(f"6.18.67\t{'b' * 40}\n", self.resolve("6.18.67", refs=refs).stdout)
 
     def test_auto_rejects_only_rc_or_malformed_tag_refs(self):
-        refs = (f"{'a' * 40}\trefs/tags/v6.18.101-rc1\n{'b' * 40}\trefs/tags/v6.18.010\n"
-                f"{'c' * 39}\trefs/tags/v6.18.99\n")
+        refs = (f"{'a' * 40}\trefs/tags/v7.3.101-rc1\n{'b' * 40}\trefs/tags/v7.3.010\n"
+                f"{'c' * 39}\trefs/tags/v7.3.99\n")
         result = self.resolve(refs=refs, check=False)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("no matching release", result.stderr)
@@ -94,7 +95,7 @@ fi
                             ("stable-mirror", "github.com/gregkh/linux.git")):
             with self.subTest(source=source):
                 self.calls.unlink(missing_ok=True)
-                self.resolve(refs=f"{'a' * 40}\trefs/tags/v6.18.1\n", source=source)
+                self.resolve(refs=f"{'a' * 40}\trefs/tags/v7.3.1\n", source=source)
                 self.assertIn(url, self.calls.read_text(encoding="utf-8"))
 
     def test_local_pin_does_not_resolve_remote_tags(self):
@@ -103,12 +104,16 @@ fi
         pin.write_text(f"6.18.67\t{commit}\n", encoding="ascii")
         command = 'source "$1"; resolve_umi_linux "$2" "$3"'
         self.assertEqual(f"6.18.67\t{commit}\n", self.bash(command, "auto", pin).stdout)
+        self.assertEqual(f"6.18.67\t{commit}\n", self.bash(command, "auto-6.18", pin).stdout)
         self.assertEqual(2, self.bash(command, "6.18.66", pin, check=False).returncode)
         pin.write_text(f"6.18.60\t{commit}\n", encoding="ascii")
         self.assertEqual(2, self.bash(command, "locked", pin, check=False).returncode)
         for content in ("", f"6.18.67 {commit}\n", f"6.18.67\t{commit}\n\n"):
             pin.write_text(content, encoding="ascii")
             self.assertEqual(2, self.bash(command, "auto", pin, check=False).returncode)
+        pin.write_text(f"7.3.9\t{commit}\n", encoding="ascii")
+        self.assertEqual(f"7.3.9\t{commit}\n", self.bash(command, "auto", pin).stdout)
+        self.assertEqual(2, self.bash(command, "auto-6.18", pin, check=False).returncode)
         self.assertFalse(self.calls.exists())
 
     def fixture_patch(self):
@@ -159,6 +164,33 @@ fi
         result, manifest = self.apply(linux, patches)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("\talready-present\t\n", manifest.read_text())
+
+    def test_reviewed_series_omission_checks_digest_and_records_reason(self):
+        linux, patches, patch = self.fixture_patch()
+        digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+        series = f"skip {digest}  {patch.name} Other board\n"
+        result, manifest = self.apply(linux, patches, series_text=series)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(b"before\n", (linux / "sample.c").read_bytes())
+        self.assertIn(f"{patch.name}\t{digest}\treviewed-skip\tOther board\n",
+                      manifest.read_text())
+        result, _ = self.apply(linux, patches, series_text=series.replace(digest, "0" * 64))
+        self.assertNotEqual(0, result.returncode)
+
+    def test_73_series_accounts_for_entire_vendored_inventory(self):
+        series = SOURCE.parent / "patches"
+        original = (series / "sm8250-6.18/armbian.series").read_text().splitlines()
+        candidate = (series / "sm8250-7.3/armbian.series").read_text().splitlines()
+        original = [line for line in original if line and not line.startswith("#")]
+        reviewed = []
+        for line in candidate:
+            if line and not line.startswith("#"):
+                fields = line.split()
+                if fields[0] == "skip":
+                    self.assertGreater(len(fields), 3)
+                    fields = fields[1:3]
+                reviewed.append("  ".join(fields[:2]))
+        self.assertEqual(original, reviewed)
 
     def test_unknown_patch_conflict_fails(self):
         linux, patches, _ = self.fixture_patch()

@@ -1,0 +1,54 @@
+Subject: [PATCH] i2c: qcom-geni: preserve isolated NFC write NACK retry boundary
+
+Rebase the Umi diagnostic guard on the v7.3.9 address/data-NACK helper.
+Source: display-90/tools/apply_geni_nack_diagnostics.py, derived from
+upstream 1275cbed80a7 by Praveen Talari and Naresh Maramaina.
+---
+diff --git a/drivers/i2c/busses/i2c-qcom-geni.c b/drivers/i2c/busses/i2c-qcom-geni.c
+--- a/drivers/i2c/busses/i2c-qcom-geni.c
++++ b/drivers/i2c/busses/i2c-qcom-geni.c
+@@ -312,12 +312,30 @@
+ 	}
+ }
+ 
+-static void geni_i2c_check_addr_data_nack(struct geni_i2c_dev *gi2c)
+-{
+-	if (!readl_relaxed(gi2c->se.base + SE_GENI_M_GP_LENGTH))
++static void geni_i2c_check_addr_data_nack(struct geni_i2c_dev *gi2c,
++					 u32 m_stat, u32 dma, u32 dm_rx_st)
++{
++	void __iomem *base = gi2c->se.base;
++	struct i2c_msg *cur = gi2c->cur;
++	u32 gp_length = readl_relaxed(base + SE_GENI_M_GP_LENGTH);
++	bool ambiguous = dma || (dm_rx_st & DM_I2C_CB_ERR) ||
++		(m_stat & ~(M_CMD_DONE_EN | M_CMD_FAILURE_EN | M_GP_IRQ_1_EN));
++
++	if (!cur) {
++		geni_i2c_err(gi2c, DATA_NACK);
++		return;
++	}
++
++	/* Only isolated FIFO address NACKs on writes may be retried by NFC. */
++	if (!(cur->flags & I2C_M_RD) && (gp_length || ambiguous))
++		geni_i2c_err(gi2c, DATA_NACK);
++	else if (!gp_length)
+ 		geni_i2c_err(gi2c, ADDR_NACK);
+-	else if (!(gi2c->cur->flags & I2C_M_RD))
+-		geni_i2c_err(gi2c, DATA_NACK);
++
++	dev_warn_ratelimited(gi2c->se.dev,
++		"I2C NACK bus=%d addr=0x%02x dir=%s gp_length=%u irq=0x%x dma=%u\n",
++		gi2c->adap.nr, cur->addr,
++		cur->flags & I2C_M_RD ? "read" : "write", gp_length, m_stat, dma);
+ }
+ 
+ static irqreturn_t geni_i2c_irq(int irq, void *dev)
+@@ -347,7 +365,7 @@
+ 	    m_stat & (M_CMD_FAILURE_EN | M_CMD_ABORT_EN) ||
+ 	    dm_rx_st & (DM_I2C_CB_ERR)) {
+ 		if (m_stat & M_GP_IRQ_1_EN)
+-			geni_i2c_check_addr_data_nack(gi2c);
++			geni_i2c_check_addr_data_nack(gi2c, m_stat, dma, dm_rx_st);
+ 		if (m_stat & M_GP_IRQ_3_EN)
+ 			geni_i2c_err(gi2c, BUS_PROTO);
+ 		if (m_stat & M_GP_IRQ_4_EN)

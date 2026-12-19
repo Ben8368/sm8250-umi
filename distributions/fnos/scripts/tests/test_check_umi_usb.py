@@ -50,6 +50,11 @@ class UmiUsbAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Both NCM and ACM'):
             usb.collect('device', None, self.sys, self.proc)
 
+    def test_native_7_3_kernel_is_accepted(self):
+        self.put(self.proc / 'sys/kernel/osrelease', '7.3.10-csot-sm8250\n')
+        self.assertEqual(usb.collect('device', None, self.sys, self.proc)['kernel'],
+                         '7.3.10-csot-sm8250')
+
     def test_host_probe_checks_role_before_touching_disk(self):
         with patch.object(usb, 'read_disk') as read:
             with self.assertRaisesRegex(ValueError, 'Expected Type-C data role host'):

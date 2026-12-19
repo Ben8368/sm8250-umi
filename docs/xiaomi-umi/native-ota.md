@@ -37,7 +37,7 @@
 | 某个目标确实为纯用户态 | 沿用相同的版本和功能核验，确认实际包和脚本不要求更换启动内核。 | 该组合独立验收。现有混合包记录仍归入上一行。 |
 | 目标依赖新 ABI 或现有 Umi 内核无法支持 | 针对目标版本移植有明确来源和许可的源码变更，用 Umi 构建链产出同源 Image、DTB、模块、initramfs 及适用的 OpenZFS。 | 官方依赖和真实成功判定可以正确满足。验证新 ABI、模块字节、vermagic 与符号，按单 Boot 流程通过首启和恢复。若厂商强制校验官方内核身份而无兼容入口，暂停这个组合。 |
 
-每次新内核构建都从 Linux Stable 解析最高正式 6.18.y，编译及回归使用同一 Linux commit。ISO 用户态保留真实 dpkg 状态；构建仅 pin 住该归档实际安装的内核包，并为 Umi 安装自己的模块、固件和 drop-in。文件系统与 OTA 结论只记录针对当前锁定 ISO 用户态实测的项目，不从旧版 RootFS 推导通用兼容性。[历史 trimafs 研究](../umi-trimafs-vm.md) · [内核包构建](../../platforms/qualcomm/sm8250/kernel/packaging/build-deb.sh) · [内核发布工具](../../tools/build/kernel-release.py)
+每次新内核构建都从 Linux Stable 解析所选系列（默认 7.3.y，可显式选择 6.18.y）的最高正式标签，编译及回归使用同一 Linux commit。ISO 用户态保留真实 dpkg 状态；构建仅 pin 住该归档实际安装的内核包，并为 Umi 安装自己的模块、固件和 drop-in。文件系统与 OTA 结论只记录针对当前锁定 ISO 用户态实测的项目，不从旧版 RootFS 推导通用兼容性。[历史 trimafs 研究](../umi-trimafs-vm.md) · [内核包构建](../../platforms/qualcomm/sm8250/kernel/packaging/build-deb.sh) · [内核发布工具](../../tools/build/kernel-release.py)
 
 ## 四、板级保护、单 Boot 提交和恢复
 

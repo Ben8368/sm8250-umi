@@ -7,8 +7,11 @@ work=$(realpath -e -- "$1")
 platform=$(realpath -e -- "$2")
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$work"
-read -r _ linux_rev < kernel-source.tsv
+read -r linux_version linux_rev < kernel-source.tsv
 [[ $(git -C linux rev-parse HEAD) == "$linux_rev" ]]
+if [[ $linux_version == 7.3.* ]]; then
+    exec bash "$here/apply-compat-7.3.sh" "$work" "$platform"
+fi
 stable_btrfs_fixes=false
 linux_6_18_68=a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
 case "$linux_rev" in
