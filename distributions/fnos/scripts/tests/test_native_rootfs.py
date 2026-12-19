@@ -225,6 +225,8 @@ class NativeRootfsTests(unittest.TestCase):
             self.assertFalse(list((root / "usr/lib/modules").iterdir()))
             self.assertFalse(list((root / "boot").iterdir()))
             self.assertEqual((root / "etc/systemd/system/resize-rootfs.service").readlink(), Path("/dev/null"))
+            self.assertEqual((root / "etc/systemd/system/docker.socket").readlink(), Path("/dev/null"))
+            self.assertNotIn("docker.socket", (root / "etc/systemd/system/docker.service").read_text())
             self.assertIn("ConditionPathExists=!/etc/umi-build/rootfs-policy.json",
                           (root / native.DONOR_RESIZE_GUARD).read_text().splitlines())
             self.assertFalse((root / native.NATIVE_WANTS / native.USB_ACM_UNIT).is_symlink())

@@ -37,7 +37,8 @@ from native_rootfs_webdav import WEB_DAV_CONFIG
 
 
 FSTAB = "UUID={uuid} / btrfs defaults,noatime,compress=zstd:1,subvolid=5 0 0\ntmpfs /tmp tmpfs defaults,nosuid 0 0\n"
-UPDATE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service", "resize-rootfs.service")
+NATIVE_MASKS = ("apt-daily.timer", "apt-daily-upgrade.timer", "apt-daily-upgrade.service",
+                "resize-rootfs.service", "docker.socket")
 USB_ACM_UNIT = "umi-usb-acm.service"
 USB_ACM_RULE = "etc/udev/rules.d/86-umi-usb-acm.rules"
 ROOT_GROW_UNIT = "umi-grow-rootfs.service"
@@ -289,9 +290,11 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
             raise ValueError("Donor update-initramfs policy changed")
         replace_file(config, new)
     system = inside(root, "etc/systemd/system")
-    for unit in UPDATE_MASKS:
+    for unit in NATIVE_MASKS:
         path = system / unit
         if path.exists() or path.is_symlink():
+            if unit == "docker.socket":
+                raise ValueError("Unexpected local Docker socket override")
             path.unlink()
         path.symlink_to("/dev/null")
     fix_donor_boot_services(root, system)
@@ -356,7 +359,7 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
               "removed_donor_module_versions": module_versions,
               "original_fstab": original, "corrected_modes": mode_changes,
               "disabled_donor_module_requests": DONOR_MODULE_REQUESTS,
-              "masked_units": (*UPDATE_MASKS, DONOR_GETTY), "disabled_donor_hooks": disabled_hooks,
+              "masked_units": (*NATIVE_MASKS, DONOR_GETTY), "disabled_donor_hooks": disabled_hooks,
               "donor_wsdd2_exec": f"/{WSD_DAEMON} -4", "apt_pinned_packages": held,
               "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
                              "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
@@ -451,7 +454,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 for name in DONOR_HOOKS:
                     if guest.is_file(f"/{name}") and (guest.statns(f"/{name}")["st_mode"] & 0o111):
                         raise ValueError(f"Incompatible donor boot hook is still executable: {name}")
-                for unit in (*UPDATE_MASKS, DONOR_GETTY):
+                for unit in (*NATIVE_MASKS, DONOR_GETTY):
                     if guest.readlink(f"/etc/systemd/system/{unit}") != "/dev/null":
                         raise ValueError(f"Update mask lost: {unit}")
                 if "ConditionPathExists=!/etc/umi-build/rootfs-policy.json" not in guest.cat(
