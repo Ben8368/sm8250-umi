@@ -19,7 +19,7 @@ if [[ ${1:-} == --help || ${1:-} == -h || $# -lt 5 ]]; then
     elif (( debug )); then
         echo 'Usage: ./distributions/fnos/fnos.sh native-debug FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [lineage-latest all | STOCK_DTBO DTBO_INDEX] --source SHA --profile PROFILE --run-id ID --run-attempt N --package-sha256 SHA256 --source-repo OWNER/REPO [--source-branch main]'
     else
-        echo 'Usage: ./distributions/fnos/fnos.sh native FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [--version auto|6.18.x] [--repo OWNER/REPO]'
+        echo 'Usage: ./distributions/fnos/fnos.sh native FNOS_ISO_TRIMFS_TGZ MAIN_BOOT_IMG FIRMWARE_TAR FIRMWARE_SHA256 NEW_OUTPUT_DIR [--version auto|6.18.x|7.3.x] [--repo OWNER/REPO]'
     fi
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then exit 0; fi
     exit 2

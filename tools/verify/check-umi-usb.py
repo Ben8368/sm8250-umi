@@ -97,7 +97,7 @@ def collect(mode, disk, sysfs=SYS, proc=PROC):
     require(b'xiaomi,umi' in (proc / 'device-tree/compatible').read_bytes().split(b'\0'),
             'This check requires a Xiaomi Mi 10 Umi')
     kernel = text(proc / 'sys/kernel/osrelease')
-    require(re.fullmatch(r'6\.18\.\d+-csot-sm8250', kernel),
+    require(re.fullmatch(r'(?:6\.18|7\.3)\.\d+-csot-sm8250', kernel),
             'This check requires a native CSOT release kernel')
     boot_id = text(proc / 'sys/kernel/random/boot_id')
     roles = port_roles(sysfs)

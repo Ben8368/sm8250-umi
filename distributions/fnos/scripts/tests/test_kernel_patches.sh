@@ -49,3 +49,16 @@ grep -q $'\tapplied\t' "$work/manifest.tsv"
 apply_umi_armbian_patches "$linux" "$umi_linux_locked_commit" "$work/driver-patches" "$work/manifest.tsv" "$work/driver.series"
 grep -q $'\talready-present\t' "$work/manifest.tsv"
 echo 'PASS: strict patch series and provenance'
+
+# The 7.3 dispatcher must verify all source inputs and reject an unrelated tree.
+git -C "$linux" restore .
+printf '7.3.10\t%s\n' "$umi_linux_locked_commit" > "$work/kernel-source.tsv"
+if bash "$repo/distributions/fnos/kernel/apply-compat.sh" "$work" \
+        "$repo/platforms/qualcomm/sm8250" 2> "$work/trim-conflict.log"; then
+    echo 'Unexpected success applying the 7.3 delta to an unrelated tree' >&2
+    exit 1
+fi
+grep -Eq '^0001-fnos-compatibility\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict[[:space:]]7\.3 native compatibility delta$' \
+    "$work/trim-patches.tsv"
+git -C "$linux" diff --exit-code
+echo 'PASS: 7.3 source inventory and strict conflict rejection'

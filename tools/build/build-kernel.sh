@@ -23,16 +23,8 @@ if [[ -n $pin ]]; then
 elif [[ -n ${KERNEL_BUNDLE:-} ]]; then
     bundle=$(realpath -e -- "$KERNEL_BUNDLE")
 fi
-default_version=auto-6.18
-if [[ ${CSOT_LAB:-0} != 0 || -n $pin ]]; then
-    default_version=auto
-fi
-linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-$default_version}" "$pin")
+linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-auto}" "$pin")
 read -r linux_version linux_commit <<< "$linux_source"
-if [[ $linux_version == 7.3.* && ${CSOT_LAB:-0} == 0 ]]; then
-    echo 'Linux 7.3.y currently requires CSOT_LAB=1; fnOS compatibility has not been ported. Use UMI_KERNEL_VERSION=auto-6.18 for native builds.' >&2
-    exit 2
-fi
 mkdir -- "$work"
 cd -- "$work"
 

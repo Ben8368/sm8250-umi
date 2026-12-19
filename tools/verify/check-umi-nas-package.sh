@@ -4,8 +4,16 @@
 set -euo pipefail
 package=${1:?Umi kernel package}
 release=$(< "${2:?kernel.release from the same build}")
-[[ $release =~ ^6\.18\.[0-9]+-csot-sm8250$ ]]
+[[ $release =~ ^(6\.18|7\.3)\.[0-9]+-csot-sm8250$ ]]
 archive_root=lib/modules/$release
+# The native fnOS disk format and permission ABI require these built-in features.
+config=$(tar -xOzf "$package" -- .config)
+for symbol in FS_TRIM_ACL TRIMAFS2_FS MD_DEGRADATION_FREE_RECOVER MD_LLBITMAP BTRFS_FS EXT4_FS; do
+    grep -Fxq "CONFIG_$symbol=y" <<< "$config" || {
+        printf 'Missing built-in fnOS compatibility feature CONFIG_%s\n' "$symbol" >&2
+        exit 1
+    }
+done
 # Check the packaged built-in inventory, including the shared RAID4/5/6 driver.
 builtin=$(tar -xOzf "$package" -- "$archive_root/modules.builtin")
 for personality in raid0 raid1 raid10 raid456; do

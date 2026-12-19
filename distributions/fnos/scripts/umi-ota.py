@@ -239,7 +239,7 @@ def snapshot(backup):
     require(len(trim) == 2 and trim[0] == "installed", "Expected installed fnOS trim package")
     release = platform.release()
     identity = kernel_identity(release)
-    require(re.fullmatch(r"6\.18\.[0-9]+-csot-sm8250", release), "Expected a Umi Linux release")
+    require(re.fullmatch(r"(?:6\.18|7\.3)\.[0-9]+-csot-sm8250", release), "Expected a Umi Linux release")
     protected, observed = {}, {}
     modules = Path("/usr/lib/modules") / release
     require(modules.is_dir() and not modules.is_symlink(), "Missing native Umi module directory")

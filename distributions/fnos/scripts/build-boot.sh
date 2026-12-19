@@ -15,7 +15,7 @@ rate=$(cat "$kdir/refresh")
 [[ $rate == 90 ]]
 krel=$(< "$kdir/include/config/kernel.release")
 version=${krel%-csot-sm8250}
-[[ $version =~ ^6\.18\.(0|[1-9][0-9]*)$ && $krel == "$version-csot-sm8250" ]]
+[[ $version =~ ^(6\.18|7\.3)\.(0|[1-9][0-9]*)$ && $krel == "$version-csot-sm8250" ]]
 (cd "$kdir"; sha256sum -c SHA256SUMS)
 mkdir -- "$out"
 dtb="$kdir/boot-csot.dtb"

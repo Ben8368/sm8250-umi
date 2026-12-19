@@ -2,7 +2,7 @@
 
 本页是小米 10（板级 ID `xiaomi-umi`，手机代号 `umi`）的设备入口：路线、引导约束和安全红线。能力与验证状态见[能力表](capabilities.md)，本页不重复。
 
-使用 `./tools/build/image.sh` 处理镜像，通过 `./tools/build/kernel.sh` 查询和编译 Linux `6.18.y`。`locked` 用于复现 `6.18.60`。[许可证](../../LICENSE) · [源码与版权声明](../../NOTICE.md)
+使用 `./tools/build/image.sh` 处理镜像，通过 `./tools/build/kernel.sh` 查询和编译 Linux `7.3.y`（实验迁移目标）或显式选择 `6.18.y`。`locked` 用于复现 `6.18.60`。[许可证](../../LICENSE) · [源码与版权声明](../../NOTICE.md)
 
 ---
 
