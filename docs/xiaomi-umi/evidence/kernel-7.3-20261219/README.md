@@ -40,7 +40,7 @@ Debian 12 x86-64 QEMU 虚拟机构建，GCC 12.2.0、GNU ld 2.40、GNU make 4.3�
 | Lab Image | `9cdceb1cbec33c3e1c31c468a511bff91e4863219efbcb918c91ed8a2d036e60` |
 | Lab 原始模块归档 | `e4b8aa72fcf6181248f84a665e8a1a83d1300235e67758ee12b0b9f75d94a212` |
 | 平台补丁清单 | `8fda25c01afe5846345bf1ff5591e6c9970fddad511c9cc9d34269c7850fb8cd` |
-| 有效 Kconfig | `d521e2ffa3b20c8737e430c14e597216c7ece80cf18e869f3b3389bd4fb5a` |
+| 有效 Kconfig | `d521e2ffa3b20c8737e430c14e597216c7ece80cf18e869f3b3389bd4dd4fb5a` |
 | 原生 CSOT lab DTB | `77c1d5c0f90c861b45e72ef266f8c010ee2e767fb4d0727bb926da863499a898` |
 | ABL DTB | `9a860f9066c8316fa5b4a8a476a2f848c749f2af441a6795aaaba7013c64891f` |
 | 原生硬件审计的 ABL DTB | `beeede2131d52dfd2f6085c7a93f3d33203e2423ed1aee52d8205bcedf32c308` |

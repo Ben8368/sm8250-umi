@@ -145,6 +145,16 @@ def check_tcpm_73(linux, inputs):
     activate = function(tcpm, "tcpm_spr_avs_activate")
     if "activate && port->psy_selected_profile" not in activate:
         raise ValueError("7.3 AVS activation can bypass a selected Umi profile")
+    build_pps = function(tcpm, "tcpm_pd_build_pps_request")
+    guard = "port->psy_voltage_limit_mv && out_mv > port->psy_voltage_limit_mv"
+    try:
+        raised = build_pps.index("out_mv += RDO_PROG_VOLT_MV_STEP")
+        guarded = build_pps.index(guard)
+        encoded = build_pps.index("*rdo = RDO_PROG(")
+    except ValueError:
+        raise ValueError("7.3 PPS request voltage ceiling missing") from None
+    if not raised < guarded < encoded:
+        raise ValueError("7.3 PPS request voltage ceiling must follow power adjustment")
     start = tcpm.index("static int tcpm_profile_fixed_mv(")
     end = tcpm.index("static void tcpm_reset_port(", start)
     harness = (inputs / "tests/tcpm_profile_harness.c").read_text(encoding="utf-8")
