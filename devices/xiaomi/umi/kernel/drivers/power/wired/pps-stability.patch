@@ -1,0 +1,240 @@
+SPDX-License-Identifier: GPL-2.0-only
+Umi: taper loaded headroom and damp repeated detach and cold transitions.
+Apply only to the private display-90 working copy before staging.
+
+--- a/kernel/power/umi_pps_policy.h
++++ b/kernel/power/umi_pps_policy.h
+@@ -331,11 +331,26 @@
+ 	    s->ibus_ma >= 1000 && s->ibus_ma < max_ma - 200 &&
+ 	    umi_pps_control_vbat(s) < max_bat_mv - 100 && !p->steady &&
+ 	    p->filtered_mw < p->target_mw - UMI_PPS_POWER_BAND_MW) {
++		/* Taper the 2:1 correction to zero at the existing 100 mV
++		 * guard. Crossing it used to remove six steps at once and
++		 * restore them on the very next sample (9.10/9.12 V loop).
++		 * Never exceed the old correction at any battery voltage.
++		 */
++		int margin = max_bat_mv - 100 - umi_pps_control_vbat(s);
+ 		int drop = umi_pps_min(120, umi_pps_max(0, mv - s->vbus_mv - 100));
++
++		drop = umi_pps_min(drop, 2 * margin);
+ 
+ 		target = umi_pps_min(target + drop / UMI_PPS_STEP_MV * UMI_PPS_STEP_MV,
+ 				     umi_pps_min(c->max_mv, UMI_PPS_MAX_MV));
+ 	}
++	/* Leave one quantization step on optional raises near the taper.
++	 * Never postpone a reduction, bus-low correction or keep-alive.
++	 */
++	if (s->switching && !s->bus_low && next > mv &&
++	    umi_pps_control_vbat(s) >= max_bat_mv - 160 &&
++	    target == mv + UMI_PPS_STEP_MV)
++		next = mv;
+ 	if (mv > target)
+ 		next = umi_pps_min(next, umi_pps_max(target, mv - UMI_PPS_STEP_MV));
+ 	else
+--- a/kernel/power/umi_pps_internal.h
++++ b/kernel/power/umi_pps_internal.h
+@@ -67,6 +67,8 @@
+ 	int last_error;
+ 	unsigned int startup_deferrals;
+ 	u64 retry_after_ms, fixed_ready_ms;
++	u64 last_link_loss_ms, link_hold_until_ms, cold_until_ms;
++	bool voltage_tx_failed;
+ 	int fixed_uv;
+ 	/* Only a failed thermal IIO conversion may enter sensor recovery. */
+ 	bool thermal_read_timeout;
+--- a/kernel/power/umi_pps_pd.c
++++ b/kernel/power/umi_pps_pd.c
+@@ -121,6 +121,8 @@
+ 		return ret;
+ 	if (request) {
+ 		ret = umi_pps_negotiate(c, POWER_SUPPLY_PROP_VOLTAGE_NOW, mv * 1000);
++		/* Distinguish a failed voltage write from later telemetry I/O. */
++		c->voltage_tx_failed = ret == -EIO;
+ 		if (!ret)
+ 			ret = umi_pps_check_deadline(c);
+ 		if (!ret)
+--- a/kernel/power/umi_pps.c
++++ b/kernel/power/umi_pps.c
+@@ -252,16 +252,32 @@
+ 		c->request_mv - UMI_PPS_STEP_MV >= c->caps.min_mv;
+ }
+ 
++/* A reset may look exactly like a cable removal. Leave the first
++ * reconnect fast. Repeated active-session losses within a minute should
++ * spend time on fixed PD, even if ONLINE briefly falls between attempts.
++ */
++static void umi_pps_link_loss(struct umi_pps *c)
++{
++	u64 now = umi_pps_now();
++
++	if (c->last_link_loss_ms && now - c->last_link_loss_ms < 60000) {
++		c->link_hold_until_ms = now + 30000;
++		dev_info(c->dev, "umi-pps repeated link loss, hold fixed PD for 30s\n");
++	}
++	c->last_link_loss_ms = now;
++}
++
+ void umi_pps_work(struct work_struct *work)
+ {
+ 	struct umi_pps *c = container_of(to_delayed_work(work), struct umi_pps, work);
+ 	struct umi_pps_sample s = {};
+ 	u64 now;
+-	int ret = 0, online, next, control_ma, previous_mv;
++	int ret = 0, online, next, control_ma, previous_mv, decision_vbat_mv;
+ 	const char *fail_stage = "online";
+ 	bool changed, backed_off = false, contract_mismatch = false;
+ 
+ 	mutex_lock(&c->lock);
++	c->voltage_tx_failed = false;
+ 	c->thermal_read_timeout = false;
+ 	if (c->removing || c->suspended)
+ 		goto out;
+@@ -274,6 +290,8 @@
+ 		goto fail;
+ 	if (!online) {
+ 		c->fixed_ready_ms = 0;
++		if (c->state == PPS_RUN || c->state == PPS_SETTLE)
++			umi_pps_link_loss(c);
+ 		if (c->state == PPS_SETTLE || c->state == PPS_RUN || c->pps || c->claimed)
+ 			umi_pps_stop(c, PPS_WAIT_PLUG, 0);
+ 		if (umi_smb5_wired_detached(c->sw) && !c->stop_pending) {
+@@ -346,7 +364,8 @@
+ 			c->fixed_uv = uv;
+ 			c->fixed_ready_ms = now + UMI_PPS_FIXED_STABLE_MS;
+ 		}
+-		if (now < c->fixed_ready_ms || now < c->retry_after_ms)
++		if (now < c->fixed_ready_ms || now < c->retry_after_ms ||
++		    now < c->link_hold_until_ms)
+ 			goto out;
+ 	}
+ 	c->deadline = umi_pps_now() + UMI_PPS_OPERATION_MS;
+@@ -356,8 +375,12 @@
+ 		ret = umi_pps_check_deadline(c);
+ 	if (ret)
+ 		goto fail;
++	if (s.temp <= UMI_CHARGE_COOL_DECIC)
++		c->cold_until_ms = umi_pps_now() + UMI_CHARGE_COLD_HOLD_MS;
+ 	if (c->state == PPS_WAIT_PLUG) {
+ 		/* Wait without claiming SMB5 until the LOS PPS entry conditions hold. */
++		if (umi_pps_now() < c->cold_until_ms)
++			goto out;
+ 		if (s.online != PPS_FIXED) {
+ 			c->fixed_ready_ms = 0;
+ 			goto out;
+@@ -440,7 +463,7 @@
+ 		umi_pps_power_update(&c->power, &s, c->thermal.virtual_mc, now);
+ 		next = umi_pps_request_current(&s, &c->caps, &c->power);
+ 		if (!umi_pps_battery_ok(&s, c->max_bat_mv) ||
+-		    s.ibat_ma > s.thermal_bat_ma || next < 0) {
++		    now < c->cold_until_ms || s.ibat_ma > s.thermal_bat_ma || next < 0) {
+ 			/* Keep PPS at its minimum current limit while the pump is off.
+ 			 * This is a source limit, not a request to charge the battery.
+ 			 */
+@@ -652,6 +675,10 @@
+ 		goto fail;
+ 	}
+ request:
++	/* The next BQ read replaces s. Preserve the voltage actually used
++	 * for the decision so it can be compared with the resulting sample.
++	 */
++	decision_vbat_mv = umi_pps_control_vbat(&s);
+ 	previous_mv = c->request_mv;
+ 	ret = umi_pps_request(c, next);
+ 	if (!ret && next > previous_mv)
+@@ -693,11 +720,12 @@
+ 	ret = umi_pps_validate_cycle(c);
+ 	if (ret)
+ 		goto fail;
+-	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d\n",
++	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d decision_vbat_mv=%d previous_mv=%d backoff=%d\n",
+ 		 c->state, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv, s.ibat_ma,
+ 		 c->request_mv, c->request_ma,
+ 		 c->thermal.virtual_mc, c->thermal.level, s.thermal_bat_ma,
+-		 c->power.target_mw, c->power.filtered_mw, c->power.steady);
++		 c->power.target_mw, c->power.filtered_mw, c->power.steady,
++		 decision_vbat_mv, previous_mv, backed_off);
+ 	goto out;
+ thermal_pause:
+ 	ret = umi_pps_disable(c);
+@@ -717,6 +745,31 @@
+ 		if (ret != c->last_error)
+ 			dev_info(c->dev, "umi-pps pre-claim error=%d\n", ret);
+ 		c->last_error = ret;
++		goto out;
++	}
++	/* A cable pull can fail TX just before CC falls. Stop immediately,
++	 * retaining the error and SMB5 block through cleanup. Only classify
++	 * the event after successful shutdown and two independent offline
++	 * indications. Never retry an I/O error on a live contract.
++	 */
++	if (c->state == PPS_RUN && c->voltage_tx_failed && ret == -EIO &&
++	    !backed_off && !s.fault && !s.alarm && s.switching &&
++	    !s.bus_low && !s.bus_high) {
++		int live;
++
++		if (!umi_pps_stop(c, PPS_FAULT, ret) &&
++		    !umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &live) &&
++		    !live && umi_smb5_wired_detached(c->sw)) {
++			dev_info(c->dev, "umi-pps voltage TX failed at detach error=%d stop=0\n", ret);
++			umi_pps_link_loss(c);
++			/* Do not publish a spurious pump fault after a confirmed
++			 * removal. SMB5 clears its own block on physical detach. */
++			c->state = PPS_WAIT_PLUG;
++			c->last_error = 0;
++		} else {
++			dev_err(c->dev, "umi-pps voltage TX failure error=%d stop_pending=%d request_mv=%d ibus_ma=%d\n",
++				ret, c->stop_pending, c->request_mv, s.ibus_ma);
++		}
+ 		goto out;
+ 	}
+ 	/* A physical detach can land between a PPS request and its fresh BQ
+@@ -733,6 +786,7 @@
+ 
+ 		if (!umi_pps_get(c->pd, POWER_SUPPLY_PROP_ONLINE, &online) && !online &&
+ 		    umi_smb5_wired_detached(c->sw)) {
++			umi_pps_link_loss(c);
+ 			dev_info(c->dev, "umi-pps detached during control cycle error=%d vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d fault=%d alarm=%d bus_low=%d bus_high=%d switching=%d bq_fault=0x%02x bq_latched=0x%02x bq_alarm=0x%02x bq_status=0x%02x bq_watchdog=0x%02x bq_control=0x%02x\n",
+ 				 ret, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv,
+ 				 s.ibat_ma, s.fault, s.alarm, s.bus_low, s.bus_high,
+--- a/kernel/power/umi_charge_policy.h
++++ b/kernel/power/umi_charge_policy.h
+@@ -6,6 +6,8 @@
+ #define UMI_UMI_CHARGE_POLICY_H
+ 
+ #define UMI_CHARGE_COOL_DECIC 150
++/* Wait after a cold sample. Never relax the instantaneous stop threshold. */
++#define UMI_CHARGE_COLD_HOLD_MS 3000
+ #define UMI_CHARGE_WARM_DECIC 450
+ #define UMI_CHARGE_MAX_UV 4450000
+ #define UMI_CHARGE_USB_ICL_UA 3000000
+--- a/kernel/power/qcom_pm8150b_internal.h
++++ b/kernel/power/qcom_pm8150b_internal.h
+@@ -102,6 +102,8 @@
+ 	struct notifier_block rx_notifier;
+ 	struct mutex lock;
+ 	bool enabled, inhibit, stopping, policy_icl_valid;
++	bool cold_hold;
++	unsigned long cold_until;
+ 	bool stop_pending;
+ 	bool pps_owned;
+ 	bool full_bypass;
+--- a/kernel/power/qcom_pm8150b_policy.c
++++ b/kernel/power/qcom_pm8150b_policy.c
+@@ -294,8 +294,16 @@
+  if (!rc && health == POWER_SUPPLY_HEALTH_GOOD && online &&
+      !chip->pps_owned && !chip->inhibit && !chip->full_bypass && !chip->pps_fault)
+   rc = smb5_power_limit(chip, soc);
++ /* The Gen4 gauge reports whole degrees. A 15/16 C oscillation must
++  * not toggle charging each poll. Keep USB system power available. */
++ if (!rc && present && temp <= UMI_CHARGE_COOL_DECIC) {
++  chip->cold_hold = true;
++  chip->cold_until = jiffies + msecs_to_jiffies(UMI_CHARGE_COLD_HOLD_MS);
++ }
++ if (chip->cold_hold && time_after_eq(jiffies, chip->cold_until))
++  chip->cold_hold = false;
+  if (!rc && !chip->inhibit && !chip->cooling_state && !chip->full_bypass &&
+-     !chip->pps_fault)
++     !chip->cold_hold && !chip->pps_fault)
+   allow = umi_charge_policy(online, present, health == POWER_SUPPLY_HEALTH_GOOD,
+                            temp, voltage, soc, chip->max_fv_uv,
+                            chip->enabled, false);

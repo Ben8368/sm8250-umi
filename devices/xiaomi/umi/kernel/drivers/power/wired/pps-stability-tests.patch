@@ -1,0 +1,198 @@
+SPDX-License-Identifier: AGPL-3.0-only
+Run the staged controller against boundary noise, cold recovery and link loss.
+
+--- a/tests/test_pd_diagnostics.py
++++ b/tests/test_pd_diagnostics.py
+@@ -28,6 +28,10 @@
+ #define USB_PDPHY_RX_BUFFER_REG 3
+ #define USB_PDPHY_RX_ACKNOWLEDGE_REG 4
+ #define TCPC_TX_SOP 0
++#define RX_BUFFER_TOKEN 1
++#define pd_header_cnt_le(hdr) (((hdr) >> 12) & 7)
++static unsigned int token, released, size_retry, size_reads, recovered;
++#define dev_info_ratelimited(...) (recovered++)
+ #define spin_lock_irqsave(lock,flags) do { (flags)=0; } while(0)
+ #define spin_unlock_irqrestore(lock,flags) ((void)(flags))
+ static unsigned int wire_size;
+@@ -35,7 +39,11 @@
+ static struct pd_message delivered;
+ static int io_fail(void) { return ++calls == fail_at ? -EIO : 0; }
+ static int regmap_read(void *m,int reg,unsigned int *v) {
+- int ret=io_fail(); if(ret)return ret; *v=reg==1?wire_size:0x20;return 0;
++ int ret=io_fail(); if(ret)return ret;
++ if(reg==USB_PDPHY_RX_ACKNOWLEDGE_REG) *v=(reads && released)?0:token;
++ else if(reg==USB_PDPHY_RX_SIZE_REG) *v=size_reads++?size_retry:wire_size;
++ else *v=0x20;
++ return 0;
+ }
+ static int regmap_bulk_read(void *m,int reg,u8 *data,int size) {
+  int ret=io_fail();if(ret)return ret;reads++;
+@@ -55,6 +63,7 @@
+ @RECEIVE@
+ static void reset(unsigned int size) {
+  wire_size=size;fail_at=calls=forwarded=reads=ack=warnings=zero_header=0;
++ token=released=size_retry=size_reads=recovered=0;
+  memset(&delivered,0xff,sizeof(delivered));
+ }
+ int main(void) {
+@@ -79,6 +88,21 @@
+  }
+  reset(0);fail_at=2;qcom_pmic_typec_pdphy_pd_receive(&phy);
+  assert(!forwarded && !reads && ack==1 && warnings==1);
++ /* Stable ownership, wire length and header are required for recovery. */
++ for (int fault=0;fault<9;fault++) {
++  reset(0);token=1;size_retry=5;
++  if(fault==1) token=0;
++  if(fault==2) size_retry=0;
++  if(fault==3) size_retry=4;
++  if(fault==4) released=1;
++  if(fault==5) zero_header=1;
++  if(fault==6) fail_at=3;
++  if(fault==7) fail_at=6;
++  if(fault==8) fail_at=7;
++  qcom_pmic_typec_pdphy_pd_receive(&phy);
++  assert(ack==1 && forwarded==!fault && warnings==!!fault);
++  assert(size_reads<=2 && recovered==!fault);
++ }
+  reset(1);zero_header=1;qcom_pmic_typec_pdphy_pd_receive(&phy);
+  assert(forwarded==1 && ack==1 && warnings==1 && delivered.header==0);
+  puts("RX invalid sizes, I/O errors, ACK failures, zero header and tail initialization passed");
+--- a/tests/test_charge_policy.py
++++ b/tests/test_charge_policy.py
+@@ -84,6 +84,7 @@
+ typedef int irqreturn_t;
+ struct iio_channel { int unused; };
+ #define HZ 1000UL
++#define msecs_to_jiffies(ms) (ms)
+ #define USBIN_CMD_IL 0x340
+ #define USBIN_SUSPEND_BIT 1
+ #define BARK_BITE_WDOG_PET 0x643
+@@ -115,6 +116,8 @@
+  void *usb_in_v_chan;
+  unsigned int policy_icl_ua, saved_icl_ua;
+  unsigned long cooling_state;
++ bool cold_hold;
++ unsigned long cold_until;
+ };
+ struct device { struct smb5_chip *chip; };
+ struct device_attribute { int unused; };
+@@ -177,6 +180,16 @@
+  input_limit = 3000000;
+  values[POWER_SUPPLY_PROP_CAPACITY] = 60;
+  tick(&c, 0, 1); assert(enabled);
++ values[POWER_SUPPLY_PROP_TEMP] = 150;
++ tick(&c, 100, 1); assert(!enabled);
++ values[POWER_SUPPLY_PROP_TEMP] = 160;
++ tick(&c, 1100, 1); assert(!enabled);
++ values[POWER_SUPPLY_PROP_TEMP] = 150;
++ tick(&c, 2100, 1); assert(!enabled);
++ values[POWER_SUPPLY_PROP_TEMP] = 160;
++ tick(&c, 5099, 1); assert(!enabled);
++ tick(&c, 5100, 1); assert(enabled);
++ values[POWER_SUPPLY_PROP_TEMP] = 300;
+  /* Input ADC remains available when USB is present but charging is inhibited. */
+  struct iio_channel channel = { 0 };
+  int measurement = -1; online = 1; enabled = 0;
+--- a/tests/pps_harness.c
++++ b/tests/pps_harness.c
+@@ -392,7 +392,100 @@
+ 	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 8660, &p) == 8640);
+ }
+ 
++static void test_umi_link_stability(void)
++{
++	struct umi_pps_sample s = {
++		.switching = 1, .vbat_mv = 4284, .thermal_bat_ma = 6000,
++		.ibus_ma = 1940, .ibat_ma = 3350, .vbus_mv = 8790,
++	};
++	struct umi_pps_caps caps = { 5000, 11000, 5000 };
++	struct umi_pps_power p = { .target_mw = 30000, .filtered_mw = 17000 };
++	int mv = 9120;
++
++	/* Sweep all integer VBAT values from both observed APDO bins.
++	 * Include small, partial and saturated cable-drop compensation.
++	 */
++	for (int bat = 4281; bat <= 4303; bat++) {
++		s.pump_vbat_mv = bat;
++		for (int bus = 8750; bus <= 9000; bus += 10) {
++			s.vbus_mv = bus;
++			assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 9100, &p) == 9080);
++			assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 9120, &p) == 9100);
++			assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, 9000, &p) <= 9000);
++		}
++	}
++	s.vbus_mv = 8790;
++	for (int i = 0; i < 120; i++) {
++		s.pump_vbat_mv = 4297 + i % 7;
++		int next = umi_pps_power_next_mv(&s, &caps, 4400, 3000, mv, &p);
++		assert(next <= mv && next >= mv - 20);
++		mv = next;
++	}
++	assert(mv == 9000);
++	s.alarm = 1;
++	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, mv, &p) == 8980);
++	s.alarm = 0;
++	s.ibus_ma = 2950;
++	assert(umi_pps_power_next_mv(&s, &caps, 4400, 3000, mv, &p) == 8980);
++
++	reset();
++	bms.prop[POWER_SUPPLY_PROP_TEMP] = 150;
++	begin();
++	bms.prop[POWER_SUPPLY_PROP_TEMP] = 160;
++	clock_ms += UMI_CHARGE_COLD_HOLD_MS - 1;
++	tick();
++	assert(!claim_owned);
++	clock_ms++;
++	tick();
++	assert(c.state == PPS_SETTLE);
++	clock_ms += 200;
++	tick();
++	assert(c.state == PPS_RUN);
++	bms.prop[POWER_SUPPLY_PROP_TEMP] = 150;
++	tick();
++	assert(c.state == PPS_THERMAL && !(regs[0x0c] & BIT(7)));
++	bms.prop[POWER_SUPPLY_PROP_TEMP] = 160;
++	clock_ms += 1000;
++	tick();
++	assert(c.state == PPS_THERMAL && !(regs[0x0c] & BIT(7)));
++
++	reset();
++	run();
++	for (int i = 0; i < 2; i++) {
++		pd.prop[POWER_SUPPLY_PROP_ONLINE] = 0;
++		tick();
++		assert(!claim_owned && !c.stop_pending && !(regs[0x0c] & BIT(7)));
++		pd.prop[POWER_SUPPLY_PROP_VOLTAGE_NOW] = 5000000;
++		begin();
++		if (i == 1) {
++			assert(!claim_owned && pps_activations == 2);
++			clock_ms += 29000;
++			tick();
++		}
++		assert(c.state == PPS_SETTLE);
++		clock_ms += 200;
++		tick();
++		assert(c.state == PPS_RUN);
++	}
++
++	for (int i = 0; i < 4; i++) {
++		reset();
++		run();
++		fail_request = 1;
++		if (i) disconnect_after_online_reads = 4;
++		smb_present = i == 2;
++		fail_stop = i == 3;
++		clock_ms = c.last_pps_request_ms + UMI_PPS_REFRESH_MS;
++		tick();
++		assert(c.state == (i == 1 ? PPS_WAIT_PLUG : PPS_FAULT));
++		assert(c.last_error == (i == 1 ? 0 : -EIO));
++		assert(!!c.last_link_loss_ms == (i == 1));
++		assert(c.stop_pending == (i == 3) && claim_owned == (i == 3));
++	}
++}
++
+ int main(void) {
++	test_umi_link_stability();
+ 	test_loaded_headroom();
+  test_low_voltage_handoff();
+  test_handoff_guards();

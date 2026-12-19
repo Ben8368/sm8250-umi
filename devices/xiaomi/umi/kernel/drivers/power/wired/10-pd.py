@@ -72,6 +72,19 @@ for name, expected in ((pd.TCPM, pd.ORIGINAL[pd.TCPM]), (pd.PDPHY, pdphy_after_s
         text = pd.replace_once(text, isr_switch,
                                '\n\tstruct device *dev = pmic_typec_pdphy->dev;\n' + isr_switch)
         text = pd.transform(name, text, (power / 'pmic_pdphy_receive.inc').read_text())
+        # SIG_RX to TCPM handling took 40 ms in one trace. Mark the
+        # handoff to distinguish PHY work from TCPM queueing next time.
+        # Keep the same serialized item and cancel_work_sync teardown.
+        text = pd.replace_once(
+            text,
+            'dev_info_ratelimited(dev, "umi-pdphy rx_irq_signal\\n");\n'
+            '\t\tschedule_work(&pmic_typec_pdphy->reset_work);',
+            'queue_work(system_highpri_wq, &pmic_typec_pdphy->reset_work);\n'
+            '\t\tdev_info_ratelimited(dev, "umi-pdphy rx_irq_signal\\n");')
+        handoff = 'tcpm_pd_hard_reset(pmic_typec_pdphy->tcpm_port);'
+        text = pd.replace_once(
+            text, handoff, handoff +
+            '\n\tdev_info_ratelimited(pmic_typec_pdphy->dev, "umi-pdphy rx_reset_dispatched\\n");')
     target.write_text(text)
 copy2(power / 'umi-pm8150b.dtsi', board)
 copy2(here / 'drivers/power/wired/wired-pd.dtsi', board)

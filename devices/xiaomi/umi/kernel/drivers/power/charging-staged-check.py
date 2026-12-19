@@ -123,6 +123,9 @@ def check_pd(phy, inputs):
     sig_tx = isr.split("case PMIC_PDPHY_SIG_TX_IRQ:", 1)[1].split("break;", 1)[0]
     if "tcpm_pd_transmit_complete" not in sig_tx or "TCPC_TX_SUCCESS" not in sig_tx:
         raise ValueError("final PD PHY is missing signal TX completion")
+    sig_rx = isr.partition("case PMIC_PDPHY_SIG_RX_IRQ:")[2].partition("break;")[0]
+    if "queue_work(system_highpri_wq, &pmic_typec_pdphy->reset_work)" not in sig_rx:
+        raise ValueError("final PD PHY is missing prioritized hard reset handling")
     sys.path.insert(0, str(inputs))
     try:
         tests = runpy.run_path(str(inputs / "tests/test_pd_diagnostics.py"))

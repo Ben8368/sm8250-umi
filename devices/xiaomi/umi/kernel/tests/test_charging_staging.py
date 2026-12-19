@@ -29,6 +29,8 @@ class ChargingStagingTests(unittest.TestCase):
         fixture = inputs / 'tests/test_charge_policy.py'
         before = fixture.read_bytes()
         with self.subTest('nested working directory'):
+            runpy.run_path(str(KERNEL / 'drivers/power/wired/05-stability.py'),
+                           init_globals=dict(here=KERNEL, inputs=inputs))
             runpy.run_path(str(KERNEL / 'drivers/power/wired/30-watchdog.py'),
                            init_globals=dict(here=KERNEL, inputs=inputs, sys=sys))
             self.assertNotEqual(before, fixture.read_bytes())
@@ -43,6 +45,9 @@ class ChargingStagingTests(unittest.TestCase):
     case PMIC_PDPHY_SIG_TX_IRQ:
         tcpm_pd_transmit_complete(port, TCPC_TX_SUCCESS);
         break;
+    case PMIC_PDPHY_SIG_RX_IRQ:
+        queue_work(system_highpri_wq, &pmic_typec_pdphy->reset_work);
+        break;
     }
 }
 """
@@ -51,6 +56,9 @@ class ChargingStagingTests(unittest.TestCase):
         check(phy, LAB)
         phy.write_text(receive + '\n' + isr.replace('TCPC_TX_SUCCESS', 'TCPC_TX_FAILED'), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'missing signal TX completion'):
+            check(phy, LAB)
+        phy.write_text(receive + '\n' + isr.replace('system_highpri_wq', 'system_wq'), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'missing prioritized hard reset'):
             check(phy, LAB)
 
     def test_final_wireless_sources_and_fault_paths(self):

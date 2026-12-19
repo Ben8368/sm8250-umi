@@ -23,7 +23,8 @@ def append(path, text):
 lab = os.environ.get('CSOT_LAB', '0') == '1'
 # Native display replaces the board DTS with the verified flattened donor.
 display = 'drivers/display/csot/60-display.py'
-wired = ['drivers/power/wired/' + name for name in ('10-pd.py', '20-pps.py', '30-watchdog.py')]
+wired = ['drivers/power/wired/' + name for name in
+         ('05-stability.py', '10-pd.py', '20-pps.py', '30-watchdog.py')]
 if lab:
     steps = [*wired, 'drivers/nfc/40-nfc.py', 'drivers/power/wireless/50-wireless-rx.py', display]
 else:
