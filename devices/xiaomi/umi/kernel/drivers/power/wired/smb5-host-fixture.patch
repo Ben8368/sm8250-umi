@@ -11,7 +11,7 @@ index 6987d90..2e5227a 100644
                       "int smb5_get_iio_chan(",
                       "int smb5_power_limit(",
                       "int smb5_get_charge_control_threshold(",
-+                     "void smb5_reset_detached_session(",
++                     "bool smb5_reset_detached_session(",
                       "void smb5_status_change_work(",
                       "irqreturn_t smb5_handle_usb_plugin("):
              start = source.index(name)

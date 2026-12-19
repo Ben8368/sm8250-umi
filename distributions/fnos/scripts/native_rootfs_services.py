@@ -250,7 +250,8 @@ def remove_docker_socket_autoactivation(root):
     want = inside(root, DOCKER_SOCKET_ENABLEMENT.parent) / DOCKER_SOCKET_ENABLEMENT.name
     if not want.is_symlink() or want.readlink() != DOCKER_SOCKET_TARGET:
         raise ValueError("Donor Docker socket enablement changed; review Docker startup policy")
-    # dockerd binds /run/docker.sock itself when dockermgr starts the service
+    # Also mask the socket in the image so a later preset or dependency
+    # cannot re-enable activation. dockerd binds /run/docker.sock itself
     # after storage is selected. The eager socket repeatedly activates a
     # service whose data-root ExecCondition is expected to skip on first boot.
     want.unlink()

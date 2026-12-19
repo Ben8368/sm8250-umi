@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import sys
 import tarfile
 
 from base_image import digest
@@ -19,9 +20,42 @@ AUDIO_UCM_FILES = {
     "HiFi.conf": "usr/share/alsa/ucm2/Xiaomi/umi/HiFi.conf",
 }
 VENUS_FIRMWARE = "qcom/sm8250/xiaomi/elish/venus.mbn"
+ZAP_RUNTIME = "qcom/sm8250/a650_zap.mbn"
+ZAP_UMI = "qcom/sm8250/xiaomi/umi/a650_zap.mbn"
+# This generic image reached PAS init and returned -EINVAL on Umi.
+ZAP_PAS_REJECTED = "0624d84e0ecc5e08dce55e33c4e0e34a4c1221bb8b9b2716c699a2cb79fe99de"
 REQUIRED_FIRMWARE = QCA6390_FIRMWARE | {
-    "qcom/sm8250/a650_zap.mbn", "qcom/a650_gmu.bin", "qcom/a650_sqe.fw", VENUS_FIRMWARE,
+    ZAP_RUNTIME, "qcom/a650_gmu.bin", "qcom/a650_sqe.fw", VENUS_FIRMWARE,
 }
+
+
+def check_umi_zap(archive, member):
+    """Check the monolithic ELF layout only. PAS still authenticates on-device."""
+    if not 52 <= member.size <= 1024 * 1024:
+        raise ValueError("Invalid Umi ZAP length")
+    with archive.extractfile(member) as stream:
+        blob = stream.read()
+    offset, = struct.unpack_from("<I", blob, 28)
+    stride, count = struct.unpack_from("<HH", blob, 42)
+    end = offset + count * stride
+    if (blob[:6] != b"\x7fELF\x01\x01" or offset < 52 or stride != 32
+            or count < 3 or end > len(blob)):
+        raise ValueError("Invalid Umi ZAP ELF32 table")
+    headers = list(struct.iter_unpack("<8I", blob[offset:end]))
+    if headers[0][0] == 1 or headers[0][4] < end:
+        raise ValueError("Invalid Umi ZAP metadata")
+    hashed = loaded = False
+    for kind, start, _, _, size, memory, flags, _ in headers:
+        if size and start + size > len(blob):
+            raise ValueError("Umi ZAP must include all segments in one MBN")
+        if flags & (7 << 24) == 2 << 24:
+            hashed |= size > 0
+        elif kind == 1 and size:
+            if memory < size:
+                raise ValueError("Invalid Umi ZAP load size")
+            loaded = True
+    if not hashed or not loaded:
+        raise ValueError("Incomplete Umi ZAP segments")
 
 
 def check_audio_firmware(archive, entries):
@@ -124,6 +158,13 @@ def install_firmware(root, filename, expected, audio=False, modem=False):
             if not member.isfile() or member.size == 0 or str(path) in entries:
                 raise ValueError(f"Firmware inputs must be unique, nonempty regular files: {member.name}")
             entries[str(path)] = member
+        # The flattened DTB and early initramfs both use the common name.
+        # Prefer the board-specific input from the same verified archive.
+        zap_source = ZAP_RUNTIME
+        if ZAP_UMI in entries:
+            check_umi_zap(archive, entries[ZAP_UMI])
+            zap_source = ZAP_UMI
+            entries[ZAP_RUNTIME] = entries[ZAP_UMI]
         if not REQUIRED_FIRMWARE <= entries.keys():
             raise ValueError(f"Firmware bundle missing {sorted(REQUIRED_FIRMWARE - entries.keys())}")
         if audio:
@@ -143,6 +184,10 @@ def install_firmware(root, filename, expected, audio=False, modem=False):
                 shutil.copyfileobj(payload, stream)
             target.chmod(0o644)
             manifest[name] = digest(target, "sha256")
+    if manifest[ZAP_RUNTIME] == ZAP_PAS_REJECTED:
+        print(f"WARNING: {zap_source} previously failed Umi GPU PAS initialization (-22). "
+              f"Supply the stock {ZAP_UMI} in the verified firmware archive.", file=sys.stderr)
     stash = inside(root, "etc/umi-build")
     stash.mkdir(exist_ok=True)
-    replace_file(stash / "firmware.json", json.dumps({"archive_sha256": expected, "files": manifest}, indent=2) + "\n")
+    record = {"archive_sha256": expected, "zap_source": zap_source, "files": manifest}
+    replace_file(stash / "firmware.json", json.dumps(record, indent=2) + "\n")

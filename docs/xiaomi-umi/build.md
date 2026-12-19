@@ -145,6 +145,8 @@ qca/htbtfw20.tlv
 qca/htnv20.bin
 ```
 
+如有本机原厂的完整 ZAP 固件，可在同一校验归档中提供 `qcom/sm8250/xiaomi/umi/a650_zap.mbn` 代替通用文件。两者同时存在时优先使用 Umi 版本。构建将其装到 DTB 指定的通用路径，核对 initramfs 与 RootFS 的字节，并在 `firmware.json` 中记录 `zap_source`。摘要相同不能证明设备安全固件接受该文件，需真机复查 GPU 初始化和渲染。
+
 构建记录固件归档和逐文件摘要。不复制 donor `/boot`，也不套用 U-Boot 或通用分区扩容逻辑。新镜像保持已审计的 Btrfs 顶层 ID 5 布局，并将同一根 UUID 写入 ABL 命令行、initramfs 和 fstab。
 
 本地编译和镜像组装可串联：

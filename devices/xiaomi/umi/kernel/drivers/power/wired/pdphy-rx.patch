@@ -1,0 +1,75 @@
+SPDX-License-Identifier: GPL-2.0
+Recheck a transient zero RX size only under verified buffer ownership.
+
+--- a/kernel/power/pmic_pdphy_receive.inc
++++ b/kernel/power/pmic_pdphy_receive.inc
+@@ -9,7 +9,8 @@
+ {
+ 	struct device *dev = pmic_typec_pdphy->dev;
+ 	struct pd_message msg = { 0 };
+-	unsigned int size = 0, rx_status = 0;
++	unsigned int size = 0, rx_status = 0, token = 0;
++	int rechecked = 0;
+ 	unsigned long flags;
+ 	int ret, ack_ret;
+ 
+@@ -19,6 +20,25 @@
+ 			  pmic_typec_pdphy->base + USB_PDPHY_RX_SIZE_REG, &size);
+ 	if (ret)
+ 		goto release_rx;
++
++	/* An RX IRQ can coincide with SIG_RX. Recheck zero exactly once
++	 * while the buffer still belongs to software, before the sole ACK.
++	 * No sleeps or polling under the lock. A reset or an unowned buffer
++	 * must never cause an old payload to be delivered to TCPM.
++	 */
++	if (!size) {
++		ret = regmap_read(pmic_typec_pdphy->regmap,
++				  pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, &token);
++		if (ret)
++			goto release_rx;
++		if (token & RX_BUFFER_TOKEN) {
++			rechecked = 1;
++			ret = regmap_read(pmic_typec_pdphy->regmap,
++					  pmic_typec_pdphy->base + USB_PDPHY_RX_SIZE_REG, &size);
++			if (ret)
++				goto release_rx;
++		}
++	}
+ 
+ 	/* Hardware encodes the wire length minus one. Never forward an unread
+ 	 * message on this error path, even if the register access succeeded.
+@@ -41,6 +61,14 @@
+ 	if (ret)
+ 		goto release_rx;
+ 
++	if (rechecked) {
++		ret = regmap_read(pmic_typec_pdphy->regmap,
++				  pmic_typec_pdphy->base + USB_PDPHY_RX_ACKNOWLEDGE_REG, &token);
++		if (!ret && (!(token & RX_BUFFER_TOKEN) || !msg.header ||
++			     size != sizeof(msg.header) + 4 * pd_header_cnt_le(msg.header)))
++			ret = -EINVAL;
++	}
++
+ release_rx:
+ 	/* Release both a consumed valid frame and a rejected invalid length.
+ 	 * An ACK failure must not turn either path into a successful receive.
+@@ -50,8 +78,8 @@
+ 	spin_unlock_irqrestore(&pmic_typec_pdphy->lock, flags);
+ 
+ 	if (ret || ack_ret) {
+-		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d ack_error=%d size=%u status=0x%x\n",
+-				     ret, ack_ret, size, rx_status);
++		dev_warn_ratelimited(dev, "umi-pdphy rx_error=%d ack_error=%d size=%u status=0x%x token=0x%x rechecked=%d\n",
++				     ret, ack_ret, size, rx_status, token, rechecked);
+ 		return;
+ 	}
+ 	/* A genuinely read zero header is evidence, not permission to bypass
+@@ -61,4 +89,7 @@
+ 		dev_warn_ratelimited(dev, "umi-pdphy zero_rx_header size=%u status=0x%x\n",
+ 				     size, rx_status);
+ 	tcpm_pd_receive(pmic_typec_pdphy->tcpm_port, &msg, TCPC_TX_SOP);
++	if (rechecked)
++		dev_info_ratelimited(dev, "umi-pdphy rx_recovered size=%u status=0x%x\n",
++				     size, rx_status);
+ }
