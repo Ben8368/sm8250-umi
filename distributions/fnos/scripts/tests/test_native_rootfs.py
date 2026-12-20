@@ -429,6 +429,21 @@ class NativeRootfsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "all segments"):
             firmware_policy.check_umi_zap(archive, member)
 
+    def test_known_rejected_zap_is_not_staged(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "test.tar"
+            with tarfile.open(bundle, "w") as archive:
+                for name in firmware_policy.REQUIRED_FIRMWARE:
+                    member = tarfile.TarInfo(name)
+                    member.size = 3
+                    archive.addfile(member, io.BytesIO(b"bad"))
+            with patch.object(firmware_policy, "ZAP_PAS_REJECTED", hashlib.sha256(b"bad").hexdigest()):
+                with self.assertRaisesRegex(ValueError, "known PAS-rejected"):
+                    firmware_policy.install_firmware(root, bundle, native.digest(bundle, "sha256"))
+            self.assertFalse((root / "usr/lib/firmware").exists())
+
     def test_audio_firmware_requires_stock_mdt_and_complete_split_segments(self):
         header = bytearray(52 + 2 * 32)
         header[:6] = b"\x7fELF\x01\x01"
