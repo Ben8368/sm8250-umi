@@ -24,6 +24,7 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_regdb import FILES as REGDB_FILES, install_regdb
+from native_rootfs_qcom_va import install_qcom_va, iris_enabled, verify_qcom_va
 from native_rootfs_startup import BLUEZ_DROPIN, BLUEZ_POLICY, configure_bluez
 from native_rootfs_services import (
     DOCKER_SOCKET_ENABLEMENT, DONOR_GETTY, DONOR_GETTY_WANT, DONOR_MODULE_REQUESTS,
@@ -238,7 +239,7 @@ def installed_donor_kernel_packages(root):
 
 
 def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=None,
-            bluez_deb=None, audio=False, modem_bin=None, regdb_deb=None):
+            bluez_deb=None, audio=False, modem_bin=None, regdb_deb=None, qcom_va_dir=None):
     userland_source = verify_iso_rootfs_archive(source_archive)
     address = inside(root, BLUETOOTH_ADDRESS_FILE)
     if address.is_symlink() or address.exists():
@@ -355,6 +356,7 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
     install_raid_glibc(root, raid_glibc)
     bluez = install_bluez(root, bluez_deb)
     regdb = install_regdb(root, regdb_deb)
+    qcom_va = install_qcom_va(root, qcom_va_dir) if qcom_va_dir else None
     policy = {"root_uuid": uuid, "userland_source": userland_source,
               "removed_donor_module_versions": module_versions,
               "original_fstab": original, "corrected_modes": mode_changes,
@@ -363,7 +365,7 @@ def prepare(root, source_archive, firmware, firmware_sha256, uuid, raid_glibc=No
               "donor_wsdd2_exec": f"/{WSD_DAEMON} -4", "apt_pinned_packages": held,
               "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
                              "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
-              "bluez": bluez, "wireless_regdb": regdb,
+              "bluez": bluez, "wireless_regdb": regdb, "qcom_va": qcom_va,
               "ota": "native OTA kernel activation is unverified; review the Umi OTA acceptance record"}
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
@@ -398,6 +400,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 if policy.get("userland_source") != locked_iso_rootfs_source():
                     raise ValueError("RootFS userland source does not match the locked fnOS UEFI ISO")
                 bluez = policy.get("bluez", {})
+                verify_qcom_va(guest, policy.get("qcom_va"), iris_enabled(kernel))
                 for name, expected in REGDB_FILES.values():
                     path = f"/{name}"
                     if guest.is_symlink(path) or guest.checksum("sha256", path) != expected:
@@ -562,6 +565,7 @@ if __name__ == "__main__":
     stage.add_argument("--raid-glibc", type=Path, help="use a cached copy of the pinned Debian ARM64 archive")
     stage.add_argument("--bluez-deb", type=Path, help="use a cached copy of the pinned BlueZ ARM64 archive")
     stage.add_argument("--regdb-deb", type=Path, help="use a cached copy of the pinned wireless-regdb archive")
+    stage.add_argument("--qcom-va-dir", type=Path, help="install a locally built qcom-va-driver")
     stage.add_argument("--audio", action="store_true", help="install ALSA UCM for the local Umi audio profile")
     stage.add_argument("--modem-bin", type=Path, help="install the LTE userspace from a local ARM64 build")
     seed = commands.add_parser("seed-subvolumes")
@@ -584,7 +588,7 @@ if __name__ == "__main__":
             if root == Path("/"):
                 raise ValueError("use a dedicated staging directory")
             prepare(root, args.source_archive, args.firmware, args.firmware_sha256, args.uuid,
-                    args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin, args.regdb_deb)
+                    args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin, args.regdb_deb, args.qcom_va_dir)
         elif args.command == "seed-subvolumes":
             seed_subvolumes(args.image, args.uuid)
         else:

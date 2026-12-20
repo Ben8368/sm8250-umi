@@ -65,6 +65,11 @@ mkdir "$out" source-inputs
 cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" source-inputs/
 fragments=("$out/native-display.config" "$kernel/drivers/storage/btrfs-built-in.config" "$kernel/drivers/wifi/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
 fragments+=("$kernel/drivers/power/wired/10-pd.config" "$kernel/drivers/power/wired/30-watchdog.config")
+video_driver=VIDEO_QCOM_VENUS
+if [[ $linux_version == 7.3.* ]]; then
+    fragments+=("$kernel/profiles/csot/video-iris-7.3.config")
+    video_driver=VIDEO_QCOM_IRIS
+fi
 if [[ $out == csot-out ]]; then
     fragments+=("$kernel/drivers/power/wired/20-pps.config" "$kernel/drivers/nfc/40-nfc.config")
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
@@ -124,7 +129,7 @@ if [[ $out == kernel-out ]]; then
     if grep -Eq '^CONFIG_(CHARGER_UMI_RX1619|UMI_RX_.*)=[ym]$' "$out/.config"; then
         echo 'Unexpected wireless charging driver' >&2; exit 1
     fi
-    for symbol in DRM_MSM VIDEO_QCOM_VENUS ATH11K_PCI BATTERY_QCOM_FG_UMI CHARGER_QCOM_SMB5_UMI \
+    for symbol in DRM_MSM "$video_driver" ATH11K_PCI BATTERY_QCOM_FG_UMI CHARGER_QCOM_SMB5_UMI \
         USB_CONFIGFS_NCM USB_CONFIGFS_ACM USB_ROLE_SWITCH USB_DWC3_DUAL_ROLE SCSI_UFS_QCOM EXT4_FS \
         SECURITY_APPARMOR OVERLAY_FS BRIDGE NETFILTER BTRFS_FS BTRFS_FS_POSIX_ACL; do
         grep -Eq "^CONFIG_${symbol}=[ym]$" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }

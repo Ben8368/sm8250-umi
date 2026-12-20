@@ -61,7 +61,7 @@ case ${FNOS_OFFLINE:-0} in
     1)
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
             || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} ]]; then
-            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ and wireless-regdb inputs.' >&2
+            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ and wireless-regdb inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
@@ -138,6 +138,20 @@ fi
 if [[ -n ${UMI_REGDB_DEB:-} ]]; then
     native_packages+=(--regdb-deb "$(realpath -e -- "$UMI_REGDB_DEB")")
 fi
+if grep -Eq '^CONFIG_VIDEO_QCOM_IRIS=[ym]$' "$kernel/.config"; then
+    if [[ -n ${UMI_QCOM_VA_SOURCE:-} ]]; then
+        qcom_va_source=$(realpath -e -- "$UMI_QCOM_VA_SOURCE")
+    else
+        [[ ${FNOS_OFFLINE:-0} != 1 ]] || { echo 'Offline Iris builds require UMI_QCOM_VA_SOURCE.' >&2; exit 2; }
+        qcom_va_source=$scratch/qcom-va-source.tar.gz
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 120 --output "$qcom_va_source" \
+            'https://deb.debian.org/debian/pool/main/q/qcom-va-driver/qcom-va-driver_1.1.0.orig.tar.gz'
+    fi
+    bash "$repo/devices/xiaomi/umi/userspace/qcom-va/build.sh" "$qcom_va_source" "$scratch/qcom-va" \
+        | tee "$scratch/qcom-va-build.log"
+    native_packages+=(--qcom-va-dir "$scratch/qcom-va")
+fi
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 ffmpeg_verify=()
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
@@ -160,6 +174,10 @@ else
 fi
 result=$scratch/output
 mkdir -- "$result"
+if [[ -d $scratch/qcom-va ]]; then
+    install -m644 -- "$scratch/qcom-va/build.json" "$result/qcom-va-build.json"
+    install -m644 -- "$scratch/qcom-va-build.log" "$result/qcom-va-build.log"
+fi
 UMI_NATIVE_BTRFS=1 bash "$scripts/build-boot-pair.sh" "$boot" "$staged" "$uuid" "$scratch/boot-work" "$scratch/kernel"
 release=$(< "$kernel/include/config/kernel.release")
 modules=$(realpath -m -- "$staged/lib/modules/$release")

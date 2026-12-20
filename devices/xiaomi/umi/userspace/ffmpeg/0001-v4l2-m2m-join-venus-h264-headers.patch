@@ -146,7 +146,7 @@ License: LGPL-2.1-or-later (same as the FFmpeg files patched here)
  
 +    if (avctx->codec_id == AV_CODEC_ID_H264 &&
 +        ioctl(s->fd, VIDIOC_QUERYCAP, &cap) == 0 &&
-+        !strncmp((const char *)cap.driver, "qcom-venus", sizeof(cap.driver))) {
++        (!strcmp((const char *)cap.driver, "qcom-venus") || !strcmp((const char *)cap.driver, "iris_driver"))) {
 +        priv->venus_first_frame = 1;
 +        priv->venus_header = av_packet_alloc();
 +        if (!priv->venus_header)
