@@ -30,6 +30,18 @@
 
 ## Umi 内核入口
 
+7.3 的 CSOT 配置启用 `CONFIG_VIDEO_QCOM_IRIS=m` 并关闭 Venus。设备树保留 `qcom,sm8250-venus`，由上游 Iris 匹配。6.18 保留原有 Venus 配置。可在设备上运行 `bash tools/verify/check-media-v4l2.sh` 检查实际 H.264 硬件编解码，fnOS 影视服务和 OpenCL 仍需单独验收。
+
+### Qualcomm VA-API
+
+启用 Iris 的原生 fnOS 镜像默认构建并安装 [qcom-va-driver 1.1.0](https://github.com/radxa-pkg/qcom-va-driver)，提供 `qcom` 驱动和 libva 的 `msm` 自动发现别名。源码归档及本地补丁的 SHA-256 由构建脚本校验，文件摘要写入 `/etc/umi-build/rootfs-policy.json`。Venus 镜像保持原有 VA-API 配置。
+
+Linux 构建机需安装 Meson、Ninja、pkg-config、patch、C/C++ 编译器、ARM64 的 libva、libdrm、EGL、GLES、GBM、Vulkan 开发库及 `glslangValidator`。x86_64 构建机还需 `aarch64-linux-gnu-gcc/g++`。Debian 12 可通过启用 arm64 multiarch 安装相应的 `:arm64` 开发包。驱动启用 GPU 复制和 Vulkan 后处理，CDSP 后处理未启用。离线构建设置 `UMI_QCOM_VA_SOURCE` 指向已锁定的 `qcom-va-driver_1.1.0.orig.tar.gz`。
+
+SM8250 的 Iris 在当前 7.3 内核中仅公布解码格式，尚无编码队列。上游驱动的解码顺序控制也尚未由该平台内核提供。本地补丁在控制不受支持时尝试显示顺序，含重排序的视频仍可能超时。Vulkan 后处理依赖目标机可用的 Vulkan 驱动和设备访问权限。SM8250 的 VA-API 和 fnOS 影视实际转码均待真机验证。
+
+安装后可在设备上运行 `sudo bash tools/verify/check-media-vaapi.sh h264`，或使用 `hevc` 参数。脚本分别报告编码、解码和缩放结果，任一失败返回非零。可用 `UMI_VAAPI_DEVICE` 指定 DRM render 节点。
+
 ```bash
 ./tools/build/kernel.sh query auto
 ./tools/build/kernel.sh query auto-6.18
@@ -147,6 +159,12 @@ qca/htnv20.bin
 ```
 
 如有本机原厂的完整 ZAP 固件，可在同一校验归档中提供 `qcom/sm8250/xiaomi/umi/a650_zap.mbn` 代替通用文件。两者同时存在时优先使用 Umi 版本。构建将其装到 DTB 指定的通用路径，核对 initramfs 与 RootFS 的字节，并在 `firmware.json` 中记录 `zap_source`。摘要相同不能证明设备安全固件接受该文件，需真机复查 GPU 初始化和渲染。
+
+已在 Umi 上出现 PAS 初始化失败的通用 ZAP 摘要会被构建拒绝。若持有有权使用的原厂 `a650_zap.mdt` 和 `a650_zap.b00` 至 `.b02`，可用以下命令重组为完整 MBN。工具保留签名段字节，输出输入及结果摘要。将结果放入上述 Umi 路径，并重新计算归档摘要。重组结果仍需真机 PAS 验证。
+
+```bash
+python3 distributions/fnos/scripts/assemble_umi_zap.py "$ZAP_DIRECTORY" "$NEW_ZAP_MBN"
+```
 
 构建记录固件归档和逐文件摘要。不复制 donor `/boot`，也不套用 U-Boot 或通用分区扩容逻辑。新镜像保持已审计的 Btrfs 顶层 ID 5 布局，并将同一根 UUID 写入 ABL 命令行、initramfs 和 fstab。
 

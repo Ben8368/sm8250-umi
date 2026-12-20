@@ -25,6 +25,8 @@
 | wifi-bluetooth | QCA6390 WiFi 与蓝牙 | 已实现待验证 | [蓝牙验收步骤](../flash-acceptance.md) | 原生 fnOS 的真机结果本仓库未记录（UNKNOWN）；外部 Debian 记录见文末 |
 | kernel-runtime-tuning | UFS Auto Hibern8 时钟请求、MGLRU 和公平调度修复 | 已实现待验证 | [逐项验收](../flash-acceptance.md#ufs内存回收与-cpu-调度) | 默认原生内核。AH8 时钟请求取决于控制器能力位和 quirk。三项真机验收均为 NOT RUN |
 | gpu-adreno650 | Adreno 650 渲染（Turnip） | 已实现待验证 | [RAM 探针](ram-probe.md) | RAM 探针可查 GPU 芯片 ID；默认 OPP 上限与热管理 UNKNOWN（R-004） |
+| iris-codec | Iris 视频解码 | 已实现待验证 | [构建说明](build.md#umi-内核入口)、[上游切换](https://github.com/torvalds/linux/commit/8f100f5896e1ccec3802dafd0f719627733c8183) | 7.3 默认 Iris 模块，SM8250 上游仅提供解码队列，真机和 fnOS 影视待验；6.18 保留 Venus。 |
+| qcom-vaapi | Qualcomm VA-API | 实验性 | [构建说明](build.md#qualcomm-va-api)、[上游驱动](https://github.com/radxa-pkg/qcom-va-driver) | Iris 镜像集成驱动及 Vulkan 后处理。SM8250 当前 Iris 仅有解码队列，解码顺序控制与真机后处理待验证。 |
 | venus-codec | Venus 视频编解码 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[overlay](../rootfs-overlays.md) | 发行版集成可选；OTA 后硬件转码失败；完整回归未通过 |
 | docker | Docker 与容器 | 实验性 | [OTA 实测](evidence/ota-20261202/README.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md)、[刷写验收](../flash-acceptance.md) | 2026-12-10 源码 `18a4575` 真机在用户配置存储后：`docker.service` active/running、Docker 28.2.2 API 可用、数据根 `/vol1/docker`、`overlay2`，0 镜像/容器；`docker.socket` inactive 且无 failed units。后续 `2eb66a4` 全量刷写后仍在首次配置、未选择存储空间，`dockermgr --prepare-docker-config` 退出 1 并跳过 daemon，属未配置门禁，未据此判 Docker 故障；未运行容器、拉取镜像或验证重启恢复 |
 | webdav-ftp | WebDAV 与 FTPS | 已实现待验证 | [已知问题](../known-issues.md)、[ISO 用户态验收](evidence/fnos-uefi-iso-boot-20261209/README.md) | `d64d056` L3：冷启动无 panic；手动及 WebUI 开启后服务 active，刷新后 UI 显示开启；点击曾报错，原因未明。5005/5006 返回 Basic challenge，HTTPS 证书匹配设备 `ca.crt`。5005 是明文 HTTP 且未重定向；未发送凭据，认证文件操作、客户端证书信任和 FTPS 未验证（R-002） |
