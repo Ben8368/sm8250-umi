@@ -40,8 +40,8 @@ if ! "${run[@]}" -y -hide_banner -nostdin -loglevel verbose \
     cat "$work/ffmpeg.log" >&2
     exit 1
 fi
-grep -E '\[OpenCL |qcom-venus|umi-media-venus|frames encoded' "$work/ffmpeg.log"
-grep -q "driver 'qcom-venus'" "$work/ffmpeg.log"
+grep -E '\[OpenCL |qcom-venus|iris_driver|umi-media-venus|frames encoded' "$work/ffmpeg.log"
+grep -Eq "driver '(qcom-venus|iris_driver)'" "$work/ffmpeg.log"
 test -s "$work/output.h264"
 frames=$("${run[@]}" -hide_banner -nostdin -loglevel error -xerror -progress pipe:1 \
     -f h264 -i "$work/output.h264" -f null - | awk -F= '$1 == "frame" { n = $2 } END { print n }')
@@ -49,7 +49,7 @@ if [[ $frames != 16 ]]; then
     echo "Expected 16 decoded frames, got ${frames:-none}." >&2
     exit 1
 fi
-printf 'OpenCL NV12 and Venus elementary stream verified, %s decoded frames.\n' "$frames"
+printf 'OpenCL NV12 and hardware elementary stream verified, %s decoded frames.\n' "$frames"
 
 # A valid elementary stream can still contain packet timestamps that the
 # HLS muxer rejects. Treat a non-monotonic DTS as a failure.
@@ -63,7 +63,7 @@ if ! "${run[@]}" -hide_banner -nostdin -loglevel verbose -xerror \
     cat "$work/ffmpeg.log" >&2
     exit 1
 fi
-grep -q "driver 'qcom-venus'" "$work/ffmpeg.log"
+grep -Eq "driver '(qcom-venus|iris_driver)'" "$work/ffmpeg.log"
 test -s "$work/segment-00000.ts"
 frames=$("${run[@]}" -hide_banner -nostdin -loglevel error -xerror -progress pipe:1 \
     -i "$work/video.m3u8" -map 0:v:0 -map 0:a:0 -f null - | awk -F= '$1 == "frame" { n = $2 } END { print n }')

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Validate and stage Umi firmware and optional audio/modem components."""
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import struct
-import sys
 import tarfile
 
 from base_image import digest
@@ -155,9 +155,9 @@ def install_firmware(root, filename, expected, audio=False, modem=False):
                 raise ValueError(f"Unexpected firmware path: {member.name}")
             if member.isdir():
                 continue
-            if not member.isfile() or member.size == 0 or str(path) in entries:
+            if not member.isfile() or member.size == 0 or path.as_posix() in entries:
                 raise ValueError(f"Firmware inputs must be unique, nonempty regular files: {member.name}")
-            entries[str(path)] = member
+            entries[path.as_posix()] = member
         # The flattened DTB and early initramfs both use the common name.
         # Prefer the board-specific input from the same verified archive.
         zap_source = ZAP_RUNTIME
@@ -167,6 +167,13 @@ def install_firmware(root, filename, expected, audio=False, modem=False):
             entries[ZAP_RUNTIME] = entries[ZAP_UMI]
         if not REQUIRED_FIRMWARE <= entries.keys():
             raise ValueError(f"Firmware bundle missing {sorted(REQUIRED_FIRMWARE - entries.keys())}")
+        # A successful copy cannot make a PAS-rejected image usable. Reject it
+        # before writing any staged firmware, including when supplied as Umi.
+        zap = entries[ZAP_RUNTIME]
+        with archive.extractfile(zap) as payload:
+            if hashlib.sha256(payload.read()).hexdigest() == ZAP_PAS_REJECTED:
+                raise ValueError(f"{zap_source} is a known PAS-rejected Umi ZAP image; "
+                                 f"supply a verified {ZAP_UMI}")
         if audio:
             check_audio_firmware(archive, entries)
         if modem:
@@ -184,9 +191,6 @@ def install_firmware(root, filename, expected, audio=False, modem=False):
                 shutil.copyfileobj(payload, stream)
             target.chmod(0o644)
             manifest[name] = digest(target, "sha256")
-    if manifest[ZAP_RUNTIME] == ZAP_PAS_REJECTED:
-        print(f"WARNING: {zap_source} previously failed Umi GPU PAS initialization (-22). "
-              f"Supply the stock {ZAP_UMI} in the verified firmware archive.", file=sys.stderr)
     stash = inside(root, "etc/umi-build")
     stash.mkdir(exist_ok=True)
     record = {"archive_sha256": expected, "zap_source": zap_source, "files": manifest}

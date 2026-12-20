@@ -1,0 +1,404 @@
+diff --git a/block/bio.c b/block/bio.c
+index d4ed8a135..e4bde2008 100644
+--- a/block/bio.c
++++ b/block/bio.c
+@@ -862,6 +862,8 @@ static int __bio_clone(struct bio *bio, struct bio *bio_src, gfp_t gfp)
+ 	bio->bi_bvec_gap_bit = bio_src->bi_bvec_gap_bit;
+ 	bio->bi_iter = bio_src->bi_iter;
+ 	bio->bi_io_vec = bio_src->bi_io_vec;
++	if (bio_flagged(bio_src, BIO_FULL_STRIPE_MERGE))
++		bio_set_flag(bio, BIO_FULL_STRIPE_MERGE);
+ 
+ 	if (bio->bi_bdev) {
+ 		if (bio->bi_bdev == bio_src->bi_bdev &&
+diff --git a/block/blk-core.c b/block/blk-core.c
+index 196bccf27..1289464dd 100644
+--- a/block/blk-core.c
++++ b/block/blk-core.c
+@@ -111,6 +111,7 @@ static const char *const blk_op_name[] = {
+ 	REQ_OP_NAME(WRITE_ZEROES),
+ 	REQ_OP_NAME(DRV_IN),
+ 	REQ_OP_NAME(DRV_OUT),
++	REQ_OP_NAME(UNUSED_HINT),
+ };
+ #undef REQ_OP_NAME
+ 
+@@ -705,9 +706,11 @@ static void __submit_bio(struct bio *bio)
+ static void __submit_bio_noacct(struct bio *bio)
+ {
+ 	struct bio_list bio_list_on_stack[2];
++	unsigned int noio_flag;
+ 
+ 	BUG_ON(bio->bi_next);
+ 
++	noio_flag = memalloc_noio_save();
+ 	bio_list_init(&bio_list_on_stack[0]);
+ 	current->bio_list = bio_list_on_stack;
+ 
+@@ -744,6 +747,7 @@ static void __submit_bio_noacct(struct bio *bio)
+ 	} while ((bio = bio_list_pop(&bio_list_on_stack[0])));
+ 
+ 	current->bio_list = NULL;
++	memalloc_noio_restore(noio_flag);
+ }
+ 
+ static void __submit_bio_noacct_mq(struct bio *bio)
+@@ -782,7 +786,18 @@ void submit_bio_noacct_nocheck(struct bio *bio, bool split)
+ 	 * while it is active, and then process them after it returned.
+ 	 */
+ 	if (current->bio_list) {
+-		if (split)
++		if (bio_flagged(bio, BIO_DELAYED)) {
++			bio_clear_flag(bio, BIO_DELAYED);
++			/*
++			 * Only bio based drivers sort the bios, see
++			 * __submit_bio_noacct(): put the bio in front of the
++			 * bios that were pending before current ->submit_bio.
++			 */
++			if (bio->bi_bdev->bd_disk->fops->submit_bio)
++				bio_list_add_head(&current->bio_list[1], bio);
++			else
++				bio_list_add(&current->bio_list[0], bio);
++		} else if (split)
+ 			bio_list_add_head(&current->bio_list[0], bio);
+ 		else
+ 			bio_list_add(&current->bio_list[0], bio);
+@@ -897,6 +912,10 @@ void submit_bio_noacct(struct bio *bio)
+ 		if (!q->limits.max_write_zeroes_sectors)
+ 			goto not_supported;
+ 		break;
++	case REQ_OP_UNUSED_HINT:
++		if (!blk_queue_unused_hint(q))
++			goto not_supported;
++		break;
+ 	case REQ_OP_ZONE_OPEN:
+ 	case REQ_OP_ZONE_CLOSE:
+ 	case REQ_OP_ZONE_RESET:
+@@ -1280,6 +1299,7 @@ void __blk_flush_plug(struct blk_plug *plug, bool from_schedule)
+ 	plug->cur_ktime = 0;
+ 	current->flags &= ~PF_BLOCK_TS;
+ }
++EXPORT_SYMBOL(__blk_flush_plug);
+ 
+ /**
+  * blk_finish_plug - mark the end of a batch of submitted I/O
+diff --git a/block/blk-lib.c b/block/blk-lib.c
+index e98aa4837..8bf4cf3a3 100644
+--- a/block/blk-lib.c
++++ b/block/blk-lib.c
+@@ -355,3 +355,74 @@ int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
+ 	return ret;
+ }
+ EXPORT_SYMBOL(blkdev_issue_secure_erase);
++
++/**
++ * blkdev_hint_unused - tell the device that a range of sectors is unused
++ * @bdev:	blockdev to issue the hint to
++ * @sector:	start sector
++ * @nr_sects:	number of sectors
++ * @gfp_mask:	memory allocation flags (for bio_alloc)
++ *
++ * Description:
++ *    Send REQ_OP_UNUSED_HINT bios for the range, so that a raid driver can
++ *    skip resync/recovery of space that the filesystem does not use.
++ *    Devices that do not support it are silently ignored.
++ */
++int blkdev_hint_unused(struct block_device *bdev, sector_t sector,
++		       sector_t nr_sects, gfp_t gfp_mask)
++{
++	struct request_queue *q;
++	unsigned int granularity, max_sectors;
++	struct bio *bio = NULL;
++	struct blk_plug plug;
++	sector_t start;
++	int ret = 0;
++
++	blk_start_plug(&plug);
++	q = bdev_get_queue(bdev);
++	if (!q) {
++		ret = -ENXIO;
++		goto out;
++	}
++	if (!blk_queue_unused_hint(q)) {
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	granularity = queue_logical_block_size(q) >> SECTOR_SHIFT;
++	start = __ALIGN_MASK(sector, (sector_t)(granularity - 1));
++	if (start != sector) {
++		if (start - sector < nr_sects)
++			nr_sects = sector + nr_sects - start;
++		else
++			nr_sects = 0;
++	}
++
++	max_sectors = round_down(round_down(UINT_MAX,
++			queue_logical_block_size(q)) >> SECTOR_SHIFT, granularity);
++
++	while (nr_sects) {
++		bio = blk_next_bio(bio, bdev, 0, REQ_OP_UNUSED_HINT, gfp_mask);
++		bio->bi_iter.bi_sector = start;
++		if (nr_sects > max_sectors) {
++			bio->bi_iter.bi_size = max_sectors << SECTOR_SHIFT;
++			nr_sects -= max_sectors;
++			start += max_sectors;
++		} else {
++			bio->bi_iter.bi_size = nr_sects << SECTOR_SHIFT;
++			nr_sects = 0;
++		}
++		cond_resched();
++	}
++
++	if (bio) {
++		ret = submit_bio_wait(bio);
++		if (ret == -EOPNOTSUPP)
++			ret = 0;
++		bio_put(bio);
++	}
++out:
++	blk_finish_plug(&plug);
++	return ret;
++}
++EXPORT_SYMBOL(blkdev_hint_unused);
+diff --git a/block/blk-merge.c b/block/blk-merge.c
+index 258a72607..d30d0c498 100644
+--- a/block/blk-merge.c
++++ b/block/blk-merge.c
+@@ -129,6 +129,8 @@ struct bio *bio_submit_split_bioset(struct bio *bio, unsigned int split_sectors,
+ 	bio_chain(split, bio);
+ 	trace_block_split(split, bio->bi_iter.bi_sector);
+ 	WARN_ON_ONCE(bio_zone_write_plugging(bio));
++	/* sort the remainder behind the bios submitted for @split */
++	bio_set_flag(bio, BIO_DELAYED);
+ 
+ 	if (should_fail_bio(bio))
+ 		bio_io_error(bio);
+@@ -205,6 +207,26 @@ struct bio *bio_split_discard(struct bio *bio, const struct queue_limits *lim,
+ 	return __bio_split_discard(bio, lim, nsegs, max_sectors);
+ }
+ 
++/*
++ * Unused hints carry no data, only a sector range, so they only have to be
++ * split at the max bio size, aligned to the logical block size.
++ */
++struct bio *blk_bio_unused_hint_split(struct bio *bio,
++		const struct queue_limits *lim, unsigned *nsegs)
++{
++	unsigned int granularity = lim->logical_block_size >> SECTOR_SHIFT;
++	unsigned int max_sectors;
++
++	*nsegs = 1;
++
++	max_sectors = round_down(bio_allowed_max_sectors(lim), granularity);
++	if (bio_sectors(bio) <= max_sectors)
++		return bio;
++
++	return bio_split(bio, max_sectors, GFP_NOIO,
++			 &bio->bi_bdev->bd_disk->bio_split);
++}
++
+ static inline unsigned int blk_boundary_sectors(const struct queue_limits *lim,
+ 						bool is_atomic)
+ {
+@@ -497,6 +519,7 @@ unsigned int blk_recalc_rq_segments(struct request *rq)
+ 	switch (bio_op(rq->bio)) {
+ 	case REQ_OP_DISCARD:
+ 	case REQ_OP_SECURE_ERASE:
++	case REQ_OP_UNUSED_HINT:
+ 		if (queue_max_discard_segments(rq->q) > 1) {
+ 			struct bio *bio = rq->bio;
+ 
+@@ -1098,10 +1121,10 @@ bool blk_attempt_plug_merge(struct request_queue *q, struct bio *bio,
+ 	rq_list_for_each(&plug->mq_list, rq) {
+ 		if (rq->q != q)
+ 			continue;
++		/* try every request of this queue in the plug, not only the first */
+ 		if (blk_attempt_bio_merge(q, rq, bio, nr_segs, false) ==
+ 		    BIO_MERGE_OK)
+ 			return true;
+-		break;
+ 	}
+ 	return false;
+ }
+diff --git a/block/blk-mq-debugfs.c b/block/blk-mq-debugfs.c
+index 6754d8f94..ce0cf1a39 100644
+--- a/block/blk-mq-debugfs.c
++++ b/block/blk-mq-debugfs.c
+@@ -102,6 +102,7 @@ static const char *const blk_queue_flag_name[] = {
+ 	QUEUE_FLAG_NAME(QOS_ENABLED),
+ 	QUEUE_FLAG_NAME(BIO_ISSUE_TIME),
+ 	QUEUE_FLAG_NAME(ZONED_QD1_WRITES),
++	QUEUE_FLAG_NAME(UNUSED_HINT),
+ };
+ #undef QUEUE_FLAG_NAME
+ 
+diff --git a/block/blk-mq.c b/block/blk-mq.c
+index b75733e17..ce43890d3 100644
+--- a/block/blk-mq.c
++++ b/block/blk-mq.c
+@@ -1398,16 +1398,8 @@ static void blk_add_rq_to_plug(struct blk_plug *plug, struct request *rq)
+ {
+ 	struct request *last = rq_list_peek(&plug->mq_list);
+ 
+-	if (!plug->rq_count) {
++	if (!plug->rq_count)
+ 		trace_block_plug(rq->q);
+-	} else if (plug->rq_count >= blk_plug_max_rq_count(plug) ||
+-		   (!blk_queue_nomerges(rq->q) &&
+-		    blk_rq_bytes(last) >= BLK_PLUG_FLUSH_SIZE)) {
+-		blk_mq_flush_plug_list(plug, false);
+-		blk_plug_invalidate_ts();
+-		last = NULL;
+-		trace_block_plug(rq->q);
+-	}
+ 
+ 	if (!plug->multiple_queues && last && last->q != rq->q)
+ 		plug->multiple_queues = true;
+diff --git a/block/blk.h b/block/blk.h
+index 694d3f94c..860b37d79 100644
+--- a/block/blk.h
++++ b/block/blk.h
+@@ -393,6 +393,8 @@ ssize_t part_timeout_store(struct device *, struct device_attribute *,
+ 
+ struct bio *bio_split_discard(struct bio *bio, const struct queue_limits *lim,
+ 		unsigned *nsegs);
++struct bio *blk_bio_unused_hint_split(struct bio *bio,
++		const struct queue_limits *lim, unsigned *nsegs);
+ struct bio *bio_split_write_zeroes(struct bio *bio,
+ 		const struct queue_limits *lim, unsigned *nsegs);
+ struct bio *bio_split_rw(struct bio *bio, const struct queue_limits *lim,
+@@ -457,6 +459,8 @@ static inline struct bio *__bio_split_to_limits(struct bio *bio,
+ 		return bio_split_discard(bio, lim, nr_segs);
+ 	case REQ_OP_WRITE_ZEROES:
+ 		return bio_split_write_zeroes(bio, lim, nr_segs);
++	case REQ_OP_UNUSED_HINT:
++		return blk_bio_unused_hint_split(bio, lim, nr_segs);
+ 	default:
+ 		/* other operations can't be split */
+ 		*nr_segs = 0;
+diff --git a/include/linux/bio.h b/include/linux/bio.h
+index bb3235497..d1932f6fb 100644
+--- a/include/linux/bio.h
++++ b/include/linux/bio.h
+@@ -70,6 +70,7 @@ static inline bool bio_has_data(struct bio *bio)
+ 	    bio->bi_iter.bi_size &&
+ 	    bio_op(bio) != REQ_OP_DISCARD &&
+ 	    bio_op(bio) != REQ_OP_SECURE_ERASE &&
++	    bio_op(bio) != REQ_OP_UNUSED_HINT &&
+ 	    bio_op(bio) != REQ_OP_WRITE_ZEROES)
+ 		return true;
+ 
+@@ -80,6 +81,7 @@ static inline bool bio_no_advance_iter(const struct bio *bio)
+ {
+ 	return bio_op(bio) == REQ_OP_DISCARD ||
+ 	       bio_op(bio) == REQ_OP_SECURE_ERASE ||
++	       bio_op(bio) == REQ_OP_UNUSED_HINT ||
+ 	       bio_op(bio) == REQ_OP_WRITE_ZEROES;
+ }
+ 
+@@ -198,6 +200,7 @@ static inline unsigned bio_segments(struct bio *bio)
+ 	switch (bio_op(bio)) {
+ 	case REQ_OP_DISCARD:
+ 	case REQ_OP_SECURE_ERASE:
++	case REQ_OP_UNUSED_HINT:
+ 	case REQ_OP_WRITE_ZEROES:
+ 		return 0;
+ 	default:
+diff --git a/include/linux/blk_types.h b/include/linux/blk_types.h
+index 98e21b4cb..e97e52be8 100644
+--- a/include/linux/blk_types.h
++++ b/include/linux/blk_types.h
+@@ -323,6 +323,21 @@ enum {
+ 	BIO_ZONE_WRITE_PLUGGING, /* bio handled through zone write plugging */
+ 	BIO_EMULATES_ZONE_APPEND, /* bio emulates a zone append operation */
+ 	BIO_COMPLETE_IN_TASK, /* complete bi_end_io() in task context */
++	/**
++	 * Make the bio be rearranged behind the other bios which are submitted
++	 * after it in current ->submit_bio.
++	 *
++	 * submit_bio_noacct() will sort bios by following order:
++	 * 1. bios to lower level.
++	 * 2. bios to same level.
++	 * 3. bios with BIO_DELAYED flags.
++	 * 4. bios submitted before current->make_request_fn.
++	 *
++	 * Note that bios with BIO_DELAYED flags will be sorted by
++	 * last-in-first-out order.
++	 */
++	BIO_DELAYED,
++	BIO_FULL_STRIPE_MERGE,     /* This bio should apply full stripe merge */
+ 	BIO_FLAG_LAST
+ };
+ 
+@@ -377,6 +392,8 @@ enum req_op {
+ 	REQ_OP_DRV_OUT		= (__force blk_opf_t)35,
+ 
+ 	REQ_OP_LAST		= (__force blk_opf_t)36,
++	/* Unused hint to raid driver */
++	REQ_OP_UNUSED_HINT	= (__force blk_opf_t)128,
+ };
+ 
+ /* Keep cmd_flag_name[] in sync with the definitions below */
+diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
+index b5d247474..e1af72e3f 100644
+--- a/include/linux/blkdev.h
++++ b/include/linux/blkdev.h
+@@ -679,6 +679,7 @@ enum {
+ 	QUEUE_FLAG_QOS_ENABLED,		/* qos is enabled */
+ 	QUEUE_FLAG_BIO_ISSUE_TIME,	/* record bio->issue_time_ns */
+ 	QUEUE_FLAG_ZONED_QD1_WRITES,	/* Limit zoned devices writes to QD=1 */
++	QUEUE_FLAG_UNUSED_HINT,		/* supports unused hint */
+ 	QUEUE_FLAG_MAX
+ };
+ 
+@@ -712,6 +713,7 @@ void blk_queue_flag_clear(unsigned int flag, struct request_queue *q);
+ #define blk_queue_pm_only(q)	atomic_read(&(q)->pm_only)
+ #define blk_queue_registered(q)	test_bit(QUEUE_FLAG_REGISTERED, &(q)->queue_flags)
+ #define blk_queue_sq_sched(q)	test_bit(QUEUE_FLAG_SQ_SCHED, &(q)->queue_flags)
++#define blk_queue_unused_hint(q) test_bit(QUEUE_FLAG_UNUSED_HINT, &(q)->queue_flags)
+ #define blk_queue_skip_tagset_quiesce(q) \
+ 	((q)->limits.features & BLK_FEAT_SKIP_TAGSET_QUIESCE)
+ #define blk_queue_disable_wbt(q)	\
+@@ -1189,6 +1191,9 @@ void __blkdev_issue_discard(struct block_device *bdev, sector_t sector,
+ int blkdev_issue_secure_erase(struct block_device *bdev, sector_t sector,
+ 		sector_t nr_sects, gfp_t gfp);
+ 
++extern int blkdev_hint_unused(struct block_device *bdev, sector_t sector,
++			      sector_t nr_sects, gfp_t gfp_mask);
++
+ #define BLKDEV_ZERO_NOUNMAP	(1 << 0)  /* do not free blocks */
+ #define BLKDEV_ZERO_NOFALLBACK	(1 << 1)  /* don't write explicit zeroes */
+ #define BLKDEV_ZERO_KILLABLE	(1 << 2)  /* interruptible by fatal signals */
+@@ -1220,6 +1225,17 @@ static inline int sb_issue_zeroout(struct super_block *sb, sector_t block,
+ 				    gfp_mask, 0);
+ }
+ 
++static inline int sb_hint_unused(struct super_block *sb, sector_t block,
++		sector_t nr_blocks, gfp_t gfp_mask)
++{
++	return blkdev_hint_unused(sb->s_bdev,
++				    block << (sb->s_blocksize_bits -
++					      SECTOR_SHIFT),
++				    nr_blocks << (sb->s_blocksize_bits -
++						  SECTOR_SHIFT),
++				    gfp_mask);
++}
++
+ static inline bool bdev_is_partition(struct block_device *bdev)
+ {
+ 	return bdev_partno(bdev) != 0;
+diff --git a/kernel/trace/blktrace.c b/kernel/trace/blktrace.c
+index 8cd2520b4..d9c38d20c 100644
+--- a/kernel/trace/blktrace.c
++++ b/kernel/trace/blktrace.c
+@@ -2199,6 +2199,9 @@ void blk_fill_rwbs(char *rwbs, blk_opf_t opf)
+ 		rwbs[i++] = 'W';
+ 		rwbs[i++] = 'Z';
+ 		break;
++	case REQ_OP_UNUSED_HINT:
++		rwbs[i++] = 'H';
++		break;
+ 	default:
+ 		rwbs[i++] = 'N';
+ 	}

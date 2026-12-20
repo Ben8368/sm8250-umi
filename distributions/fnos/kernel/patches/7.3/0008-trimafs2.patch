@@ -1,0 +1,3913 @@
+diff --git a/fs/trimafs2/Kconfig b/fs/trimafs2/Kconfig
+new file mode 100644
+index 000000000..e12ab73bb
+--- /dev/null
++++ b/fs/trimafs2/Kconfig
+@@ -0,0 +1,11 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config TRIMAFS2_FS
++	tristate "TRIM aggregate stacking filesystem"
++	depends on FS_TRIM_ACL && EXPORTFS
++	select FS_STACK
++	help
++	  飞牛 fnOS 的聚合堆叠文件系统(文件系统类型 "trimafs"). 上层是一棵
++	  内存目录树, root 用绝对路径 symlink 把下层目录挂成"桥", 桥下的
++	  对象全部转发到下层文件系统, 并支持 TRIM ACL 和 NFS 导出.
++
++	  不确定就选 N.
+diff --git a/fs/trimafs2/Makefile b/fs/trimafs2/Makefile
+new file mode 100644
+index 000000000..785ed175e
+--- /dev/null
++++ b/fs/trimafs2/Makefile
+@@ -0,0 +1,8 @@
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# Makefile for the TRIM aggregate stacking filesystem.
++#
++
++obj-$(CONFIG_TRIMAFS2_FS) += trimafs2.o
++
++trimafs2-y := super.o dentry.o inode.o file.o export.o
+diff --git a/fs/trimafs2/dentry.c b/fs/trimafs2/dentry.c
+new file mode 100644
+index 000000000..083e647df
+--- /dev/null
++++ b/fs/trimafs2/dentry.c
+@@ -0,0 +1,179 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TRIM aggregate stacking filesystem: dentry 操作
++ */
++#include <linux/slab.h>
++#include "internal.h"
++
++static void trimafs2_d_release(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	if (!di)
++		return;
++
++	if (WARN_ON_ONCE(di->pinned)) {
++		struct trimafs2_fs_info *fsi = dentry->d_sb->s_fs_info;
++
++		spin_lock(&fsi->pinned_lock);
++		if (di->pinned) {
++			list_del_init(&di->pinned_node);
++			di->pinned = false;
++		}
++		spin_unlock(&fsi->pinned_lock);
++	}
++
++	dentry->d_fsdata = NULL;
++	if (di->lower_dentry)
++		dput(di->lower_dentry);
++	if (di->branch)
++		trimafs2_branch_put(di->branch);
++	kfree(di);
++}
++
++/* 顶层桥的下层已失效: 拆掉桥, 更新父目录 */
++static void trimafs2_expire_top_bridge(struct dentry *dentry)
++{
++	struct inode *dir = d_inode(dentry->d_parent);
++
++	if (trimafs2_drop_top_branch(dentry) && dir) {
++		if (dir->i_nlink)
++			drop_nlink(dir);
++		inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
++	}
++}
++
++static int trimafs2_d_init(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di;
++
++	di = kzalloc(sizeof(*di), GFP_KERNEL);
++	if (!di)
++		return -ENOMEM;
++	di->dentry = dentry;
++	INIT_LIST_HEAD(&di->pinned_node);
++	dentry->d_fsdata = di;
++	return 0;
++}
++
++static int trimafs2_d_revalidate(struct inode *dir, const struct qstr *name,
++				 struct dentry *dentry, unsigned int flags)
++{
++	struct trimafs2_dentry_info *di;
++	struct path lower_path = {};
++	struct dentry *lower, *parent;
++	struct inode *inode, *lower_inode;
++	bool top;
++	int ret;
++
++	if (flags & LOOKUP_RCU)
++		return -ECHILD;
++
++	if (!trimafs2_has_lower(dentry)) {
++		struct path parent_path = {};
++		struct qstr this = *name;
++		struct dentry *child;
++
++		/* 上层对象, 或者桥下的负 dentry: 下层出现同名对象就作废 */
++		if (d_really_is_positive(dentry))
++			return 1;
++		parent = dget_parent(dentry);
++		if (!trimafs2_has_lower(parent)) {
++			dput(parent);
++			return 1;
++		}
++		trimafs2_get_lower_path(parent, &parent_path);
++		child = lookup_noperm_positive_unlocked(&this, parent_path.dentry);
++		path_put(&parent_path);
++		dput(parent);
++		if (IS_ERR(child))
++			return PTR_ERR(child) == -ENOENT;
++		dput(child);
++		return 0;
++	}
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	lower = lower_path.dentry;
++	di = TRIMAFS2_D(dentry);
++	top = di && di->pinned && di->lower_dentry && di->branch;
++
++	if (trimafs2_validate_lower_runtime_path(&lower_path)) {
++		if (top)
++			trimafs2_expire_top_bridge(dentry);
++		goto invalid;
++	}
++
++	if (dentry->d_flags & DCACHE_DISCONNECTED) {
++		inode = d_inode(dentry);
++		lower_inode = d_inode(lower);
++		if (!lower_inode)
++			goto invalid;
++		if (!trimafs2_inode_matches_lower(inode, trimafs2_dentry_branch_id(dentry), lower_inode))
++			goto invalid;
++		fsstack_copy_attr_all(inode, lower_inode);
++		fsstack_copy_inode_size(inode, lower_inode);
++		ret = inode->i_nlink != 0;
++		goto out;
++	}
++
++	if (d_unlinked(lower)) {
++		if (top)
++			trimafs2_expire_top_bridge(dentry);
++		goto invalid;
++	}
++
++	if ((lower->d_flags & DCACHE_OP_REVALIDATE) && !top) {
++		struct name_snapshot n = {};
++		struct dentry *lower_parent = dget_parent(lower);
++
++		take_dentry_name_snapshot(&n, lower);
++		ret = lower->d_op->d_revalidate(d_inode(lower_parent), &n.name, lower, flags);
++		release_dentry_name_snapshot(&n);
++		dput(lower_parent);
++		if (ret <= 0)
++			goto out;
++	}
++
++	ret = 1;
++	if (!d_inode(dentry))
++		goto out;
++
++	parent = dget_parent(dentry);
++	if (trimafs2_has_lower(parent)) {
++		struct dentry *lower_parent = dget_parent(lower);
++		struct trimafs2_dentry_info *pdi = TRIMAFS2_D(parent);
++
++		if (lower_parent != (pdi ? pdi->lower_dentry : NULL) ||
++		    !d_same_name(lower, lower_parent, name) || d_really_is_negative(lower)) {
++			dput(lower_parent);
++			dput(parent);
++			goto invalid;
++		}
++		dput(lower_parent);
++	}
++	dput(parent);
++
++	inode = d_inode(dentry);
++	lower_inode = d_inode(lower);
++	if (!inode || !lower_inode)
++		goto out;
++	if (!trimafs2_inode_matches_lower(inode, trimafs2_dentry_branch_id(dentry), lower_inode))
++		goto invalid;
++	fsstack_copy_attr_all(inode, lower_inode);
++	fsstack_copy_inode_size(inode, lower_inode);
++	if (!inode->i_nlink)
++		goto invalid;
++	goto out;
++
++invalid:
++	ret = 0;
++out:
++	path_put(&lower_path);
++	return ret;
++}
++
++const struct dentry_operations trimafs2_dops = {
++	.d_revalidate	= trimafs2_d_revalidate,
++	.d_init		= trimafs2_d_init,
++	.d_release	= trimafs2_d_release,
++};
+diff --git a/fs/trimafs2/export.c b/fs/trimafs2/export.c
+new file mode 100644
+index 000000000..f658d46de
+--- /dev/null
++++ b/fs/trimafs2/export.c
+@@ -0,0 +1,474 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TRIM aggregate stacking filesystem: 分支(桥)管理与 NFS 导出
++ *
++ * 文件句柄两种:
++ *   0xa1 上层内存对象: {gen, object_id}
++ *   0xa2 桥下对象:     {gen, 下层 fh_type, 下层 fh_len, branch_id, 下层句柄}
++ */
++#include <linux/slab.h>
++#include <linux/cred.h>
++#include <linux/user_namespace.h>
++#include "internal.h"
++
++struct trimafs2_decode_ctx {
++	struct trimafs2_branch *branch;
++	struct dentry *lower_root;
++};
++
++static int trimafs2_lower_acceptable(void *data, struct dentry *dentry)
++{
++	struct trimafs2_decode_ctx *ctx = data;
++	struct path path, root;
++
++	/* 非目录也要连通并在桥根之下(exportfs 会经 fh_to_parent 找回连通的 dentry) */
++	if (dentry->d_flags & DCACHE_DISCONNECTED)
++		return 0;
++	/* 已删除的目录不再接受; 非目录保留"打开后删除"仍可按句柄访问(和上游一致) */
++	if (d_is_dir(dentry) && d_unlinked(dentry))
++		return 0;
++
++	path.mnt = ctx->branch->lower_mnt;
++	path.dentry = dentry;
++	root.mnt = ctx->branch->lower_mnt;
++	root.dentry = ctx->lower_root;
++	return path_is_under(&path, &root);
++}
++
++/* 调用者持 xa_lock */
++static struct trimafs2_branch *trimafs2_branch_get_locked(struct trimafs2_fs_info *fsi,
++							  u64 branch_id,
++							  struct dentry **upper_dentry)
++{
++	struct trimafs2_branch *branch;
++
++	branch = xa_load(&fsi->branches, branch_id);
++	if (!branch || !refcount_inc_not_zero(&branch->refs))
++		return NULL;
++
++	if (upper_dentry) {
++		/* *upper_dentry 由调用者置 NULL */
++		if (branch->upper_dentry) {
++			spin_lock(&branch->upper_dentry->d_lock);
++			*upper_dentry = dget_dlock(branch->upper_dentry);
++			spin_unlock(&branch->upper_dentry->d_lock);
++		}
++		if (!*upper_dentry) {
++			refcount_dec(&branch->refs);
++			return NULL;
++		}
++	}
++	return branch;
++}
++
++static int trimafs2_encode_fh(struct inode *inode, u32 *fh, int *max_len,
++			      struct inode *parent)
++{
++	struct trimafs2_fs_info *fsi = TRIMAFS2_SB(inode->i_sb);
++	struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++	union trimafs2_fid *fid = (union trimafs2_fid *)fh;
++	const struct export_operations *nop;
++	struct trimafs2_dentry_info *di;
++	struct path lower_path = {};
++	struct dentry *alias, *lower;
++	int len = *max_len;
++	int lower_len = 0;
++	u64 branch_id;
++	int type;
++
++	if (!ii->branch_id) {
++		/* 上层内存对象 */
++		if (WARN_ON_ONCE(!ii->internal_id))
++			return FILEID_INVALID;
++		if (len < TRIMAFS2_FID_ROOT_WORDS) {
++			*max_len = TRIMAFS2_FID_ROOT_WORDS;
++			return FILEID_INVALID;
++		}
++		memset(fh, 0, TRIMAFS2_FID_ROOT_WORDS * sizeof(u32));
++		fid->root.gen = fsi->fh_gen;
++		fid->root.object_id = ii->internal_id;
++		*max_len = TRIMAFS2_FID_ROOT_WORDS;
++		return TRIMAFS2_FILEID_ROOT;
++	}
++
++	alias = d_find_alias(inode);
++	if (!alias)
++		alias = d_find_any_alias(inode);
++	if (!alias)
++		return -ESTALE;
++	di = TRIMAFS2_D(alias);
++	if (!di || !di->lower_dentry || !di->branch) {
++		dput(alias);
++		return -ESTALE;
++	}
++	branch_id = di->branch->branch_id;
++	trimafs2_get_lower_path(alias, &lower_path);
++	dput(alias);
++
++	lower = lower_path.dentry;
++	type = -ESTALE;
++	if ((d_is_dir(lower) && (lower->d_flags & DCACHE_DISCONNECTED)) || !d_inode(lower) ||
++	    !trimafs2_inode_matches_lower(inode, branch_id, d_inode(lower)))
++		goto out;
++
++	/* 下层必须能按句柄找回对象(非目录还要能找父目录) */
++	type = -EOPNOTSUPP;
++	nop = d_inode(lower)->i_sb->s_export_op;
++	if (!nop || !nop->encode_fh || !nop->fh_to_dentry ||
++	    (!d_is_dir(lower) && !nop->fh_to_parent))
++		goto out;
++
++	if (len <= TRIMAFS2_FID_LOWER_HDR_WORDS) {
++		/* 空间不够: 只算需要的长度 */
++		u32 probe[TRIMAFS2_FID_LOWER_FH_WORDS] = {};
++
++		lower_len = TRIMAFS2_FID_LOWER_FH_WORDS;
++		type = exportfs_encode_fh(lower, (struct fid *)probe, &lower_len,
++					  EXPORT_FH_CONNECTABLE);
++		if (type < 0)
++			goto out;
++		if (lower_len > TRIMAFS2_FID_LOWER_FH_WORDS) {
++			type = -EOVERFLOW;
++			goto out;
++		}
++		*max_len = lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS;
++		type = FILEID_INVALID;
++		goto out;
++	}
++
++	memset(fh, 0, TRIMAFS2_FID_LOWER_HDR_WORDS * sizeof(u32));
++	lower_len = min(len - TRIMAFS2_FID_LOWER_HDR_WORDS, TRIMAFS2_FID_LOWER_FH_WORDS);
++	type = exportfs_encode_fh(lower, (struct fid *)fid->lower.lower_fh, &lower_len,
++				  EXPORT_FH_CONNECTABLE);
++	if (type < 0)
++		goto out;
++	if (type == FILEID_INVALID) {
++		if (lower_len > TRIMAFS2_FID_LOWER_FH_WORDS) {
++			type = -EOVERFLOW;
++			goto out;
++		}
++		*max_len = lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS;
++		goto out;
++	}
++	if (lower_len < 1 || lower_len > TRIMAFS2_FID_LOWER_FH_WORDS) {
++		type = FILEID_INVALID;
++		goto out;
++	}
++	if (len < lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS) {
++		*max_len = lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS;
++		type = FILEID_INVALID;
++		goto out;
++	}
++
++	fid->lower.gen = fsi->fh_gen;
++	fid->lower.fh_type = type;
++	fid->lower.fh_len = lower_len;
++	fid->lower.branch_id = branch_id;
++	*max_len = lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS;
++	type = TRIMAFS2_FILEID_LOWER;
++out:
++	path_put(&lower_path);
++	return type;
++}
++
++void trimafs2_branch_put(struct trimafs2_branch *branch)
++{
++	if (branch && refcount_dec_and_test(&branch->refs)) {
++		mntput(branch->lower_mnt);
++		kfree(branch);
++	}
++}
++
++/* 下层 dentry → 上层 dentry: 目录沿路径逐级 lookup, 非目录建匿名 dentry */
++static struct dentry *trimafs2_map_lower_to_upper(struct trimafs2_branch *branch,
++						  struct dentry *upper_root,
++						  struct dentry *lower_root,
++						  struct dentry *lower)
++{
++	struct path path = { .mnt = branch->lower_mnt, .dentry = lower };
++	struct path root = { .mnt = branch->lower_mnt, .dentry = lower_root };
++	struct dentry **chain = NULL, **tmp;
++	struct dentry *d, *parent, *cur, *next;
++	int n = 0, cap = 0, i;
++
++	if (!d_is_dir(lower)) {
++		struct path lower_path = { .mnt = branch->lower_mnt, .dentry = lower };
++		struct dentry *dentry;
++		struct inode *inode;
++		int err;
++
++		/* 纵深防御: 下层对象必须在桥根之下 */
++		if (!path_is_under(&path, &root))
++			return ERR_PTR(-ESTALE);
++
++		inode = trimafs2_get_lower_inode(upper_root->d_sb, &lower_path, branch->branch_id);
++		if (IS_ERR(inode))
++			return ERR_CAST(inode);
++		dentry = d_alloc_anon(upper_root->d_sb);
++		if (!dentry) {
++			iput(inode);
++			return ERR_PTR(-ENOMEM);
++		}
++		err = trimafs2_set_lower(dentry, &lower_path, branch->branch_id);
++		if (err) {
++			dput(dentry);
++			iput(inode);
++			return ERR_PTR(err);
++		}
++		TRIMAFS2_D(dentry)->disconnected_nfs_path = trimafs2_is_nfs_path(upper_root);
++		dentry->d_flags |= DCACHE_DISCONNECTED;
++		d_instantiate(dentry, inode);
++		return dentry;
++	}
++
++	if (!path_is_under(&path, &root))
++		return ERR_PTR(-ESTALE);
++
++	/* 收集 lower 到 lower_root 之间的各级目录 */
++	d = dget(lower);
++	while (d != lower_root) {
++		if (IS_ROOT(d)) {
++			dput(d);
++			goto out_stale;
++		}
++		if (n == TRIMAFS2_MAX_DECODE_DEPTH) {
++			dput(d);
++			for (i = 0; i < n; i++)
++				dput(chain[i]);
++			kfree(chain);
++			return ERR_PTR(-E2BIG);
++		}
++		if (n == cap) {
++			cap = cap ? min(cap * 2, TRIMAFS2_MAX_DECODE_DEPTH) : 8;
++			tmp = krealloc(chain, cap * sizeof(*chain), GFP_KERNEL);
++			if (!tmp) {
++				dput(d);
++				for (i = 0; i < n; i++)
++					dput(chain[i]);
++				kfree(chain);
++				return ERR_PTR(-ENOMEM);
++			}
++			chain = tmp;
++		}
++		chain[n++] = d;
++		parent = dget_parent(d);
++		if (parent == d) {
++			dput(parent);
++			goto out_stale;
++		}
++		d = parent;
++	}
++	dput(d);
++
++	/* 倒过来, 从上层根往下逐级查找 */
++	for (i = 0; i < n / 2; i++) {
++		tmp = (struct dentry **)chain[i];
++		chain[i] = chain[n - 1 - i];
++		chain[n - 1 - i] = (struct dentry *)tmp;
++	}
++
++	cur = dget(upper_root);
++	for (i = 0; i < n; i++) {
++		struct trimafs2_dentry_info *di = TRIMAFS2_D(cur);
++		struct vfsmount *mnt = di && di->branch ? di->branch->lower_mnt : NULL;
++		struct name_snapshot name = {};
++
++		take_dentry_name_snapshot(&name, chain[i]);
++		next = lookup_noperm_unlocked(&name.name, cur);
++		release_dentry_name_snapshot(&name);
++		if (IS_ERR(next)) {
++			dput(cur);
++			cur = next;
++			break;
++		}
++		di = TRIMAFS2_D(next);
++		if (d_is_negative(next) || !di || !di->lower_dentry || !di->branch ||
++		    di->branch->branch_id != branch->branch_id || di->lower_dentry != chain[i] ||
++		    di->branch->lower_mnt != mnt) {
++			dput(next);
++			dput(cur);
++			cur = ERR_PTR(-ESTALE);
++			break;
++		}
++		dput(cur);
++		cur = next;
++	}
++	for (i = 0; i < n; i++)
++		dput(chain[i]);
++	kfree(chain);
++	return cur;
++
++out_stale:
++	for (i = 0; i < n; i++)
++		dput(chain[i]);
++	kfree(chain);
++	return ERR_PTR(-ESTALE);
++}
++
++static struct dentry *trimafs2_fh_to_dentry(struct super_block *sb, struct fid *fh,
++					    int fh_len, int fh_type)
++{
++	struct trimafs2_fs_info *fsi = TRIMAFS2_SB(sb);
++	union trimafs2_fid *fid = (union trimafs2_fid *)fh;
++	struct trimafs2_decode_ctx ctx = {};
++	struct path lower_root = {};
++	struct dentry *upper_root = NULL;
++	struct trimafs2_branch *branch;
++	struct dentry *lower, *ret;
++	int lower_len;
++
++	if (fh_type == TRIMAFS2_FILEID_ROOT) {
++		struct inode *inode;
++
++		if (fh_len < TRIMAFS2_FID_ROOT_WORDS || fid->root.gen != fsi->fh_gen)
++			return NULL;
++		inode = trimafs2_find_internal_inode(sb, fid->root.object_id);
++		if (!inode)
++			return NULL;
++		ret = d_find_alias(inode);
++		iput(inode);
++		return ret;
++	}
++	if (fh_type != TRIMAFS2_FILEID_LOWER)
++		return NULL;
++
++	if (fh_len < TRIMAFS2_FID_LOWER_HDR_WORDS || fid->lower.gen != fsi->fh_gen)
++		return NULL;
++	lower_len = fid->lower.fh_len;
++	if (lower_len < 1 || lower_len > TRIMAFS2_FID_LOWER_FH_WORDS ||
++	    lower_len + TRIMAFS2_FID_LOWER_HDR_WORDS > fh_len)
++		return NULL;
++
++	xa_lock(&fsi->branches);
++	branch = trimafs2_branch_get_locked(fsi, fid->lower.branch_id, &upper_root);
++	xa_unlock(&fsi->branches);
++	if (!branch)
++		return NULL;
++
++	ret = NULL;
++	if (!trimafs2_has_lower(upper_root))
++		goto out;
++	trimafs2_get_lower_path(upper_root, &lower_root);
++	if (lower_root.mnt != branch->lower_mnt || mnt_idmap(lower_root.mnt) != &nop_mnt_idmap)
++		goto out_path;
++
++	ctx.branch = branch;
++	ctx.lower_root = lower_root.dentry;
++	lower = exportfs_decode_fh(lower_root.mnt, (struct fid *)fid->lower.lower_fh,
++				   lower_len, fid->lower.fh_type,
++				   trimafs2_lower_acceptable, &ctx);
++	if (IS_ERR(lower)) {
++		ret = lower;
++		goto out_path;
++	}
++	if (!d_inode(lower) || d_is_negative(lower)) {
++		dput(lower);
++		goto out_path;
++	}
++	ret = trimafs2_map_lower_to_upper(branch, upper_root, lower_root.dentry, lower);
++	dput(lower);
++out_path:
++	path_put(&lower_root);
++out:
++	dput(upper_root);
++	trimafs2_branch_put(branch);
++	return ret;
++}
++
++int trimafs2_validate_lower_path(const struct path *lower_path)
++{
++	if (mnt_idmap(lower_path->mnt) != &nop_mnt_idmap ||
++	    !current_in_userns(lower_path->dentry->d_sb->s_user_ns))
++		return -EOPNOTSUPP;
++	return 0;
++}
++
++int trimafs2_validate_lower_runtime_path(const struct path *lower_path)
++{
++	if (mnt_idmap(lower_path->mnt) != &nop_mnt_idmap)
++		return -EOPNOTSUPP;
++	return 0;
++}
++
++struct trimafs2_branch *trimafs2_branch_get(struct super_block *sb, u64 branch_id)
++{
++	struct trimafs2_fs_info *fsi = TRIMAFS2_SB(sb);
++	struct trimafs2_branch *branch;
++
++	xa_lock(&fsi->branches);
++	branch = trimafs2_branch_get_locked(fsi, branch_id, NULL);
++	xa_unlock(&fsi->branches);
++	return branch;
++}
++
++int trimafs2_check_stack_depth(struct super_block *sb, const struct path *lower_path)
++{
++	struct super_block *lower_sb = lower_path->mnt->mnt_sb;
++
++	if (lower_sb == sb)
++		return -ELOOP;
++	if (lower_sb->s_stack_depth)
++		return -EOPNOTSUPP;
++	return 0;
++}
++
++int trimafs2_register_branch(struct dentry *upper_dentry, const struct path *lower_path,
++			     u64 branch_id)
++{
++	struct super_block *sb = upper_dentry->d_sb;
++	struct trimafs2_fs_info *fsi = TRIMAFS2_SB(sb);
++	struct trimafs2_branch *branch;
++	int err;
++
++	err = trimafs2_validate_lower_path(lower_path);
++	if (err)
++		return err;
++	err = trimafs2_check_stack_depth(sb, lower_path);
++	if (err)
++		return err;
++
++	branch = kzalloc(sizeof(*branch), GFP_KERNEL);
++	if (!branch)
++		return -ENOMEM;
++	refcount_set(&branch->refs, 1);
++	branch->sb = sb;
++	branch->branch_id = branch_id;
++	branch->upper_dentry = upper_dentry;
++	branch->lower_mnt = mntget(lower_path->mnt);
++
++	err = xa_insert(&fsi->branches, branch_id, branch, GFP_KERNEL);
++	if (err) {
++		trimafs2_branch_put(branch);
++		return err == -EBUSY ? -EEXIST : err;
++	}
++
++	spin_lock(&fsi->stack_depth_lock);
++	if (sb->s_stack_depth < 1)
++		sb->s_stack_depth = 1;
++	spin_unlock(&fsi->stack_depth_lock);
++	return 0;
++}
++
++void trimafs2_unregister_branch(struct super_block *sb, u64 branch_id)
++{
++	trimafs2_branch_put(xa_erase(&TRIMAFS2_SB(sb)->branches, branch_id));
++}
++
++void trimafs2_destroy_branches(struct super_block *sb)
++{
++	struct trimafs2_fs_info *fsi = TRIMAFS2_SB(sb);
++	struct trimafs2_branch *branch;
++	unsigned long index;
++
++	xa_for_each(&fsi->branches, index, branch) {
++		xa_erase(&fsi->branches, index);
++		trimafs2_branch_put(branch);
++	}
++	xa_destroy(&fsi->branches);
++}
++
++const struct export_operations trimafs2_export_ops = {
++	.encode_fh	= trimafs2_encode_fh,
++	.fh_to_dentry	= trimafs2_fh_to_dentry,
++	.flags		= EXPORT_OP_NOSUBTREECHK,
++};
+diff --git a/fs/trimafs2/file.c b/fs/trimafs2/file.c
+new file mode 100644
+index 000000000..78314b1bb
+--- /dev/null
++++ b/fs/trimafs2/file.c
+@@ -0,0 +1,644 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TRIM aggregate stacking filesystem: 文件操作
++ *
++ * 上层对象用 ramfs/libfs 的通用实现; 桥下对象打开一个下层 backing file,
++ * 所有读写转发给它(写法参照 overlayfs).
++ */
++#include <linux/slab.h>
++#include <linux/cred.h>
++#include <linux/uio.h>
++#include <linux/poll.h>
++#include <linux/fadvise.h>
++#include <linux/backing-file.h>
++#include <linux/splice.h>
++#include <linux/mm.h>
++#include "internal.h"
++
++/* fcntl(F_SETFL) 能改的标志 */
++#define TRIMAFS2_SETFL_MASK (O_APPEND | O_NONBLOCK | O_NDELAY | O_DIRECT | O_NOATIME)
++
++struct trimafs2_readdir_ctx {
++	struct dir_context ctx;
++	struct dir_context *caller;
++	struct file *file;
++	u64 branch_id;
++};
++
++int trimafs2_release(struct inode *inode, struct file *file)
++{
++	struct trimafs2_file_info *fi = file->private_data;
++
++	if (fi) {
++		if (fi->lower_file)
++			fput(fi->lower_file);
++		kfree(fi);
++		file->private_data = NULL;
++	}
++	return 0;
++}
++
++static void trimafs2_file_accessed(struct file *file)
++{
++	if (!(file->f_flags & O_NOATIME))
++		touch_atime(&file->f_path);
++}
++
++static bool trimafs2_filldir(struct dir_context *ctx, const char *name, int namelen,
++			     loff_t offset, u64 ino, unsigned int d_type)
++{
++	struct trimafs2_readdir_ctx *rctx = container_of(ctx, struct trimafs2_readdir_ctx, ctx);
++	struct dir_context *caller = rctx->caller;
++	bool ret;
++
++	if (namelen == 1 && name[0] == '.')
++		ino = file_inode(rctx->file)->i_ino;
++	else if (namelen == 2 && name[0] == '.' && name[1] == '.')
++		ino = d_parent_ino(rctx->file->f_path.dentry);
++	else if (ino)
++		ino = trimafs2_map_ino(rctx->file->f_path.dentry->d_sb, rctx->branch_id, ino);
++
++	caller->pos = ctx->pos;
++	ret = caller->actor(caller, name, namelen, offset, ino,
++			    d_type & (caller->dt_flags_mask | S_DT_MASK));
++	ctx->count = caller->count;
++	return ret;
++}
++
++int trimafs2_open(struct inode *inode, struct file *file)
++{
++	struct path lower_path = {};
++	struct trimafs2_file_info *fi;
++	const struct cred *cred;
++	struct file *lower_file;
++	int flags, err;
++
++	if (!trimafs2_has_lower(file->f_path.dentry))
++		return generic_file_open(inode, file);
++
++	fi = kzalloc(sizeof(*fi), GFP_KERNEL);
++	if (!fi)
++		return -ENOMEM;
++	file->private_data = fi;
++
++	trimafs2_get_lower_path(file->f_path.dentry, &lower_path);
++	flags = file->f_flags;
++	cred = current_cred();
++	err = trimafs2_validate_lower_runtime_path(&lower_path);
++	if (err)
++		goto out_err;
++
++	/* 不是属主就不许 O_NOATIME */
++	if (!inode_owner_or_capable(mnt_idmap(lower_path.mnt), d_inode(lower_path.dentry))) {
++		file->f_flags &= ~O_NOATIME;
++		flags &= ~O_NOATIME;
++	}
++	flags &= ~(O_CREAT | O_EXCL | O_NOCTTY);
++
++	lower_file = backing_file_open(file, flags, &lower_path, cred);
++	if (IS_ERR(lower_file)) {
++		err = PTR_ERR(lower_file);
++		goto out_err;
++	}
++	TRIMAFS2_F(file)->lower_file = lower_file;
++	path_put(&lower_path);
++	return 0;
++
++out_err:
++	path_put(&lower_path);
++	kfree(fi);
++	file->private_data = NULL;
++	return err;
++}
++
++int trimafs2_dir_open(struct inode *inode, struct file *file)
++{
++	struct path lower_path = {};
++	struct trimafs2_file_info *fi;
++	const struct cred *cred;
++	struct file *lower_file;
++	int flags, err;
++
++	if (!trimafs2_has_lower(file->f_path.dentry))
++		return dcache_dir_open(inode, file);
++
++	fi = kzalloc(sizeof(*fi), GFP_KERNEL);
++	if (!fi)
++		return -ENOMEM;
++	file->private_data = fi;
++
++	trimafs2_get_lower_path(file->f_path.dentry, &lower_path);
++	flags = file->f_flags;
++	cred = current_cred();
++	err = trimafs2_validate_lower_runtime_path(&lower_path);
++	if (err)
++		goto out_err;
++
++	/* 不是属主就不许 O_NOATIME */
++	if (!inode_owner_or_capable(mnt_idmap(lower_path.mnt), d_inode(lower_path.dentry))) {
++		file->f_flags &= ~O_NOATIME;
++		flags &= ~O_NOATIME;
++	}
++	flags &= ~(O_CREAT | O_EXCL | O_NOCTTY);
++
++	lower_file = dentry_open(&lower_path, flags, cred);
++	if (IS_ERR(lower_file)) {
++		err = PTR_ERR(lower_file);
++		goto out_err;
++	}
++	TRIMAFS2_F(file)->lower_file = lower_file;
++	path_put(&lower_path);
++	return 0;
++
++out_err:
++	path_put(&lower_path);
++	kfree(fi);
++	file->private_data = NULL;
++	return err;
++}
++
++int trimafs2_dir_release(struct inode *inode, struct file *file)
++{
++	if (!trimafs2_has_lower(file->f_path.dentry))
++		return dcache_dir_close(inode, file);
++	return trimafs2_release(inode, file);
++}
++
++/* 取下层文件, 并把上层 F_SETFL 改过的标志同步下去 */
++static struct file *trimafs2_real_file(struct file *file)
++{
++	struct file *real = trimafs2_lower_file(file);
++	unsigned int flags;
++	int err;
++
++	if (!real)
++		return NULL;
++	if (trimafs2_validate_lower_runtime_path(&real->f_path))
++		return ERR_PTR(-EOPNOTSUPP);
++
++	flags = file->f_flags;
++	if (!((flags ^ real->f_flags) & TRIMAFS2_SETFL_MASK))
++		return real;
++
++	flags &= TRIMAFS2_SETFL_MASK;
++	if ((flags & O_NOATIME) && !inode_owner_or_capable(file_mnt_idmap(real), file_inode(real))) {
++		spin_lock(&file->f_lock);
++		file->f_flags &= ~O_NOATIME;
++		file->f_iocb_flags = iocb_flags(file);
++		spin_unlock(&file->f_lock);
++		flags &= ~O_NOATIME;
++	}
++
++	err = -EPERM;
++	if (((flags ^ real->f_flags) & O_APPEND) && IS_APPEND(file_inode(real)))
++		goto out_err;
++	err = -EINVAL;
++	if ((flags & O_DIRECT) && !(real->f_mode & FMODE_CAN_ODIRECT))
++		goto out_err;
++	if (real->f_op->check_flags) {
++		err = real->f_op->check_flags(flags);
++		if (err)
++			goto out_err;
++	}
++
++	spin_lock(&real->f_lock);
++	real->f_flags = (real->f_flags & ~TRIMAFS2_SETFL_MASK) | flags;
++	real->f_iocb_flags = iocb_flags(real);
++	spin_unlock(&real->f_lock);
++	return real;
++
++out_err:
++	return ERR_PTR(err);
++}
++
++static int trimafs2_fsync(struct file *file, loff_t start, loff_t end, int datasync)
++{
++	struct file *real;
++
++	if (!trimafs2_lower_file(file))
++		return noop_fsync(file, start, end, datasync);
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	return vfs_fsync_range(real, start, end, datasync);
++}
++
++/* 写入后把下层的大小和时间同步上来 */
++static void trimafs2_file_modified(struct file *file)
++{
++	struct file *lower = trimafs2_lower_file(file);
++	struct inode *inode, *lower_inode;
++
++	if (!lower)
++		return;
++	inode = file_inode(file);
++	lower_inode = file_inode(lower);
++	fsstack_copy_inode_size(inode, lower_inode);
++	inode_set_atime_to_ts(inode, inode_get_atime(lower_inode));
++	inode_set_mtime_to_ts(inode, inode_get_mtime(lower_inode));
++	inode_set_ctime_to_ts(inode, inode_get_ctime(lower_inode));
++}
++
++static __poll_t trimafs2_poll(struct file *file, poll_table *wait)
++{
++	struct file *lower = trimafs2_lower_file(file);
++	struct file *real;
++
++	if (!lower || !lower->f_op->poll)
++		return DEFAULT_POLLMASK;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return EPOLLERR;
++	return vfs_poll(real, wait);
++}
++
++static int trimafs2_mmap(struct file *file, struct vm_area_struct *vma)
++{
++	struct backing_file_ctx ctx = {
++		.accessed = trimafs2_file_accessed,
++	};
++	struct file *real;
++
++	if (!trimafs2_lower_file(file))
++		return generic_file_mmap(file, vma);
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	ctx.cred = real->f_cred;
++	return backing_file_mmap(real, vma, &ctx);
++}
++
++static int trimafs2_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
++{
++	const struct cred *old_cred;
++	struct file *real;
++	int ret;
++
++	if (!trimafs2_lower_file(file))
++		return generic_fadvise(file, offset, len, advice);
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	old_cred = override_creds(real->f_cred);
++	ret = vfs_fadvise(real, offset, len, advice);
++	revert_creds(old_cred);
++	return ret;
++}
++
++static ssize_t trimafs2_read_iter(struct kiocb *iocb, struct iov_iter *iter)
++{
++	struct file *file = iocb->ki_filp;
++	struct backing_file_ctx ctx = {
++		.accessed = trimafs2_file_accessed,
++	};
++	struct file *real;
++
++	if (!trimafs2_lower_file(file))
++		return generic_file_read_iter(iocb, iter);
++	if (!iov_iter_count(iter))
++		return 0;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	ctx.cred = real->f_cred;
++	return backing_file_read_iter(real, iter, iocb, iocb->ki_flags, &ctx);
++}
++
++static long trimafs2_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct file *lower = trimafs2_lower_file(file);
++	struct file *real;
++	long ret;
++
++	if (!lower || !lower->f_op->unlocked_ioctl)
++		return -ENOTTY;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	if (!real->f_op->unlocked_ioctl)
++		return -ENOTTY;
++	ret = real->f_op->unlocked_ioctl(real, cmd, arg);
++	if (ret >= 0)
++		fsstack_copy_attr_all(file_inode(file), file_inode(real));
++	return ret;
++}
++
++#ifdef CONFIG_COMPAT
++static long trimafs2_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct file *lower = trimafs2_lower_file(file);
++	struct file *real;
++	long ret;
++
++	if (!lower || !lower->f_op->compat_ioctl)
++		return -ENOIOCTLCMD;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	if (!real->f_op->compat_ioctl)
++		return -ENOIOCTLCMD;
++	ret = real->f_op->compat_ioctl(real, cmd, arg);
++	if (ret >= 0)
++		fsstack_copy_attr_all(file_inode(file), file_inode(real));
++	return ret;
++}
++#endif
++
++static int trimafs2_flush(struct file *file, fl_owner_t id)
++{
++	struct file *lower = trimafs2_lower_file(file);
++	const struct cred *old_cred;
++	struct file *real;
++	int err;
++
++	if (!lower || !lower->f_op->flush)
++		return 0;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	if (!real->f_op->flush)
++		return 0;
++	old_cred = override_creds(real->f_cred);
++	err = real->f_op->flush(real, id);
++	revert_creds(old_cred);
++	return err;
++}
++
++static loff_t trimafs2_llseek(struct file *file, loff_t offset, int whence)
++{
++	struct file *real;
++	loff_t ret;
++
++	if (!trimafs2_lower_file(file)) {
++		if (d_is_dir(file->f_path.dentry))
++			return dcache_dir_lseek(file, offset, whence);
++		return generic_file_llseek(file, offset, whence);
++	}
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	real->f_pos = file->f_pos;
++	ret = vfs_llseek(real, offset, whence);
++	file->f_pos = real->f_pos;
++	return ret;
++}
++
++static void trimafs2_file_end_write(struct kiocb *iocb, ssize_t ret)
++{
++	if (ret > 0)
++		trimafs2_file_modified(iocb->ki_filp);
++}
++
++static ssize_t trimafs2_write_iter(struct kiocb *iocb, struct iov_iter *iter)
++{
++	struct file *file = iocb->ki_filp;
++	struct inode *inode = file_inode(file);
++	struct backing_file_ctx ctx = {
++		.end_write = trimafs2_file_end_write,
++	};
++	struct file *real;
++	ssize_t ret;
++
++	if (!trimafs2_lower_file(file))
++		return generic_file_write_iter(iocb, iter);
++	if (!iov_iter_count(iter))
++		return 0;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++
++	inode_lock(inode);
++	fsstack_copy_attr_all(inode, file_inode(real));
++	ctx.cred = real->f_cred;
++	ret = backing_file_write_iter(real, iter, iocb, iocb->ki_flags, &ctx);
++	inode_unlock(inode);
++	return ret;
++}
++
++static long trimafs2_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
++{
++	struct inode *inode = file_inode(file);
++	const struct cred *old_cred;
++	struct file *real;
++	long ret;
++
++	if (!trimafs2_lower_file(file))
++		return -EOPNOTSUPP;
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++
++	inode_lock(inode);
++	fsstack_copy_attr_all(inode, file_inode(real));
++	ret = file_remove_privs(file);
++	if (ret)
++		goto out_unlock;
++	old_cred = override_creds(real->f_cred);
++	ret = vfs_fallocate(real, mode, offset, len);
++	revert_creds(old_cred);
++	trimafs2_file_modified(file);
++out_unlock:
++	inode_unlock(inode);
++	return ret;
++}
++
++static int trimafs2_iterate_shared(struct file *file, struct dir_context *ctx)
++{
++	struct trimafs2_readdir_ctx rctx = {};
++	struct file *real;
++	int err;
++
++	if (!trimafs2_lower_file(file))
++		return dcache_readdir(file, ctx);
++
++	real = trimafs2_real_file(file);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++
++	rctx.ctx.actor = trimafs2_filldir;
++	rctx.ctx.pos = ctx->pos;
++	rctx.caller = ctx;
++	rctx.file = file;
++	rctx.branch_id = trimafs2_dentry_branch_id(file->f_path.dentry);
++	err = iterate_dir(real, &rctx.ctx);
++	ctx->pos = rctx.ctx.pos;
++	file->f_pos = real->f_pos;
++	if (!err)
++		inode_set_atime_to_ts(file_inode(file), inode_get_atime(file_inode(real)));
++	return err;
++}
++
++static ssize_t trimafs2_copy_file_range(struct file *file_in, loff_t pos_in,
++					struct file *file_out, loff_t pos_out,
++					size_t len, unsigned int flags)
++{
++	struct inode *inode_out = file_inode(file_out);
++	const struct cred *old_cred;
++	struct file *real_in, *real_out;
++	ssize_t ret;
++
++	if (!trimafs2_lower_file(file_in) || !trimafs2_lower_file(file_out))
++		return -EXDEV;
++
++	real_in = trimafs2_real_file(file_in);
++	if (IS_ERR(real_in))
++		return PTR_ERR(real_in);
++	real_out = trimafs2_real_file(file_out);
++	if (IS_ERR(real_out))
++		return PTR_ERR(real_out);
++
++	inode_lock(inode_out);
++	fsstack_copy_attr_all(inode_out, file_inode(real_out));
++	ret = file_remove_privs(file_out);
++	if (ret)
++		goto out_unlock;
++	old_cred = override_creds(real_out->f_cred);
++	ret = vfs_copy_file_range(real_in, pos_in, real_out, pos_out, len, flags);
++	revert_creds(old_cred);
++	if (ret > 0)
++		trimafs2_file_modified(file_out);
++out_unlock:
++	inode_unlock(inode_out);
++	return ret;
++}
++
++static ssize_t trimafs2_splice_read(struct file *in, loff_t *ppos, struct pipe_inode_info *pipe,
++				    size_t len, unsigned int flags)
++{
++	struct backing_file_ctx ctx = {
++		.accessed = trimafs2_file_accessed,
++	};
++	struct kiocb iocb = {};
++	struct file *real;
++	ssize_t ret;
++
++	if (!trimafs2_lower_file(in))
++		return filemap_splice_read(in, ppos, pipe, len, flags);
++
++	real = trimafs2_real_file(in);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++	init_sync_kiocb(&iocb, in);
++	iocb.ki_pos = *ppos;
++	ctx.cred = real->f_cred;
++	ret = backing_file_splice_read(real, &iocb, pipe, len, flags, &ctx);
++	*ppos = iocb.ki_pos;
++	return ret;
++}
++
++static loff_t trimafs2_remap_file_range(struct file *file_in, loff_t pos_in,
++					struct file *file_out, loff_t pos_out,
++					loff_t len, unsigned int remap_flags)
++{
++	struct inode *inode_out = file_inode(file_out);
++	const struct cred *old_cred;
++	struct file *real_in, *real_out;
++	loff_t ret;
++
++	if (!trimafs2_lower_file(file_in) || !trimafs2_lower_file(file_out))
++		return -EXDEV;
++
++	real_in = trimafs2_real_file(file_in);
++	if (IS_ERR(real_in))
++		return PTR_ERR(real_in);
++	real_out = trimafs2_real_file(file_out);
++	if (IS_ERR(real_out))
++		return PTR_ERR(real_out);
++
++	if (remap_flags & REMAP_FILE_DEDUP) {
++		old_cred = override_creds(real_out->f_cred);
++		ret = vfs_dedupe_file_range_one(real_in, pos_in, real_out, pos_out, len,
++						remap_flags);
++		revert_creds(old_cred);
++		return ret;
++	}
++
++	inode_lock(inode_out);
++	fsstack_copy_attr_all(inode_out, file_inode(real_out));
++	ret = file_remove_privs(file_out);
++	if (ret)
++		goto out_unlock;
++	old_cred = override_creds(real_out->f_cred);
++	ret = vfs_clone_file_range(real_in, pos_in, real_out, pos_out, len, remap_flags);
++	revert_creds(old_cred);
++	if (ret > 0)
++		trimafs2_file_modified(file_out);
++out_unlock:
++	inode_unlock(inode_out);
++	return ret;
++}
++
++static ssize_t trimafs2_splice_write(struct pipe_inode_info *pipe, struct file *out,
++				     loff_t *ppos, size_t len, unsigned int flags)
++{
++	struct inode *inode = file_inode(out);
++	struct backing_file_ctx ctx = {
++		.end_write = trimafs2_file_end_write,
++	};
++	struct kiocb iocb = {};
++	struct file *real;
++	ssize_t ret;
++
++	if (!trimafs2_lower_file(out))
++		return iter_file_splice_write(pipe, out, ppos, len, flags);
++
++	real = trimafs2_real_file(out);
++	if (IS_ERR(real))
++		return PTR_ERR(real);
++
++	ctx.cred = real->f_cred;
++	inode_lock(inode);
++	fsstack_copy_attr_all(inode, file_inode(real));
++	init_sync_kiocb(&iocb, out);
++	iocb.ki_pos = *ppos;
++	ret = backing_file_splice_write(pipe, real, &iocb, len, flags, &ctx);
++	*ppos = iocb.ki_pos;
++	inode_unlock(inode);
++	return ret;
++}
++
++const struct file_operations trimafs2_dir_fops = {
++	.llseek		= trimafs2_llseek,
++	.read		= generic_read_dir,
++	.iterate_shared	= trimafs2_iterate_shared,
++	.unlocked_ioctl	= trimafs2_unlocked_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl	= trimafs2_compat_ioctl,
++#endif
++	.open		= trimafs2_dir_open,
++	.release	= trimafs2_dir_release,
++	.fsync		= trimafs2_fsync,
++};
++
++const struct file_operations trimafs2_file_fops = {
++	.llseek		= trimafs2_llseek,
++	.read_iter	= trimafs2_read_iter,
++	.write_iter	= trimafs2_write_iter,
++	.poll		= trimafs2_poll,
++	.unlocked_ioctl	= trimafs2_unlocked_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl	= trimafs2_compat_ioctl,
++#endif
++	.mmap		= trimafs2_mmap,
++	.open		= trimafs2_open,
++	.flush		= trimafs2_flush,
++	.release	= trimafs2_release,
++	.fsync		= trimafs2_fsync,
++	.splice_write	= trimafs2_splice_write,
++	.splice_read	= trimafs2_splice_read,
++	.fallocate	= trimafs2_fallocate,
++	.copy_file_range = trimafs2_copy_file_range,
++	.remap_file_range = trimafs2_remap_file_range,
++	.fadvise	= trimafs2_fadvise,
++};
+diff --git a/fs/trimafs2/inode.c b/fs/trimafs2/inode.c
+new file mode 100644
+index 000000000..dc86575ba
+--- /dev/null
++++ b/fs/trimafs2/inode.c
+@@ -0,0 +1,1463 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TRIM aggregate stacking filesystem: inode 操作
++ *
++ * 上层(没有下层的)对象按 ramfs 处理; 桥及其下的对象全部转发到下层.
++ */
++#include <linux/slab.h>
++#include <linux/xattr.h>
++#include <linux/posix_acl.h>
++#include <linux/fileattr.h>
++#include <linux/backing-file.h>
++#include <linux/cred.h>
++#include <linux/pagemap.h>
++#include <linux/fiemap.h>
++#include "internal.h"
++
++static int trimafs2_internal_inode_test(struct inode *inode, void *opaque)
++{
++	struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++
++	return !ii->branch_id && ii->internal_id == *(u64 *)opaque;
++}
++
++static int trimafs2_inode_test(struct inode *inode, void *opaque)
++{
++	struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++	struct trimafs2_inode_key *key = opaque;
++
++	return ii->branch_id == key->branch_id &&
++	       ii->lower_dev == key->lower_dev &&
++	       ii->lower_ino == key->lower_ino &&
++	       ii->lower_generation == key->lower_generation &&
++	       ii->lower_type == key->lower_type;
++}
++
++static int trimafs2_inode_set(struct inode *inode, void *opaque)
++{
++	struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++	struct trimafs2_inode_key *key = opaque;
++
++	ii->internal_id = 0;
++	ii->branch_id = key->branch_id;
++	ii->lower_dev = key->lower_dev;
++	ii->lower_ino = key->lower_ino;
++	ii->lower_generation = key->lower_generation;
++	ii->lower_type = key->lower_type;
++	ii->lower_inode = key->lower_inode;
++	inode->i_ino = key->upper_ino;
++	inode->i_generation = key->lower_generation;
++	return 0;
++}
++
++static int trimafs2_tmpfile_open(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++static int trimafs2_fiemap(struct inode *inode, struct fiemap_extent_info *fieinfo,
++			   u64 start, u64 len)
++{
++	struct inode *lower_inode = TRIMAFS2_I(inode)->lower_inode;
++
++	if (!lower_inode || !lower_inode->i_op->fiemap)
++		return -EOPNOTSUPP;
++	return lower_inode->i_op->fiemap(lower_inode, fieinfo, start, len);
++}
++
++/* 下层对象已删除: 同步属性(含链接数) */
++static void trimafs2_copy_removed_lower_inode_attrs(struct inode *inode, struct inode *lower_inode)
++{
++	trimafs2_copy_lower_attrs(inode, lower_inode);
++	set_nlink(inode, lower_inode->i_nlink);
++}
++
++static void trimafs2_copy_lower_dir_attrs(struct inode *dir, struct dentry *lower_dir)
++{
++	if (!TRIMAFS2_I(dir)->branch_id)
++		return;
++	fsstack_copy_attr_all(dir, d_inode(lower_dir));
++	fsstack_copy_inode_size(dir, d_inode(lower_dir));
++}
++
++static const struct address_space_operations trimafs2_aops = {
++	.direct_IO	= noop_direct_IO,
++};
++
++static void trimafs2_init_inode_ops(struct inode *inode)
++{
++	switch (inode->i_mode & S_IFMT) {
++	case S_IFREG:
++		inode->i_op = &trimafs2_file_iops;
++		inode->i_fop = &trimafs2_file_fops;
++		inode->i_mapping->a_ops = &ram_aops;
++		break;
++	case S_IFDIR:
++		inode->i_op = &trimafs2_dir_iops;
++		inode->i_fop = &trimafs2_dir_fops;
++		inode->i_mapping->a_ops = &ram_aops;
++		break;
++	case S_IFLNK:
++		inode->i_op = &trimafs2_symlink_iops;
++		inode_nohighmem(inode);
++		break;
++	default:
++		inode->i_op = &trimafs2_special_iops;
++		init_special_inode(inode, inode->i_mode, inode->i_rdev);
++		break;
++	}
++}
++
++/*
++ * 路径第二级是名为 "nfs" 的上层内部目录(且至少三级)视为 NFS 共享路径, 这类路径
++ * getattr 时权限放开到 0777, 也不返回 ACL.
++ */
++bool trimafs2_is_nfs_path(const struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	const struct dentry *d, *l1, *l2, *l3;
++	unsigned int seq;
++	bool ret;
++
++	if ((dentry->d_flags & DCACHE_DISCONNECTED) && di)
++		return di->disconnected_nfs_path;
++
++retry:
++	rcu_read_lock();
++	seq = read_seqbegin(&rename_lock);
++	ret = false;
++	if (dentry) {
++		l1 = l2 = l3 = NULL;
++		d = dentry;
++		while (!IS_ROOT(d)) {
++			l3 = l2;
++			l2 = l1;
++			l1 = d;
++			d = d->d_parent;
++			if (!d)
++				break;
++		}
++		ret = l1 && l2 && l3 && l2->d_name.len == 3 && !memcmp(l2->d_name.name, "nfs", 3);
++		if (ret) {
++			/*
++			 * 第二级必须是上层内部目录(branch_id 为 0), 桥下用户自己建的
++			 * nfs 目录不算. RCU 下: dentry 和 inode 都经 RCU 释放, 用
++			 * d_inode_rcu 取; 并发 rename 由 rename_lock 重试, 其余过期值无害.
++			 */
++			const struct inode *inode = d_inode_rcu(l2);
++
++			ret = inode && !TRIMAFS2_I(inode)->branch_id;
++		}
++	}
++	if (read_seqretry(&rename_lock, seq)) {
++		rcu_read_unlock();
++		goto retry;
++	}
++	rcu_read_unlock();
++	return ret;
++}
++
++/* dentry 是否仍然代表 lower 这个下层对象 */
++static bool trimafs2_dentry_matches_lower(struct dentry *dentry, struct dentry *lower)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct inode *inode = d_inode(dentry);
++	struct inode *lower_inode = d_inode(lower);
++
++	if (!di || !di->lower_dentry || !di->branch)
++		return !lower_inode;
++	if (d_unlinked(lower) || di->lower_dentry != lower)
++		return false;
++	if (!inode)
++		return !lower_inode;
++	if (!lower_inode)
++		return false;
++	return trimafs2_inode_matches_lower(inode, di->branch->branch_id, lower_inode);
++}
++
++struct posix_acl *trimafs2_get_inode_acl(struct inode *inode, int type, bool rcu)
++{
++	struct trimafs2_dentry_info *di;
++	struct inode *lower_inode;
++	struct posix_acl *acl;
++	struct dentry *alias;
++
++	if (rcu)
++		return ERR_PTR(-ECHILD);
++
++	alias = d_find_any_alias(inode);
++	if (!alias)
++		return NULL;
++	di = TRIMAFS2_D(alias);
++	if (!di || !di->lower_dentry || !di->branch || !d_inode(di->lower_dentry)) {
++		dput(alias);
++		return NULL;
++	}
++	lower_inode = d_inode(di->lower_dentry);
++	if (!trimafs2_inode_matches_lower(inode, di->branch->branch_id, lower_inode)) {
++		dput(alias);
++		return ERR_PTR(-ESTALE);
++	}
++	if (trimafs2_is_nfs_path(alias)) {
++		dput(alias);
++		forget_cached_acl(inode, type);
++		return NULL;
++	}
++	acl = get_inode_acl(lower_inode, type);
++	dput(alias);
++	forget_cached_acl(inode, type);
++	return acl;
++}
++
++static int trimafs2_fileattr_get(struct dentry *dentry, struct file_kattr *fa)
++{
++	struct path lower_path = {};
++	int err = -ENOIOCTLCMD;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = vfs_fileattr_get(lower_path.dentry, fa);
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++static int trimafs2_readlink(struct dentry *dentry, char __user *buffer, int buflen)
++{
++	struct path lower_path = {};
++	int err = -EOPNOTSUPP;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = vfs_readlink(lower_path.dentry, buffer, buflen);
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++int trimafs2_get_trimacl_xattr_all(struct mnt_idmap *idmap, struct dentry *dentry, unsigned int flags,
++				   void __user *buffer, size_t buffer_size)
++{
++	struct path lower_path = {};
++	int err = -EPERM;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = trimacl_get_trimacl_xattr_all(mnt_idmap(lower_path.mnt), lower_path.dentry,
++						    flags, buffer, buffer_size);
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++static int trimafs2_xattr_get(const struct xattr_handler *handler, struct dentry *dentry,
++			      struct inode *inode, const char *name, void *value, size_t size)
++{
++	struct path lower_path = {};
++	int err = -EOPNOTSUPP;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = vfs_getxattr(mnt_idmap(lower_path.mnt), lower_path.dentry, name, value, size);
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++int trimafs2_set_acl(struct mnt_idmap *idmap, struct dentry *dentry, struct posix_acl *acl, int type)
++{
++	struct path lower_path = {};
++	int err = -EOPNOTSUPP;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = mnt_want_write(lower_path.mnt);
++		if (!err) {
++			err = set_posix_acl(mnt_idmap(lower_path.mnt), lower_path.dentry, type, acl);
++			mnt_drop_write(lower_path.mnt);
++		}
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++static int trimafs2_fileattr_set(struct mnt_idmap *idmap, struct dentry *dentry,
++				 struct file_kattr *fa)
++{
++	struct path lower_path = {};
++	int err = -ENOIOCTLCMD;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = mnt_want_write(lower_path.mnt);
++		if (!err) {
++			err = vfs_fileattr_set(mnt_idmap(lower_path.mnt), lower_path.dentry, fa);
++			mnt_drop_write(lower_path.mnt);
++			if (!err)
++				fsstack_copy_attr_all(d_inode(dentry), d_inode(lower_path.dentry));
++		}
++		path_put(&lower_path);
++	}
++	return err;
++}
++
++int trimafs2_trim_access_delete(struct mnt_idmap *idmap, struct dentry *dentry,
++				struct trim_access_t *ta)
++{
++	struct path lower_path = {};
++	int err;
++
++	if (!trimafs2_has_lower(dentry))
++		return trim_access_delete(idmap, dentry, ta);
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = trim_access_delete(mnt_idmap(lower_path.mnt), lower_path.dentry, ta);
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_get_permission(struct mnt_idmap *idmap, struct dentry *dentry,
++			    struct trim_access_t *ta)
++{
++	struct path lower_path = {};
++	int err;
++
++	if (!trimafs2_has_lower(dentry))
++		return get_permission(idmap, dentry, ta);
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = get_permission(mnt_idmap(lower_path.mnt), lower_path.dentry, ta);
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_trim_access(struct mnt_idmap *idmap, struct dentry *dentry, int mode,
++			 struct trim_access_t *ta)
++{
++	struct path lower_path = {};
++	int err;
++
++	if (!trimafs2_has_lower(dentry))
++		return trim_access(idmap, dentry, mode, ta);
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = trim_access(mnt_idmap(lower_path.mnt), lower_path.dentry, mode, ta);
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_is_trimacl(struct dentry *dentry)
++{
++	struct path lower_path = {};
++	int ret = 1;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		ret = is_trimacl(lower_path.dentry);
++		path_put(&lower_path);
++	}
++	return ret;
++}
++
++static int trimafs2_xattr_set(const struct xattr_handler *handler, struct mnt_idmap *idmap,
++			      struct dentry *dentry, struct inode *inode, const char *name,
++			      const void *value, size_t size, int flags)
++{
++	struct path lower_path = {};
++	int err = -EOPNOTSUPP;
++
++	if (!trimafs2_has_lower(dentry))
++		return err;
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = mnt_want_write(lower_path.mnt);
++	if (err)
++		goto out;
++	if (value)
++		err = vfs_setxattr(mnt_idmap(lower_path.mnt), lower_path.dentry, name, value,
++				   size, flags);
++	else
++		err = vfs_removexattr(mnt_idmap(lower_path.mnt), lower_path.dentry, name);
++	mnt_drop_write(lower_path.mnt);
++	if (!err && inode)
++		fsstack_copy_attr_all(inode, d_inode(lower_path.dentry));
++out:
++	path_put(&lower_path);
++	return err;
++}
++
++ssize_t trimafs2_listxattr(struct dentry *dentry, char *buffer, size_t size)
++{
++	struct path lower_path = {};
++	ssize_t ret = 0;
++
++	if (trimafs2_has_lower(dentry)) {
++		trimafs2_get_lower_path(dentry, &lower_path);
++		ret = vfs_listxattr(lower_path.dentry, buffer, size);
++		path_put(&lower_path);
++	}
++	return ret;
++}
++
++int trimafs2_trimacl_permission(struct mnt_idmap *idmap, struct dentry *dentry, int mask)
++{
++	struct path lower_path = {};
++	int err;
++
++	if (!trimafs2_has_lower(dentry))
++		return generic_permission(idmap, d_inode(dentry), mask);
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = trimafs2_validate_lower_runtime_path(&lower_path);
++	if (!err) {
++		if (IS_SB_TRIMACL(d_inode(lower_path.dentry)))
++			err = trim_permission(mnt_idmap(lower_path.mnt), lower_path.dentry, mask);
++		else
++			err = inode_permission(mnt_idmap(lower_path.mnt),
++					       d_inode(lower_path.dentry), mask);
++	}
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
++{
++	struct path lower_path = {};
++	struct inode *lower_inode;
++	struct dentry *alias;
++	u64 branch_id;
++	int err;
++
++	if (!TRIMAFS2_I(inode)->branch_id)
++		return generic_permission(idmap, inode, mask);
++	if (mask & MAY_NOT_BLOCK)
++		return -ECHILD;
++
++	alias = d_find_any_alias(inode);
++	if (!alias)
++		return -ESTALE;
++	if (!trimafs2_has_lower(alias)) {
++		dput(alias);
++		return -ESTALE;
++	}
++	branch_id = TRIMAFS2_D(alias)->branch->branch_id;
++	trimafs2_get_lower_path(alias, &lower_path);
++	dput(alias);
++
++	err = trimafs2_validate_lower_runtime_path(&lower_path);
++	if (err)
++		goto out;
++	lower_inode = d_inode(lower_path.dentry);
++	if (!lower_inode || !trimafs2_inode_matches_lower(inode, branch_id, lower_inode)) {
++		path_put(&lower_path);
++		return -ESTALE;
++	}
++	err = inode_permission(mnt_idmap(lower_path.mnt), lower_inode, mask);
++out:
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_trim_acl_to_mode(struct mnt_idmap *idmap, struct dentry *dentry, struct kstat *stat)
++{
++	struct path lower_path = {};
++	int err = 0;
++
++	if (!trimafs2_has_lower(dentry)) {
++		stat->mode = d_inode(dentry)->i_mode;
++		return 0;
++	}
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	if (trimafs2_is_nfs_path(dentry))
++		stat->mode |= 0777;
++	else if (IS_SB_TRIMACL(d_inode(lower_path.dentry)))
++		err = trim_to_mode(mnt_idmap(lower_path.mnt), lower_path.dentry, stat);
++	path_put(&lower_path);
++	return err;
++}
++
++static const char *trimafs2_get_link(struct dentry *dentry, struct inode *inode,
++				     struct delayed_call *done)
++{
++	struct path lower_path;
++	const char *link;
++
++	if (!dentry)
++		return ERR_PTR(-ECHILD);
++	if (!trimafs2_has_lower(dentry))
++		return page_get_link(dentry, inode, done);
++
++	lower_path = (struct path){};
++	trimafs2_get_lower_path(dentry, &lower_path);
++	if (trimafs2_validate_lower_runtime_path(&lower_path))
++		link = ERR_PTR(-EOPNOTSUPP);
++	else
++		link = vfs_get_link(lower_path.dentry, done);
++	path_put(&lower_path);
++	return link;
++}
++
++int trimafs2_getattr(struct mnt_idmap *idmap, const struct path *path, struct kstat *stat,
++		     u32 request_mask, unsigned int query_flags)
++{
++	struct dentry *dentry = path->dentry;
++	struct inode *inode = d_inode(dentry);
++	struct kstat lower_stat;
++	struct path lower_path;
++	int err;
++
++	if (!trimafs2_has_lower(dentry)) {
++		generic_fillattr(idmap, request_mask, inode, stat);
++		stat->blocks = inode->i_mapping->nrpages << (PAGE_SHIFT - 9);
++		return 0;
++	}
++
++	lower_stat = (struct kstat){};
++	lower_path = (struct path){};
++	trimafs2_get_lower_path(dentry, &lower_path);
++	err = vfs_getattr_nosec(&lower_path, &lower_stat, request_mask, query_flags);
++	if (!err) {
++		*stat = lower_stat;
++		trimafs2_copy_lower_attrs(inode, d_inode(lower_path.dentry));
++		generic_fillattr(idmap, request_mask, inode, stat);
++		stat->blocks = lower_stat.blocks;
++		if (trimafs2_is_nfs_path(path->dentry))
++			stat->mode |= 0777;
++	}
++	path_put(&lower_path);
++	return err;
++}
++
++int trimafs2_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *ia)
++{
++	struct inode *inode = d_inode(dentry);
++	struct inode *lower_inode;
++	int err;
++
++	if (!trimafs2_has_lower(dentry))
++		return simple_setattr(idmap, dentry, ia);
++
++	struct path lower_path = {};
++	struct iattr lower_ia = *ia;
++
++	trimafs2_get_lower_path(dentry, &lower_path);
++	lower_inode = d_inode(lower_path.dentry);
++
++	if (lower_ia.ia_valid & ATTR_FILE) {
++		struct file *lower_file = lower_ia.ia_file ?
++					  trimafs2_lower_file(lower_ia.ia_file) : NULL;
++
++		if (lower_file)
++			lower_ia.ia_file = lower_file;
++		else
++			lower_ia.ia_valid &= ~ATTR_FILE;
++	}
++	/* 去 suid/sgid 由下层自己根据 ATTR_KILL_* 处理 */
++	if (lower_ia.ia_valid & (ATTR_KILL_SUID | ATTR_KILL_SGID))
++		lower_ia.ia_valid &= ~ATTR_MODE;
++
++	err = mnt_want_write(lower_path.mnt);
++	if (err)
++		goto out;
++	inode_lock(lower_inode);
++	err = notify_change(mnt_idmap(lower_path.mnt), lower_path.dentry, &lower_ia, NULL);
++	inode_unlock(lower_inode);
++	mnt_drop_write(lower_path.mnt);
++	if (!err)
++		trimafs2_copy_lower_attrs(inode, lower_inode);
++out:
++	path_put(&lower_path);
++	return err;
++}
++
++static int trimafs2_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct dentry *old_dentry,
++			   struct inode *new_dir, struct dentry *new_dentry, unsigned int flags)
++{
++	struct path old_parent_path = {}, new_parent_path = {};
++	struct renamedata rd = {};
++	struct dentry *lower_old_dir, *lower_new_dir, *lower_old, *lower_new;
++	struct inode *victim = NULL;
++	bool is_dir;
++	int err;
++
++	if (flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT))
++		return -EINVAL;
++
++	if (trimafs2_has_lower(old_dentry->d_parent) || trimafs2_has_lower(new_dentry->d_parent)) {
++		/* 下层改名: 只能在同一个分支内 */
++		if (!trimafs2_has_lower(old_dentry->d_parent) ||
++		    !trimafs2_has_lower(new_dentry->d_parent))
++			return -EXDEV;
++
++		trimafs2_get_lower_path(old_dentry->d_parent, &old_parent_path);
++		trimafs2_get_lower_path(new_dentry->d_parent, &new_parent_path);
++		lower_old_dir = old_parent_path.dentry;
++		lower_new_dir = new_parent_path.dentry;
++		err = -EXDEV;
++		if (old_parent_path.mnt != new_parent_path.mnt ||
++		    trimafs2_dentry_branch_id(old_dentry->d_parent) !=
++		    trimafs2_dentry_branch_id(new_dentry->d_parent))
++			goto out_put;
++
++		err = mnt_want_write(old_parent_path.mnt);
++		if (err)
++			goto out_put;
++
++		{
++			struct qstr name = new_dentry->d_name;
++
++			err = -ENOENT;
++			if (!trimafs2_has_lower(old_dentry))
++				goto out_drop_write;
++			lower_old = dget(TRIMAFS2_D(old_dentry)->lower_dentry);
++			rd.mnt_idmap = mnt_idmap(old_parent_path.mnt);
++			rd.old_parent = lower_old_dir;
++			rd.new_parent = lower_new_dir;
++			rd.flags = flags;
++			err = start_renaming_dentry(&rd, 0, lower_old, &name);
++			dput(lower_old);
++			if (err)
++				goto out_drop_write;
++		}
++		lower_old = rd.old_dentry;
++		lower_new = rd.new_dentry;
++		err = -ESTALE;
++		if (d_is_negative(lower_old) ||
++		    !trimafs2_dentry_matches_lower(old_dentry, lower_old) ||
++		    !d_same_name(lower_old, lower_old_dir, &old_dentry->d_name) ||
++		    !trimafs2_dentry_matches_lower(new_dentry, lower_new) ||
++		    !d_same_name(lower_new, lower_new_dir, &new_dentry->d_name))
++			goto out_unlock;
++
++		if (!(flags & RENAME_EXCHANGE) && d_inode(new_dentry)) {
++			victim = igrab(d_inode(lower_new));
++			if (!victim)
++				goto out_unlock;
++		}
++
++		rd.mnt_idmap = mnt_idmap(old_parent_path.mnt);
++		rd.old_parent = lower_old_dir;
++		rd.old_dentry = lower_old;
++		rd.new_parent = lower_new_dir;
++		rd.new_dentry = lower_new;
++		rd.flags = flags;
++		err = vfs_rename(&rd);
++		if (err)
++			goto out_iput;
++
++		if (flags & RENAME_EXCHANGE) {
++			trimafs2_copy_lower_attrs(d_inode(old_dentry), d_inode(lower_old));
++			if (d_inode(new_dentry))
++				trimafs2_copy_lower_attrs(d_inode(new_dentry), d_inode(lower_new));
++		} else if (d_inode(new_dentry)) {
++			if (d_is_dir(new_dentry))
++				clear_nlink(d_inode(new_dentry));
++			else
++				trimafs2_copy_removed_lower_inode_attrs(d_inode(new_dentry), victim);
++		}
++		trimafs2_copy_lower_dir_attrs(old_dir, lower_old_dir);
++		if (new_dir != old_dir)
++			trimafs2_copy_lower_dir_attrs(new_dir, lower_new_dir);
++out_iput:
++		iput(victim);
++out_unlock:
++		end_renaming(&rd);
++out_drop_write:
++		mnt_drop_write(old_parent_path.mnt);
++out_put:
++		path_put(&new_parent_path);
++		path_put(&old_parent_path);
++		return err;
++	}
++
++	/* 上层改名: 只有 root */
++	if (!uid_eq(current_fsuid(), GLOBAL_ROOT_UID))
++		return -EACCES;
++	if (flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE))
++		return -EINVAL;
++	if (flags & RENAME_EXCHANGE)
++		return -EXDEV;
++
++	is_dir = d_is_dir(old_dentry);
++	if (d_really_is_positive(new_dentry)) {
++		if (trimafs2_has_lower(new_dentry)) {
++			/* 覆盖一个桥: 拆掉它 */
++			u64 branch_id = TRIMAFS2_D(new_dentry)->branch->branch_id;
++			bool pinned = trimafs2_forget_dentry_pin(new_dentry);
++
++			shrink_dcache_parent(new_dentry);
++			d_invalidate(new_dentry);
++			clear_nlink(d_inode(new_dentry));
++			if (is_dir)
++				drop_nlink(old_dir);
++			trimafs2_unregister_branch(new_dentry->d_sb, branch_id);
++			if (pinned)
++				dput(new_dentry);
++		} else {
++			if (!simple_empty(new_dentry))
++				return -ENOTEMPTY;
++			trimafs2_forget_dentry_pin(new_dentry);
++			simple_unlink(new_dir, new_dentry);
++			if (is_dir) {
++				drop_nlink(d_inode(new_dentry));
++				drop_nlink(old_dir);
++			}
++		}
++	} else if (is_dir) {
++		drop_nlink(old_dir);
++		inc_nlink(new_dir);
++	}
++	simple_rename_timestamp(old_dir, old_dentry, new_dir, new_dentry);
++	return 0;
++}
++
++static int trimafs2_unlink(struct inode *dir, struct dentry *dentry)
++{
++	struct path lower_dir_path = {};
++	struct dentry *lower_dir, *lower;
++	struct inode *lower_inode = NULL;
++	int trashed, err;
++
++	if (!trimafs2_has_lower(dentry->d_parent)) {
++		trimafs2_forget_dentry_pin(dentry);
++		return simple_unlink(dir, dentry);
++	}
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	err = -ENOENT;
++	if (!trimafs2_has_lower(dentry))
++		goto out_drop_write;
++	lower = dget(TRIMAFS2_D(dentry)->lower_dentry);
++	if (d_is_negative(lower))
++		goto out_dput;
++	err = -ESTALE;
++	if (d_unlinked(lower))
++		goto out_dput;
++	lower_inode = igrab(d_inode(lower));
++	if (!lower_inode)
++		goto out_dput;
++
++	if (lower->d_parent == lower_dir && d_same_name(lower, lower_dir, &dentry->d_name) &&
++	    trimafs2_dentry_matches_lower(dentry, lower)) {
++		/* 回收站: 由 trim_do_trashbin 把对象挪进回收站 */
++		trashed = 0;
++		err = 0;
++		if (trim_is_on_trashbin_whitelist())
++			err = trim_do_trashbin(lower_dir_path.mnt, d_inode(lower_dir), lower, 0, 1,
++					       &trashed);
++		if (trashed) {
++			if (err)
++				goto out_dput;
++			trimafs2_copy_removed_lower_inode_attrs(d_inode(dentry), lower_inode);
++			trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++			d_drop(dentry);
++			goto out_dput;
++		}
++	}
++
++	inode_lock_nested(d_inode(lower_dir), I_MUTEX_PARENT);
++	if (lower->d_parent != lower_dir || !d_same_name(lower, lower_dir, &dentry->d_name) ||
++	    !trimafs2_dentry_matches_lower(dentry, lower)) {
++		inode_unlock(d_inode(lower_dir));
++		err = -ESTALE;
++		goto out_dput;
++	}
++	err = vfs_unlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++	inode_unlock(d_inode(lower_dir));
++	if (err)
++		goto out_dput;
++	trimafs2_copy_removed_lower_inode_attrs(d_inode(dentry), lower_inode);
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++	d_drop(dentry);
++out_dput:
++	iput(lower_inode);
++	dput(lower);
++out_drop_write:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++struct inode *trimafs2_find_internal_inode(struct super_block *sb, u64 object_id)
++{
++	return ilookup5(sb, trimafs2_hash(object_id), trimafs2_internal_inode_test, &object_id);
++}
++
++/* 按下层对象身份查找/建立上层 inode */
++struct inode *trimafs2_get_lower_inode(struct super_block *sb, const struct path *lower_path,
++				       u64 branch_id)
++{
++	struct inode *lower_inode = d_inode(lower_path->dentry);
++	struct trimafs2_inode_key key = {
++		.branch_id = branch_id,
++		.lower_dev = lower_inode->i_sb->s_dev,
++		.lower_ino = lower_inode->i_ino,
++		.lower_generation = lower_inode->i_generation,
++		.lower_type = lower_inode->i_mode & S_IFMT,
++		.lower_inode = lower_inode,
++	};
++	struct inode *inode;
++
++	if (!igrab(lower_inode))
++		return ERR_PTR(-ESTALE);
++
++	key.upper_ino = trimafs2_map_ino(sb, branch_id, key.lower_ino);
++	inode = iget5_locked(sb, trimafs2_hash(key.branch_id ^ key.lower_ino ^ key.lower_dev ^
++					       key.lower_generation ^ key.lower_type),
++			     trimafs2_inode_test, trimafs2_inode_set, &key);
++	if (!inode) {
++		iput(lower_inode);
++		return ERR_PTR(-ENOMEM);
++	}
++
++	if (inode_state_read_once(inode) & I_NEW) {
++		/* 新 inode 接管 igrab 的引用, evict 时释放 */
++		trimafs2_copy_lower_attrs(inode, lower_inode);
++		trimafs2_init_inode_ops(inode);
++		if (S_ISREG(inode->i_mode))
++			inode->i_mapping->a_ops = &trimafs2_aops;
++		unlock_new_inode(inode);
++		return inode;
++	}
++
++	if (!lower_inode || !trimafs2_inode_matches_lower(inode, branch_id, lower_inode)) {
++		iput(lower_inode);
++		iput(inode);
++		return ERR_PTR(-ESTALE);
++	}
++	iput(lower_inode);
++	trimafs2_copy_lower_attrs(inode, lower_inode);
++	trimafs2_init_inode_ops(inode);
++	if (S_ISREG(inode->i_mode))
++		inode->i_mapping->a_ops = &trimafs2_aops;
++	return inode;
++}
++
++static int trimafs2_tmpfile(struct mnt_idmap *idmap, struct inode *dir, struct file *file,
++			    umode_t mode)
++{
++	struct dentry *dentry = file->f_path.dentry;
++	struct path lower_dir_path = {};
++	struct trimafs2_file_info *fi;
++	struct file *lower_file;
++	struct dentry *parent;
++	struct inode *inode;
++	u64 branch_id;
++	int err;
++
++	if (!trimafs2_has_lower(dentry->d_parent))
++		return -EOPNOTSUPP;
++
++	parent = dget_parent(dentry);
++	trimafs2_get_lower_path(parent, &lower_dir_path);
++	branch_id = trimafs2_dentry_branch_id(parent);
++	dput(parent);
++
++	err = trimafs2_validate_lower_runtime_path(&lower_dir_path);
++	if (err)
++		goto out_put;
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	lower_file = backing_tmpfile_open(file, file->f_flags, &lower_dir_path, mode,
++					  current_cred());
++	err = PTR_ERR(lower_file);
++	if (IS_ERR(lower_file))
++		goto out_drop_write;
++
++	inode = trimafs2_get_lower_inode(dentry->d_sb, &lower_file->f_path, branch_id);
++	if (IS_ERR(inode)) {
++		err = PTR_ERR(inode);
++		fput(lower_file);
++		goto out_drop_write;
++	}
++
++	fi = kzalloc(sizeof(*fi), GFP_KERNEL);
++	if (!fi) {
++		iput(inode);
++		fput(lower_file);
++		err = -ENOMEM;
++		goto out_drop_write;
++	}
++	file->private_data = fi;
++	fi->lower_file = lower_file;
++
++	err = trimafs2_set_lower(dentry, &lower_file->f_path, branch_id);
++	if (err) {
++		file->private_data = NULL;
++		kfree(fi);
++		iput(inode);
++		fput(lower_file);
++		goto out_drop_write;
++	}
++
++	set_nlink(inode, 1);
++	d_tmpfile(file, inode);
++	err = finish_open(file, dentry, trimafs2_tmpfile_open);
++	if (err) {
++		trimafs2_clear_lower(dentry);
++		fput(lower_file);
++		kfree(fi);
++		file->private_data = NULL;
++	}
++out_drop_write:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++static struct dentry *trimafs2_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
++{
++	struct path lower_dir_path, lower_path;
++	struct qstr name;
++	struct dentry *lower, *ret;
++	struct inode *inode;
++	u64 branch_id;
++
++	if (!trimafs2_has_lower(dentry->d_parent))
++		return simple_lookup(dir, dentry, flags);
++
++	lower_dir_path = (struct path){};
++	name = dentry->d_name;
++	lower_path = (struct path){};
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower = lookup_noperm_unlocked(&name, lower_dir_path.dentry);
++	if (IS_ERR(lower)) {
++		path_put(&lower_dir_path);
++		return lower;
++	}
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	branch_id = trimafs2_dentry_branch_id(dentry->d_parent);
++
++	if (d_really_is_negative(lower)) {
++		d_add(dentry, NULL);
++		ret = NULL;
++		goto out;
++	}
++
++	inode = trimafs2_get_lower_inode(dentry->d_sb, &lower_path, branch_id);
++	if (IS_ERR(inode)) {
++		ret = ERR_CAST(inode);
++		goto out;
++	}
++	if (trimafs2_set_lower(dentry, &lower_path, branch_id)) {
++		iput(inode);
++		ret = ERR_PTR(-ESTALE);
++		goto out;
++	}
++
++	ret = d_splice_alias(inode, dentry);
++	if (IS_ERR(ret)) {
++		trimafs2_clear_lower(dentry);
++	} else if (ret) {
++		/* 用已有的别名, 本 dentry 不再挂下层 */
++		if (!trimafs2_dentry_matches_lower(ret, lower)) {
++			trimafs2_clear_lower(dentry);
++			dput(ret);
++			ret = ERR_PTR(-ESTALE);
++		} else {
++			trimafs2_clear_lower(dentry);
++		}
++	}
++out:
++	dput(lower);
++	path_put(&lower_dir_path);
++	return ret;
++}
++
++/* 上层(内存)inode */
++struct inode *trimafs2_get_inode(struct super_block *sb, struct inode *dir, umode_t mode, dev_t dev)
++{
++	struct inode *inode = new_inode(sb);
++	struct timespec64 ts;
++	u64 id;
++
++	if (!inode)
++		return NULL;
++
++	id = trimafs2_alloc_internal_id(sb);
++	TRIMAFS2_I(inode)->internal_id = id;
++	inode->i_ino = trimafs2_map_ino(sb, 0, id);
++	inode_init_owner(&nop_mnt_idmap, inode, dir, mode);
++	inode->i_mapping->a_ops = &ram_aops;
++	inode->i_rdev = dev;
++	mapping_set_gfp_mask(inode->i_mapping, GFP_HIGHUSER);
++	mapping_set_unevictable(inode->i_mapping);
++	ts = inode_set_ctime_current(inode);
++	inode_set_atime_to_ts(inode, ts);
++	inode_set_mtime_to_ts(inode, ts);
++	trimafs2_init_inode_ops(inode);
++	if (S_ISDIR(mode))
++		inc_nlink(inode);
++	__insert_inode_hash(inode, trimafs2_hash(id));
++	return inode;
++}
++
++int trimafs2_interpose(struct dentry *dentry, const struct path *lower_path, u64 branch_id)
++{
++	struct inode *inode;
++	int err;
++
++	if (d_is_negative(lower_path->dentry))
++		return -ENOENT;
++
++	inode = trimafs2_get_lower_inode(dentry->d_sb, lower_path, branch_id);
++	if (IS_ERR(inode))
++		return PTR_ERR(inode);
++
++	err = trimafs2_set_lower(dentry, lower_path, branch_id);
++	if (err) {
++		iput(inode);
++		return err;
++	}
++	d_instantiate(dentry, inode);
++	return 0;
++}
++
++static int trimafs2_mknod(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
++			  umode_t mode, dev_t dev)
++{
++	struct path lower_dir_path = {}, lower_path;
++	struct qstr name = dentry->d_name;
++	struct dentry *lower_dir, *lower;
++	int err;
++
++	if (!trimafs2_has_lower(dentry->d_parent))
++		return -EOPNOTSUPP;
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	name.hash = full_name_hash(lower_dir, name.name, name.len);
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	lower = start_creating(mnt_idmap(lower_dir_path.mnt), lower_dir, &name);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	err = vfs_mknod(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, mode, dev, NULL);
++	if (err)
++		goto out_dput;
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	err = trimafs2_interpose(dentry, &lower_path, trimafs2_dentry_branch_id(dentry->d_parent));
++	if (err) {
++		vfs_unlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++		goto out_dput;
++	}
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++out_dput:
++	end_creating(lower);
++out_unlock:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++static struct dentry *trimafs2_mkdir(struct mnt_idmap *idmap, struct inode *dir,
++				     struct dentry *dentry, umode_t mode)
++{
++	struct path lower_dir_path = {}, lower_path;
++	struct qstr name = dentry->d_name;
++	struct dentry *lower_dir, *lower;
++	struct inode *inode;
++	int err;
++
++	if (!trimafs2_has_lower(dentry->d_parent)) {
++		/* 上层目录: 只有 root 能建, 权限固定 0111 */
++		if (!uid_eq(current_fsuid(), GLOBAL_ROOT_UID))
++			return ERR_PTR(-EACCES);
++		inode = trimafs2_get_inode(dir->i_sb, dir, S_IFDIR | 0111, 0);
++		if (!inode)
++			return ERR_PTR(-ENOSPC);
++		d_instantiate(dentry, inode);
++		trimafs2_pin_dentry(dentry);
++		inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
++		inc_nlink(dir);
++		return NULL;
++	}
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	name.hash = full_name_hash(lower_dir, name.name, name.len);
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err) {
++		path_put(&lower_dir_path);
++		return ERR_PTR(err);
++	}
++
++	lower = start_creating(mnt_idmap(lower_dir_path.mnt), lower_dir, &name);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	lower = vfs_mkdir(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, mode, NULL);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	err = -ENOENT;
++	if (d_unhashed(lower))
++		goto out_dput;
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	err = trimafs2_interpose(dentry, &lower_path, trimafs2_dentry_branch_id(dentry->d_parent));
++	if (err) {
++		vfs_rmdir(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++		goto out_dput;
++	}
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++out_dput:
++	end_creating(lower);
++out_unlock:
++	mnt_drop_write(lower_dir_path.mnt);
++	path_put(&lower_dir_path);
++	return err ? ERR_PTR(err) : NULL;
++}
++
++static int trimafs2_symlink(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
++			    const char *symname)
++{
++	struct path lower_dir_path = {}, lower_path;
++	struct qstr name = dentry->d_name;
++	struct dentry *lower_dir, *lower;
++	u64 branch_id;
++	int err;
++
++	if (!trimafs2_has_lower(dentry->d_parent)) {
++		/*
++		 * 在上层建立桥: symname 必须是绝对路径, 指向非 trimafs 的目录.
++		 * 只有 root 能做.
++		 */
++		struct path target;
++
++		if (!uid_eq(current_fsuid(), GLOBAL_ROOT_UID))
++			return -EACCES;
++		target = (struct path){};
++		if (symname[0] != '/')
++			return -ENOENT;
++		err = kern_path(symname, LOOKUP_FOLLOW, &target);
++		if (err)
++			return err;
++		if (target.dentry->d_sb->s_magic == TRIMAFS2_SUPER_MAGIC ||
++		    !d_is_dir(target.dentry)) {
++			path_put(&target);
++			return -EOPNOTSUPP;
++		}
++		err = trimafs2_check_stack_depth(dentry->d_sb, &target);
++		if (err)
++			goto out_target;
++		branch_id = atomic64_inc_return(&TRIMAFS2_SB(dentry->d_sb)->next_branch_id);
++		err = trimafs2_register_branch(dentry, &target, branch_id);
++		if (err)
++			goto out_target;
++		err = trimafs2_interpose(dentry, &target, branch_id);
++		if (err) {
++			trimafs2_unregister_branch(dentry->d_sb, branch_id);
++			goto out_target;
++		}
++		trimafs2_pin_dentry(dentry);
++		inc_nlink(dir);
++		inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
++out_target:
++		path_put(&target);
++		return err;
++	}
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	name.hash = full_name_hash(lower_dir, name.name, name.len);
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	lower = start_creating(mnt_idmap(lower_dir_path.mnt), lower_dir, &name);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	err = vfs_symlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, symname, NULL);
++	if (err)
++		goto out_dput;
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	err = trimafs2_interpose(dentry, &lower_path, trimafs2_dentry_branch_id(dentry->d_parent));
++	if (err) {
++		vfs_unlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++		goto out_dput;
++	}
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++out_dput:
++	end_creating(lower);
++out_unlock:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++static int trimafs2_link(struct dentry *old_dentry, struct inode *dir, struct dentry *new_dentry)
++{
++	struct path lower_old_path = {}, lower_dir_path = {}, lower_path;
++	struct qstr name = new_dentry->d_name;
++	struct dentry *lower_dir, *lower;
++	int err = -EXDEV;
++
++	if (!trimafs2_has_lower(old_dentry) || !trimafs2_has_lower(new_dentry->d_parent))
++		return err;
++
++	trimafs2_get_lower_path(old_dentry, &lower_old_path);
++	trimafs2_get_lower_path(new_dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	err = -EXDEV;
++	if (lower_old_path.mnt != lower_dir_path.mnt ||
++	    trimafs2_dentry_branch_id(old_dentry) != trimafs2_dentry_branch_id(new_dentry->d_parent))
++		goto out_put;
++
++	name.hash = full_name_hash(lower_dir, name.name, name.len);
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	lower = start_creating(mnt_idmap(lower_dir_path.mnt), lower_dir, &name);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	err = vfs_link(lower_old_path.dentry, mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir),
++		       lower, NULL);
++	if (err)
++		goto out_dput;
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	err = trimafs2_interpose(new_dentry, &lower_path,
++				 trimafs2_dentry_branch_id(new_dentry->d_parent));
++	if (err) {
++		vfs_unlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++		goto out_dput;
++	}
++	fsstack_copy_attr_all(d_inode(old_dentry), d_inode(lower_old_path.dentry));
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++out_dput:
++	end_creating(lower);
++out_unlock:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	path_put(&lower_old_path);
++	return err;
++}
++
++static int trimafs2_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
++			   umode_t mode)
++{
++	struct path lower_dir_path = {}, lower_path = {};
++	struct qstr name = dentry->d_name;
++	struct dentry *lower_dir, *lower;
++	int err;
++
++	if (!trimafs2_has_lower(dentry->d_parent))
++		return -EOPNOTSUPP;
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	name.hash = full_name_hash(lower_dir, name.name, name.len);
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	lower = start_creating(mnt_idmap(lower_dir_path.mnt), lower_dir, &name);
++	err = PTR_ERR(lower);
++	if (IS_ERR(lower))
++		goto out_unlock;
++	err = vfs_create(mnt_idmap(lower_dir_path.mnt), lower, mode, NULL);
++	if (err)
++		goto out_dput;
++	lower_path.mnt = lower_dir_path.mnt;
++	lower_path.dentry = lower;
++	err = trimafs2_interpose(dentry, &lower_path, trimafs2_dentry_branch_id(dentry->d_parent));
++	if (err) {
++		vfs_unlink(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++		goto out_dput;
++	}
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++out_dput:
++	end_creating(lower);
++out_unlock:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++/* 拆掉一个顶层桥 */
++bool trimafs2_drop_top_branch(struct dentry *dentry)
++{
++	struct inode *inode = d_inode(dentry);
++	u64 branch_id;
++
++	if (!trimafs2_forget_dentry_pin(dentry))
++		return false;
++
++	branch_id = trimafs2_dentry_branch_id(dentry);
++	shrink_dcache_parent(dentry);
++	d_invalidate(dentry);
++	clear_nlink(inode);
++	trimafs2_unregister_branch(dentry->d_sb, branch_id);
++	dput(dentry);
++	return true;
++}
++
++static int trimafs2_rmdir(struct inode *dir, struct dentry *dentry)
++{
++	struct path lower_dir_path = {};
++	struct dentry *lower_dir, *lower;
++	struct inode *lower_inode = NULL;
++	int trashed, err;
++
++	if (!trimafs2_has_lower(dentry->d_parent)) {
++		bool pinned;
++
++		if (!uid_eq(current_fsuid(), GLOBAL_ROOT_UID))
++			return -EACCES;
++		if (trimafs2_has_lower(dentry)) {
++			if (trimafs2_drop_top_branch(dentry)) {
++				if (dir->i_nlink)
++					drop_nlink(dir);
++				inode_set_mtime_to_ts(dir, inode_set_ctime_current(dir));
++			}
++			return 0;
++		}
++		if (!simple_empty(dentry))
++			return -ENOTEMPTY;
++		pinned = trimafs2_forget_dentry_pin(dentry);
++		err = simple_rmdir(dir, dentry);
++		if (err && pinned)
++			trimafs2_repin_dentry(dentry);
++		return err;
++	}
++
++	trimafs2_get_lower_path(dentry->d_parent, &lower_dir_path);
++	lower_dir = lower_dir_path.dentry;
++	err = mnt_want_write(lower_dir_path.mnt);
++	if (err)
++		goto out_put;
++
++	err = -ENOENT;
++	if (!trimafs2_has_lower(dentry))
++		goto out_drop_write;
++	lower = dget(TRIMAFS2_D(dentry)->lower_dentry);
++	if (d_is_negative(lower))
++		goto out_dput;
++	err = -ESTALE;
++	if (d_unlinked(lower))
++		goto out_dput;
++	lower_inode = igrab(d_inode(lower));
++	if (!lower_inode)
++		goto out_dput;
++
++	if (lower->d_parent == lower_dir && d_same_name(lower, lower_dir, &dentry->d_name) &&
++	    trimafs2_dentry_matches_lower(dentry, lower)) {
++		trashed = 0;
++		err = 0;
++		if (trim_is_on_trashbin_whitelist())
++			err = trim_do_trashbin(lower_dir_path.mnt, d_inode(lower_dir), lower, 1, 1,
++					       &trashed);
++		if (trashed) {
++			if (err)
++				goto out_dput;
++			clear_nlink(d_inode(dentry));
++			trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++			d_drop(dentry);
++			goto out_dput;
++		}
++	}
++
++	inode_lock_nested(d_inode(lower_dir), I_MUTEX_PARENT);
++	if (lower->d_parent != lower_dir || !d_same_name(lower, lower_dir, &dentry->d_name) ||
++	    !trimafs2_dentry_matches_lower(dentry, lower)) {
++		inode_unlock(d_inode(lower_dir));
++		err = -ESTALE;
++		goto out_dput;
++	}
++	err = vfs_rmdir(mnt_idmap(lower_dir_path.mnt), d_inode(lower_dir), lower, NULL);
++	inode_unlock(d_inode(lower_dir));
++	if (err)
++		goto out_dput;
++	clear_nlink(d_inode(dentry));
++	trimafs2_copy_lower_dir_attrs(dir, lower_dir);
++	d_drop(dentry);
++out_dput:
++	iput(lower_inode);
++	dput(lower);
++out_drop_write:
++	mnt_drop_write(lower_dir_path.mnt);
++out_put:
++	path_put(&lower_dir_path);
++	return err;
++}
++
++#define TRIMAFS2_COMMON_IOPS						\
++	.permission		= trimafs2_permission,			\
++	.get_inode_acl		= trimafs2_get_inode_acl,		\
++	.setattr		= trimafs2_setattr,			\
++	.getattr		= trimafs2_getattr,			\
++	.listxattr		= trimafs2_listxattr,			\
++	.set_acl		= trimafs2_set_acl,			\
++	.fileattr_set		= trimafs2_fileattr_set,		\
++	.fileattr_get		= trimafs2_fileattr_get,		\
++	.is_trimacl		= trimafs2_is_trimacl,			\
++	.trim_permission	= trimafs2_trimacl_permission,		\
++	.trim_acl_to_mode	= trimafs2_trim_acl_to_mode,		\
++	.get_trimacl_xattr_all	= trimafs2_get_trimacl_xattr_all,	\
++	.trim_access		= trimafs2_trim_access,			\
++	.trim_access_delete	= trimafs2_trim_access_delete,		\
++	.get_permission		= trimafs2_get_permission
++
++const struct inode_operations trimafs2_special_iops = {
++	TRIMAFS2_COMMON_IOPS,
++};
++
++const struct inode_operations trimafs2_symlink_iops = {
++	.get_link	= trimafs2_get_link,
++	.readlink	= trimafs2_readlink,
++	TRIMAFS2_COMMON_IOPS,
++};
++
++const struct inode_operations trimafs2_dir_iops = {
++	.lookup		= trimafs2_lookup,
++	.create		= trimafs2_create,
++	.link		= trimafs2_link,
++	.unlink		= trimafs2_unlink,
++	.symlink	= trimafs2_symlink,
++	.mkdir		= trimafs2_mkdir,
++	.rmdir		= trimafs2_rmdir,
++	.mknod		= trimafs2_mknod,
++	.rename		= trimafs2_rename,
++	.tmpfile	= trimafs2_tmpfile,
++	TRIMAFS2_COMMON_IOPS,
++};
++
++const struct inode_operations trimafs2_file_iops = {
++	.fiemap		= trimafs2_fiemap,
++	TRIMAFS2_COMMON_IOPS,
++};
++
++static const struct xattr_handler trimafs2_xattr_handler = {
++	.prefix	= "",
++	.get	= trimafs2_xattr_get,
++	.set	= trimafs2_xattr_set,
++};
++
++const struct xattr_handler * const trimafs2_xattr_handlers[] = {
++	&trimafs2_xattr_handler,
++	NULL
++};
+diff --git a/fs/trimafs2/internal.h b/fs/trimafs2/internal.h
+new file mode 100644
+index 000000000..167322bf4
+--- /dev/null
++++ b/fs/trimafs2/internal.h
+@@ -0,0 +1,346 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * TRIM aggregate stacking filesystem (trimafs2)
++ *
++ * 上层是一棵内存目录树(类似 ramfs), 由 root 在其中用绝对路径 symlink
++ * 建立"桥"(bridge), 每个桥对应一个下层目录(branch). 桥以下的对象全部
++ * 转发到下层文件系统.
++ */
++#ifndef _FS_TRIMAFS2_INTERNAL_H
++#define _FS_TRIMAFS2_INTERNAL_H
++
++#include <linux/fs.h>
++#include <linux/dcache.h>
++#include <linux/mount.h>
++#include <linux/namei.h>
++#include <linux/path.h>
++#include <linux/xarray.h>
++#include <linux/siphash.h>
++#include <linux/hash.h>
++#include <linux/fs_stack.h>
++#include <linux/exportfs.h>
++#include <linux/fs_parser.h>
++#include <linux/trim_acl.h>
++
++#define TRIMAFS2_SUPER_MAGIC	0x7125af01
++
++#define TRIMAFS2_MAX_SYNC_MNTS		256
++#define TRIMAFS2_MAX_STATFS_SB		256
++#define TRIMAFS2_MAX_STATFS_DEPTH	4096
++#define TRIMAFS2_MAX_DECODE_DEPTH	4096
++
++/* 文件句柄类型 */
++#define TRIMAFS2_FILEID_ROOT	0xa1
++#define TRIMAFS2_FILEID_LOWER	0xa2
++#define TRIMAFS2_FID_ROOT_WORDS	3
++#define TRIMAFS2_FID_LOWER_HDR_WORDS	5
++#define TRIMAFS2_FID_LOWER_FH_WORDS	24
++
++enum trimafs2_ino_mode {
++	TRIMAFS2_INO_MODE_32 = 0,
++	TRIMAFS2_INO_MODE_64 = 1,
++};
++
++enum trimafs2_fs_type {
++	TRIMAFS2_FS_TYPE_DEFAULT,
++	TRIMAFS2_FS_TYPE_NFS,
++};
++
++struct trimafs2_mount_opts {
++	umode_t mode;
++	bool trimacl;
++	enum trimafs2_ino_mode ino_mode;
++};
++
++struct trimafs2_fs_info {
++	struct trimafs2_mount_opts mount_opts;
++	atomic64_t next_branch_id;
++	atomic64_t next_internal_id;
++	u32 fh_gen;
++	siphash_key_t ino_hash_key;
++	u64 ino_mix_seed;
++	struct xarray branches;
++	spinlock_t stack_depth_lock;
++	spinlock_t pinned_lock;
++	struct list_head pinned_dentries;
++};
++
++struct trimafs2_inode_info {
++	u64 branch_id;
++	u64 internal_id;
++	dev_t lower_dev;
++	unsigned long lower_ino;
++	u32 lower_generation;
++	umode_t lower_type;
++	struct inode *lower_inode;
++	struct rcu_head rcu;
++	struct inode vfs_inode;
++};
++
++struct trimafs2_branch {
++	refcount_t refs;
++	struct super_block *sb;
++	u64 branch_id;
++	struct dentry *upper_dentry;
++	struct vfsmount *lower_mnt;
++};
++
++struct trimafs2_dentry_info {
++	struct dentry *lower_dentry;
++	struct trimafs2_branch *branch;
++	u64 branch_id;
++	struct dentry *dentry;
++	struct list_head pinned_node;
++	bool pinned;
++	bool disconnected_nfs_path;
++};
++
++struct trimafs2_file_info {
++	struct file *lower_file;
++};
++
++struct trimafs2_inode_key {
++	u64 branch_id;
++	dev_t lower_dev;
++	unsigned long lower_ino;
++	u32 lower_generation;
++	umode_t lower_type;
++	u64 upper_ino;
++	struct inode *lower_inode;
++};
++
++struct trimafs2_fid_root {
++	__u32 gen;
++	__u64 object_id;
++} __packed;
++
++struct trimafs2_fid_lower {
++	__u32 gen;
++	__u32 fh_type;
++	__u32 fh_len;
++	__u64 branch_id;
++	__u32 lower_fh[TRIMAFS2_FID_LOWER_FH_WORDS];
++} __packed;
++
++union trimafs2_fid {
++	struct trimafs2_fid_root root;
++	struct trimafs2_fid_lower lower;
++};
++
++static inline struct trimafs2_fs_info *TRIMAFS2_SB(const struct super_block *sb)
++{
++	return sb->s_fs_info;
++}
++
++static inline struct trimafs2_inode_info *TRIMAFS2_I(const struct inode *inode)
++{
++	return container_of(inode, struct trimafs2_inode_info, vfs_inode);
++}
++
++static inline struct trimafs2_dentry_info *TRIMAFS2_D(const struct dentry *dentry)
++{
++	return dentry->d_fsdata;
++}
++
++/* dentry 是否已经接到下层(桥本身或桥以下的对象) */
++static inline struct trimafs2_file_info *TRIMAFS2_F(const struct file *file)
++{
++	return file->private_data;
++}
++
++static inline bool trimafs2_has_lower(const struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	return di && di->lower_dentry && di->branch;
++}
++
++/* 调用方先确认 trimafs2_has_lower() */
++static inline void trimafs2_get_lower_path(const struct dentry *dentry, struct path *path)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	path->dentry = dget(di->lower_dentry);
++	path->mnt = mntget(di->branch->lower_mnt);
++}
++
++static inline u64 trimafs2_dentry_branch_id(const struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	return di && di->branch ? di->branch->branch_id : 0;
++}
++
++static inline struct vfsmount *trimafs2_dentry_lower_mnt(const struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	return di && di->branch ? di->branch->lower_mnt : NULL;
++}
++
++/* 打开的下层文件; 不是下层对象时返回 NULL */
++static inline struct file *trimafs2_lower_file(const struct file *file)
++{
++	struct trimafs2_file_info *fi;
++
++	if (!trimafs2_has_lower(file->f_path.dentry))
++		return NULL;
++	fi = file->private_data;
++	return fi ? fi->lower_file : NULL;
++}
++
++/* 上层 inode 记录的下层身份和当前下层 inode 是否一致 */
++static inline bool trimafs2_inode_matches_lower(const struct inode *inode, u64 branch_id,
++						const struct inode *lower_inode)
++{
++	const struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++
++	return ii->branch_id == branch_id &&
++	       ii->lower_dev == lower_inode->i_sb->s_dev &&
++	       ii->lower_ino == lower_inode->i_ino &&
++	       ii->lower_generation == lower_inode->i_generation &&
++	       ii->lower_type == (lower_inode->i_mode & S_IFMT);
++}
++
++/* 复制下层属性, 但保留上层自己的 inode 号 */
++static inline void trimafs2_copy_lower_attrs(struct inode *inode, struct inode *lower_inode)
++{
++	unsigned long ino = inode->i_ino;
++
++	fsstack_copy_attr_all(inode, lower_inode);
++	fsstack_copy_inode_size(inode, lower_inode);
++	inode->i_ino = ino;
++}
++
++static inline u32 trimafs2_hash(u64 v)
++{
++	return v * GOLDEN_RATIO_64;
++}
++
++/* super.c */
++extern atomic64_t trimafs2_inode_count;
++extern const struct fs_parameter_spec trimafs2_fs_parameters[];
++int trimafs2_init_fs_context(struct fs_context *fc);
++void trimafs2_kill_sb(struct super_block *sb);
++void trimafs2_note_dentry_path_release_queued(void);
++void trimafs2_note_dentry_path_release_done(void);
++u64 trimafs2_alloc_internal_id(struct super_block *sb);
++u64 trimafs2_map_ino(struct super_block *sb, u64 branch_id, u64 lower_ino);
++u64 trimafs2_dentry_ino(struct dentry *dentry);
++void trimafs2_pin_dentry(struct dentry *dentry);
++bool trimafs2_forget_dentry_pin(struct dentry *dentry);
++void trimafs2_repin_dentry(struct dentry *dentry);
++void trimafs2_drop_pinned_dentries(struct super_block *sb);
++
++/* dentry.c */
++extern const struct dentry_operations trimafs2_dops;
++
++/* inode.c */
++extern const struct inode_operations trimafs2_dir_iops;
++extern const struct inode_operations trimafs2_file_iops;
++extern const struct inode_operations trimafs2_symlink_iops;
++extern const struct inode_operations trimafs2_special_iops;
++extern const struct xattr_handler * const trimafs2_xattr_handlers[];
++bool trimafs2_is_nfs_path(const struct dentry *dentry);
++struct inode *trimafs2_find_internal_inode(struct super_block *sb, u64 object_id);
++struct inode *trimafs2_get_lower_inode(struct super_block *sb, const struct path *lower_path,
++				       u64 branch_id);
++struct inode *trimafs2_get_inode(struct super_block *sb, struct inode *dir, umode_t mode, dev_t dev);
++int trimafs2_interpose(struct dentry *dentry, const struct path *lower_path, u64 branch_id);
++bool trimafs2_drop_top_branch(struct dentry *dentry);
++struct posix_acl *trimafs2_get_inode_acl(struct inode *inode, int type, bool rcu);
++int trimafs2_permission(struct mnt_idmap *idmap, struct inode *inode, int mask);
++int trimafs2_getattr(struct mnt_idmap *idmap, const struct path *path, struct kstat *stat,
++		     u32 request_mask, unsigned int query_flags);
++int trimafs2_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *ia);
++ssize_t trimafs2_listxattr(struct dentry *dentry, char *buffer, size_t size);
++int trimafs2_set_acl(struct mnt_idmap *idmap, struct dentry *dentry, struct posix_acl *acl, int type);
++int trimafs2_is_trimacl(struct dentry *dentry);
++int trimafs2_trimacl_permission(struct mnt_idmap *idmap, struct dentry *dentry, int mask);
++int trimafs2_trim_acl_to_mode(struct mnt_idmap *idmap, struct dentry *dentry, struct kstat *stat);
++int trimafs2_get_trimacl_xattr_all(struct mnt_idmap *idmap, struct dentry *dentry, unsigned int flags,
++				   void __user *buffer, size_t buffer_size);
++int trimafs2_trim_access(struct mnt_idmap *idmap, struct dentry *dentry, int mode,
++			 struct trim_access_t *ta);
++int trimafs2_trim_access_delete(struct mnt_idmap *idmap, struct dentry *dentry,
++				struct trim_access_t *ta);
++int trimafs2_get_permission(struct mnt_idmap *idmap, struct dentry *dentry,
++			    struct trim_access_t *ta);
++
++/* file.c */
++extern const struct file_operations trimafs2_dir_fops;
++extern const struct file_operations trimafs2_file_fops;
++int trimafs2_open(struct inode *inode, struct file *file);
++int trimafs2_release(struct inode *inode, struct file *file);
++int trimafs2_dir_open(struct inode *inode, struct file *file);
++int trimafs2_dir_release(struct inode *inode, struct file *file);
++
++/* export.c */
++extern const struct export_operations trimafs2_export_ops;
++int trimafs2_validate_lower_path(const struct path *lower_path);
++int trimafs2_validate_lower_runtime_path(const struct path *lower_path);
++struct trimafs2_branch *trimafs2_branch_get(struct super_block *sb, u64 branch_id);
++void trimafs2_branch_put(struct trimafs2_branch *branch);
++int trimafs2_check_stack_depth(struct super_block *sb, const struct path *lower_path);
++int trimafs2_register_branch(struct dentry *upper_dentry, const struct path *lower_path, u64 branch_id);
++void trimafs2_unregister_branch(struct super_block *sb, u64 branch_id);
++void trimafs2_destroy_branches(struct super_block *sb);
++
++/*
++ * 把 dentry 接到下层 lower_path. 已经接过的只核对是否同一个下层对象.
++ */
++static inline int trimafs2_set_lower(struct dentry *dentry, const struct path *lower_path,
++				     u64 branch_id)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct trimafs2_branch *branch;
++
++	if (WARN_ON_ONCE(!di))
++		return -EINVAL;
++
++	if (di->lower_dentry || di->branch) {
++		if (WARN_ON_ONCE(di->lower_dentry != lower_path->dentry || !di->branch ||
++				 di->branch->lower_mnt != lower_path->mnt ||
++				 di->branch->branch_id != branch_id))
++			return -ESTALE;
++		return 0;
++	}
++
++	branch = trimafs2_branch_get(dentry->d_sb, branch_id);
++	if (!branch)
++		return -ESTALE;
++	if (branch->lower_mnt != lower_path->mnt) {
++		trimafs2_branch_put(branch);
++		return -ESTALE;
++	}
++	di->lower_dentry = dget(lower_path->dentry);
++	di->branch = branch;
++	di->branch_id = branch_id;
++	return 0;
++}
++
++static inline void trimafs2_clear_lower(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct trimafs2_branch *branch;
++	struct dentry *lower;
++	struct inode *lower_inode = NULL;
++
++	if (!di)
++		return;
++
++	lower = di->lower_dentry;
++	branch = di->branch;
++	if (lower && d_inode(lower))
++		lower_inode = igrab(d_inode(lower));
++	di->lower_dentry = NULL;
++	di->branch = NULL;
++	di->branch_id = 0;
++	if (lower)
++		dput(lower);
++	iput(lower_inode);
++	if (branch)
++		trimafs2_branch_put(branch);
++}
++
++#endif /* _FS_TRIMAFS2_INTERNAL_H */
+diff --git a/fs/trimafs2/super.c b/fs/trimafs2/super.c
+new file mode 100644
+index 000000000..af830e01d
+--- /dev/null
++++ b/fs/trimafs2/super.c
+@@ -0,0 +1,740 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TRIM aggregate stacking filesystem: 超级块、挂载参数、统计
++ */
++#include <linux/module.h>
++#include <linux/slab.h>
++#include <linux/statfs.h>
++#include <linux/seq_file.h>
++#include <linux/debugfs.h>
++#include <linux/random.h>
++#include <linux/percpu.h>
++#include <linux/pagemap.h>
++#include "internal.h"
++
++struct trimafs2_ino_stats {
++	u64 ino32_direct;
++	u64 ino32_fallback;
++	u64 ino64_direct;
++	u64 ino64_fallback;
++};
++
++struct trimafs2_statfs_sum {
++	struct super_block *seen[TRIMAFS2_MAX_STATFS_SB];
++	u64 bytes_free;
++	u64 bytes_total;
++	u64 bytes_avail;
++	u64 files;
++	u64 ffree;
++};
++
++struct trimafs2_statfs_frame {
++	struct dentry *parent;
++	struct dentry *cursor;
++};
++
++enum trimafs2_param {
++	Opt_mode,
++	Opt_trimacl,
++	Opt_ino,
++};
++
++atomic64_t trimafs2_inode_count;
++static atomic64_t trimafs2_inode_free_done;
++static atomic64_t trimafs2_inode_free_deferred;
++static atomic64_t trimafs2_dentry_path_release_done;
++static atomic64_t trimafs2_dentry_path_release_queued;
++static unsigned int trimafs2_release_max_active;
++static u32 trimafs2_debug_level;
++static struct kmem_cache *trimafs2_inode_cachep;
++static DEFINE_PER_CPU(struct trimafs2_ino_stats, trimafs2_ino_stats);
++
++module_param_named(release_max_active, trimafs2_release_max_active, uint, 0644);
++MODULE_PARM_DESC(release_max_active,
++		 "Deprecated compatibility parameter; lower path releases are synchronous");
++
++static int trimafs2_fill_super(struct super_block *sb, struct fs_context *fc);
++
++static int trimafs2_get_tree(struct fs_context *fc)
++{
++	return get_tree_nodev(fc, trimafs2_fill_super);
++}
++
++static const struct super_operations trimafs2_sops;
++
++static int trimafs2_fill_super(struct super_block *sb, struct fs_context *fc)
++{
++	struct trimafs2_fs_info *fsi = sb->s_fs_info;
++	struct inode *inode;
++
++	sb->s_maxbytes = MAX_LFS_FILESIZE;
++	sb->s_iflags |= SB_I_SKIP_SYNC;
++	sb->s_blocksize = PAGE_SIZE;
++	sb->s_blocksize_bits = PAGE_SHIFT;
++	sb->s_magic = TRIMAFS2_SUPER_MAGIC;
++	sb->s_op = &trimafs2_sops;
++	sb->s_export_op = &trimafs2_export_ops;
++	sb->s_time_gran = 1;
++	sb->s_stack_depth = 1;
++	sb->s_flags |= SB_POSIXACL;
++	if (fsi->mount_opts.trimacl)
++		sb->s_flags |= SB_TRIMACL;
++	sb->s_xattr = trimafs2_xattr_handlers;
++	set_default_d_op(sb, &trimafs2_dops);
++	sb->s_d_flags |= DCACHE_DONTCACHE;
++
++	inode = trimafs2_get_inode(sb, NULL, S_IFDIR | fsi->mount_opts.mode, 0);
++	if (!inode)
++		return -ENOMEM;
++	sb->s_root = d_make_root(inode);
++	if (!sb->s_root)
++		return -ENOMEM;
++	return 0;
++}
++
++static int trimafs2_show_options(struct seq_file *m, struct dentry *root)
++{
++	struct trimafs2_fs_info *fsi = root->d_sb->s_fs_info;
++
++	if (fsi->mount_opts.mode != 0777)
++		seq_printf(m, ",mode=%o", fsi->mount_opts.mode);
++	if (fsi->mount_opts.trimacl)
++		seq_puts(m, ",trimacl");
++	seq_printf(m, ",ino_mode=%u",
++		   fsi->mount_opts.ino_mode == TRIMAFS2_INO_MODE_32 ? 32 : 64);
++	return 0;
++}
++
++/* 每个下层超级块只累计一次 */
++static int trimafs2_statfs_add_lower(struct trimafs2_statfs_sum *sum, const struct path *path)
++{
++	struct super_block *sb = path->dentry->d_sb;
++	struct kstatfs st = {};
++	int i, err;
++
++	for (i = 0; i < TRIMAFS2_MAX_STATFS_SB; i++) {
++		if (sum->seen[i] == sb)
++			return 0;
++		if (!sum->seen[i])
++			break;
++	}
++	if (i == TRIMAFS2_MAX_STATFS_SB)
++		return -E2BIG;
++	sum->seen[i] = sb;
++
++	err = vfs_statfs(path, &st);
++	if (err)
++		return err;
++	sum->bytes_free += st.f_bfree * st.f_frsize;
++	sum->bytes_total += st.f_blocks * st.f_frsize;
++	sum->bytes_avail += st.f_bavail * st.f_frsize;
++	sum->files += st.f_files;
++	sum->ffree += st.f_ffree;
++	return 0;
++}
++
++static void trimafs2_free_fc(struct fs_context *fc)
++{
++	struct trimafs2_fs_info *fsi = fc->s_fs_info;
++
++	if (fsi)
++		kfree(fsi);
++}
++
++static void trimafs2_evict_inode(struct inode *inode)
++{
++	struct trimafs2_inode_info *ii = TRIMAFS2_I(inode);
++	struct inode *lower_inode = ii->lower_inode;
++
++	truncate_inode_pages_final(&inode->i_data);
++	clear_inode(inode);
++	if (lower_inode) {
++		ii->lower_inode = NULL;
++		iput(lower_inode);
++	}
++	ii->branch_id = 0;
++	ii->internal_id = 0;
++	ii->lower_dev = 0;
++	ii->lower_ino = 0;
++	ii->lower_generation = 0;
++	ii->lower_type = 0;
++}
++
++static void trimafs2_free_inode_rcu(struct rcu_head *rcu)
++{
++	struct trimafs2_inode_info *ii = container_of(rcu, struct trimafs2_inode_info, rcu);
++
++	atomic64_dec(&trimafs2_inode_count);
++	atomic64_inc(&trimafs2_inode_free_done);
++	kmem_cache_free(trimafs2_inode_cachep, ii);
++}
++
++static void trimafs2_destroy_inode(struct inode *inode)
++{
++	atomic64_inc(&trimafs2_inode_free_deferred);
++	call_rcu(&TRIMAFS2_I(inode)->rcu, trimafs2_free_inode_rcu);
++}
++
++static struct inode *trimafs2_alloc_inode(struct super_block *sb)
++{
++	struct trimafs2_inode_info *ii;
++
++	ii = alloc_inode_sb(sb, trimafs2_inode_cachep, GFP_KERNEL);
++	if (!ii)
++		return NULL;
++	ii->branch_id = 0;
++	ii->internal_id = 0;
++	ii->lower_dev = 0;
++	ii->lower_ino = 0;
++	ii->lower_generation = 0;
++	ii->lower_type = 0;
++	ii->lower_inode = NULL;
++	atomic64_inc(&trimafs2_inode_count);
++	return &ii->vfs_inode;
++}
++
++static const struct constant_table trimafs2_ino_mode_values[] = {
++	{ "32", TRIMAFS2_INO_MODE_32 },
++	{ "64", TRIMAFS2_INO_MODE_64 },
++	{}
++};
++
++const struct fs_parameter_spec trimafs2_fs_parameters[] = {
++	fsparam_u32oct("mode", Opt_mode),
++	fsparam_flag("trimacl", Opt_trimacl),
++	fsparam_enum("ino_mode", Opt_ino, trimafs2_ino_mode_values),
++	{}
++};
++
++static int trimafs2_parse_param(struct fs_context *fc, struct fs_parameter *param)
++{
++	struct trimafs2_fs_info *fsi = fc->s_fs_info;
++	struct fs_parse_result result;
++	int opt;
++
++	opt = fs_parse(fc, trimafs2_fs_parameters, param, &result);
++	if (opt == -ENOPARAM) {
++		opt = vfs_parse_fs_param_source(fc, param);
++		if (opt == -ENOPARAM)
++			return -EINVAL;
++		return opt;
++	}
++	if (opt < 0)
++		return opt;
++
++	switch (opt) {
++	case Opt_mode:
++		fsi->mount_opts.mode = result.uint_32 & S_IALLUGO;
++		break;
++	case Opt_trimacl:
++		fsi->mount_opts.trimacl = true;
++		break;
++	case Opt_ino:
++		fsi->mount_opts.ino_mode = result.uint_32;
++		break;
++	}
++	return 0;
++}
++
++static int trimafs2_stats_show(struct seq_file *m, void *v)
++{
++	u64 ino32_direct = 0, ino32_fallback = 0, ino64_direct = 0, ino64_fallback = 0;
++	int cpu;
++
++	for_each_possible_cpu(cpu) {
++		struct trimafs2_ino_stats *st = per_cpu_ptr(&trimafs2_ino_stats, cpu);
++
++		ino32_direct += st->ino32_direct;
++		ino32_fallback += st->ino32_fallback;
++		ino64_direct += st->ino64_direct;
++		ino64_fallback += st->ino64_fallback;
++	}
++
++	seq_printf(m, "inode_count %lld\n", atomic64_read(&trimafs2_inode_count));
++	seq_printf(m, "dentry_path_release_queued %lld\n",
++		   atomic64_read(&trimafs2_dentry_path_release_queued));
++	seq_printf(m, "dentry_path_release_done %lld\n",
++		   atomic64_read(&trimafs2_dentry_path_release_done));
++	seq_printf(m, "inode_free_deferred %lld\n", atomic64_read(&trimafs2_inode_free_deferred));
++	seq_printf(m, "inode_free_done %lld\n", atomic64_read(&trimafs2_inode_free_done));
++	seq_printf(m, "ino32_direct %llu\n", ino32_direct);
++	seq_printf(m, "ino32_fallback %llu\n", ino32_fallback);
++	seq_printf(m, "ino64_direct %llu\n", ino64_direct);
++	seq_printf(m, "ino64_fallback %llu\n", ino64_fallback);
++	seq_printf(m, "release_pending %lld\n",
++		   atomic64_read(&trimafs2_dentry_path_release_queued) -
++		   atomic64_read(&trimafs2_dentry_path_release_done));
++	seq_printf(m, "inode_free_pending %lld\n",
++		   atomic64_read(&trimafs2_inode_free_deferred) -
++		   atomic64_read(&trimafs2_inode_free_done));
++	seq_printf(m, "release_max_active %u\n", trimafs2_release_max_active);
++	return 0;
++}
++
++static int trimafs2_stats_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, trimafs2_stats_show, inode->i_private);
++}
++
++static void trimafs2_init_once(void *ptr)
++{
++	struct trimafs2_inode_info *ii = ptr;
++
++	inode_init_once(&ii->vfs_inode);
++}
++
++/* 同步所有下层文件系统(同一个下层超级块只同步一次) */
++static int trimafs2_sync_fs(struct super_block *sb, int wait)
++{
++	struct trimafs2_fs_info *fsi = sb->s_fs_info;
++	struct vfsmount **mnts;
++	unsigned long index = 0;
++	unsigned int nr = 0, i;
++	int err = 0;
++
++	if (!wait)
++		return 0;
++
++	mnts = kcalloc(TRIMAFS2_MAX_SYNC_MNTS, sizeof(*mnts), GFP_KERNEL);
++	if (!mnts)
++		return -ENOMEM;
++
++	for (;;) {
++		struct trimafs2_branch *branch;
++		struct vfsmount *mnt;
++
++		xa_lock(&fsi->branches);
++		branch = xa_find(&fsi->branches, &index, ULONG_MAX, XA_PRESENT);
++		if (!branch) {
++			xa_unlock(&fsi->branches);
++			break;
++		}
++		index++;
++		if (!refcount_inc_not_zero(&branch->refs)) {
++			xa_unlock(&fsi->branches);
++			continue;
++		}
++		mnt = mntget(branch->lower_mnt);
++		xa_unlock(&fsi->branches);
++		trimafs2_branch_put(branch);
++
++		for (i = 0; i < nr; i++)
++			if (mnts[i]->mnt_sb == mnt->mnt_sb)
++				break;
++		if (i < nr) {
++			mntput(mnt);
++			continue;
++		}
++		if (nr == TRIMAFS2_MAX_SYNC_MNTS) {
++			mntput(mnt);
++			err = -E2BIG;
++			break;
++		}
++		mnts[nr++] = mnt;
++	}
++
++	for (i = 0; i < nr; i++) {
++		struct super_block *lower_sb = mnts[i]->mnt_sb;
++		int ret;
++
++		down_read(&lower_sb->s_umount);
++		ret = sync_filesystem(lower_sb);
++		up_read(&lower_sb->s_umount);
++		if (ret && !err)
++			err = ret;
++		mntput(mnts[i]);
++	}
++	kfree(mnts);
++	return err;
++}
++
++static const struct fs_context_operations trimafs2_context_ops = {
++	.free		= trimafs2_free_fc,
++	.parse_param	= trimafs2_parse_param,
++	.get_tree	= trimafs2_get_tree,
++};
++
++int trimafs2_init_fs_context(struct fs_context *fc)
++{
++	struct trimafs2_fs_info *fsi;
++
++	fsi = kzalloc(sizeof(*fsi), GFP_KERNEL);
++	if (!fsi)
++		return -ENOMEM;
++
++	fsi->mount_opts.mode = 0777;
++	fsi->mount_opts.trimacl = true;
++	fsi->mount_opts.ino_mode = TRIMAFS2_INO_MODE_32;
++	atomic64_set(&fsi->next_branch_id, 0);
++	atomic64_set(&fsi->next_internal_id, 0);
++	fsi->fh_gen = get_random_u32() ?: 1;
++	get_random_bytes(&fsi->ino_hash_key, sizeof(fsi->ino_hash_key));
++	fsi->ino_mix_seed = get_random_u64();
++	xa_init(&fsi->branches);
++	spin_lock_init(&fsi->stack_depth_lock);
++	spin_lock_init(&fsi->pinned_lock);
++	INIT_LIST_HEAD(&fsi->pinned_dentries);
++
++	fc->s_fs_info = fsi;
++	fc->ops = &trimafs2_context_ops;
++	return 0;
++}
++
++/*
++ * 桥: 直接返回下层的 statfs; 上层非目录: 返回内存文件系统的值;
++ * 上层目录: 遍历其下所有桥, 把各个下层文件系统的容量相加.
++ */
++static int trimafs2_statfs(struct dentry *dentry, struct kstatfs *buf)
++{
++	struct trimafs2_statfs_sum *sum;
++	struct trimafs2_statfs_frame *stack;
++	struct path lower_path;
++	unsigned int depth = 0, i;
++	int err;
++
++	if (trimafs2_has_lower(dentry)) {
++		lower_path = (struct path){};
++		trimafs2_get_lower_path(dentry, &lower_path);
++		err = vfs_statfs(&lower_path, buf);
++		path_put(&lower_path);
++		if (!err)
++			buf->f_type = TRIMAFS2_SUPER_MAGIC;
++		return err;
++	}
++
++	if (!d_is_dir(dentry)) {
++		buf->f_type = TRIMAFS2_SUPER_MAGIC;
++		buf->f_bsize = PAGE_SIZE;
++		buf->f_frsize = PAGE_SIZE;
++		buf->f_namelen = NAME_MAX;
++		buf->f_files = atomic64_read(&trimafs2_inode_count);
++		return 0;
++	}
++
++	sum = kzalloc(sizeof(*sum), GFP_KERNEL);
++	if (!sum)
++		return -ENOMEM;
++	stack = kcalloc(TRIMAFS2_MAX_STATFS_DEPTH, sizeof(*stack), GFP_KERNEL);
++	if (!stack) {
++		err = -ENOMEM;
++		goto out_sum;
++	}
++
++	stack[0].parent = dget(dentry);
++	for (;;) {
++		struct trimafs2_statfs_frame *frame = &stack[depth];
++		struct dentry *parent = frame->parent;
++		struct dentry *child;
++		bool found = !frame->cursor;
++
++		spin_lock(&parent->d_lock);
++		hlist_for_each_entry(child, &parent->d_children, d_sib) {
++			if (child == frame->cursor) {
++				found = true;
++				continue;
++			}
++			if (!found)
++				continue;
++			spin_lock(&child->d_lock);
++			if (d_really_is_negative(child)) {
++				spin_unlock(&child->d_lock);
++				continue;
++			}
++			dget_dlock(child);
++			spin_unlock(&child->d_lock);
++			spin_unlock(&parent->d_lock);
++			dput(frame->cursor);
++			frame->cursor = child;
++			goto visit;
++		}
++		spin_unlock(&parent->d_lock);
++
++		if (frame->cursor && !found) {
++			/* 游标已经离开父目录, 从头重扫这一层 */
++			dput(frame->cursor);
++			frame->cursor = NULL;
++			continue;
++		}
++
++		dput(frame->cursor);
++		dput(frame->parent);
++		frame->cursor = NULL;
++		frame->parent = NULL;
++		if (!depth)
++			break;
++		depth--;
++		continue;
++
++visit:
++		if (trimafs2_has_lower(child)) {
++			lower_path = (struct path){};
++			trimafs2_get_lower_path(child, &lower_path);
++			err = trimafs2_statfs_add_lower(sum, &lower_path);
++			path_put(&lower_path);
++			if (err)
++				goto out_unwind;
++		} else if (d_is_dir(child)) {
++			if (depth + 1 >= TRIMAFS2_MAX_STATFS_DEPTH) {
++				err = -ELOOP;
++				goto out_unwind;
++			}
++			depth++;
++			stack[depth].parent = dget(child);
++			stack[depth].cursor = NULL;
++		}
++	}
++	kfree(stack);
++
++	buf->f_type = TRIMAFS2_SUPER_MAGIC;
++	buf->f_bsize = PAGE_SIZE;
++	buf->f_blocks = sum->bytes_total >> PAGE_SHIFT;
++	buf->f_bfree = sum->bytes_free >> PAGE_SHIFT;
++	buf->f_bavail = sum->bytes_avail >> PAGE_SHIFT;
++	buf->f_files = sum->files ?: atomic64_read(&trimafs2_inode_count);
++	buf->f_ffree = sum->ffree;
++	buf->f_namelen = NAME_MAX;
++	buf->f_frsize = PAGE_SIZE;
++	kfree(sum);
++	return 0;
++
++out_unwind:
++	for (i = 0; i <= depth; i++) {
++		dput(stack[i].cursor);
++		dput(stack[i].parent);
++	}
++	kfree(stack);
++out_sum:
++	kfree(sum);
++	return err;
++}
++
++static const struct super_operations trimafs2_sops = {
++	.alloc_inode	= trimafs2_alloc_inode,
++	.destroy_inode	= trimafs2_destroy_inode,
++	.drop_inode	= inode_just_drop,
++	.evict_inode	= trimafs2_evict_inode,
++	.sync_fs	= trimafs2_sync_fs,
++	.statfs		= trimafs2_statfs,
++	.show_options	= trimafs2_show_options,
++};
++
++void trimafs2_note_dentry_path_release_queued(void)
++{
++	atomic64_inc(&trimafs2_dentry_path_release_queued);
++}
++
++void trimafs2_note_dentry_path_release_done(void)
++{
++	atomic64_inc(&trimafs2_dentry_path_release_done);
++}
++
++/* 上层内部对象的编号, 跳过 0 */
++u64 trimafs2_alloc_internal_id(struct super_block *sb)
++{
++	struct trimafs2_fs_info *fsi = sb->s_fs_info;
++	u64 id = atomic64_inc_return(&fsi->next_internal_id);
++
++	if (!id)
++		id = atomic64_inc_return(&fsi->next_internal_id);
++	return id;
++}
++
++/*
++ * 下层 (branch_id, ino) -> 上层 inode 号.
++ * ino_mode=64: 能直接拼就拼 (branch_id << 33 | ino), 否则 siphash 并置位 32;
++ * ino_mode=32: 32 位 ino 乘以按分支散列出的奇数, 否则 siphash 折叠成 32 位.
++ */
++u64 trimafs2_map_ino(struct super_block *sb, u64 branch_id, u64 lower_ino)
++{
++	struct trimafs2_fs_info *fsi = sb->s_fs_info;
++	u64 h;
++	u32 ino;
++
++	if (fsi->mount_opts.ino_mode == TRIMAFS2_INO_MODE_64) {
++		if (branch_id <= 0x7fffffff && !(lower_ino >> 32)) {
++			this_cpu_inc(trimafs2_ino_stats.ino64_direct);
++			return branch_id << 33 | lower_ino;
++		}
++		this_cpu_inc(trimafs2_ino_stats.ino64_fallback);
++		return siphash_2u64(branch_id, lower_ino, &fsi->ino_hash_key) | BIT_ULL(32);
++	}
++
++	if (lower_ino - 1 <= 0xfffffffeULL) {
++		this_cpu_inc(trimafs2_ino_stats.ino32_direct);
++		return (u32)lower_ino * (hash_64(branch_id ^ fsi->ino_mix_seed, 32) | 1);
++	}
++
++	this_cpu_inc(trimafs2_ino_stats.ino32_fallback);
++	h = siphash_2u64(branch_id, lower_ino, &fsi->ino_hash_key);
++	ino = (u32)h ^ (u32)(h >> 32);
++	if (!ino)
++		ino = (u32)h ?: 1;
++	return ino;
++}
++
++u64 trimafs2_dentry_ino(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct inode *inode = d_inode(dentry);
++
++	if (!inode)
++		return 0;
++	if (di && di->lower_dentry && di->branch && d_inode(di->lower_dentry))
++		return trimafs2_map_ino(dentry->d_sb, di->branch->branch_id,
++					d_inode(di->lower_dentry)->i_ino);
++	return inode->i_ino;
++}
++
++/* 上层目录和桥要一直留在 dcache 里, 额外持有一个引用 */
++void trimafs2_pin_dentry(struct dentry *dentry)
++{
++	struct trimafs2_fs_info *fsi = dentry->d_sb->s_fs_info;
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++
++	if (WARN_ON_ONCE(!di))
++		return;
++
++	dget(dentry);
++	spin_lock(&fsi->pinned_lock);
++	if (WARN_ON_ONCE(di->pinned)) {
++		spin_unlock(&fsi->pinned_lock);
++		dput(dentry);
++		return;
++	}
++	di->pinned = true;
++	list_add(&di->pinned_node, &fsi->pinned_dentries);
++	spin_unlock(&fsi->pinned_lock);
++}
++
++/* 摘掉 pin 标记(不放引用), 返回原来是否 pin 着 */
++bool trimafs2_forget_dentry_pin(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct trimafs2_fs_info *fsi;
++	bool pinned;
++
++	if (!di)
++		return false;
++
++	fsi = dentry->d_sb->s_fs_info;
++	spin_lock(&fsi->pinned_lock);
++	pinned = di->pinned;
++	if (pinned) {
++		list_del_init(&di->pinned_node);
++		di->pinned = false;
++	}
++	spin_unlock(&fsi->pinned_lock);
++	return pinned;
++}
++
++void trimafs2_repin_dentry(struct dentry *dentry)
++{
++	struct trimafs2_dentry_info *di = TRIMAFS2_D(dentry);
++	struct trimafs2_fs_info *fsi;
++
++	if (!di)
++		return;
++
++	fsi = dentry->d_sb->s_fs_info;
++	spin_lock(&fsi->pinned_lock);
++	if (!di->pinned) {
++		di->pinned = true;
++		list_add(&di->pinned_node, &fsi->pinned_dentries);
++	}
++	spin_unlock(&fsi->pinned_lock);
++}
++
++void trimafs2_drop_pinned_dentries(struct super_block *sb)
++{
++	struct trimafs2_fs_info *fsi = sb->s_fs_info;
++
++	for (;;) {
++		struct trimafs2_dentry_info *di;
++		struct dentry *dentry;
++
++		spin_lock(&fsi->pinned_lock);
++		if (list_empty(&fsi->pinned_dentries))
++			break;
++		di = list_first_entry(&fsi->pinned_dentries, struct trimafs2_dentry_info,
++				      pinned_node);
++		dentry = di->dentry;
++		list_del_init(&di->pinned_node);
++		di->pinned = false;
++		spin_unlock(&fsi->pinned_lock);
++		dput(dentry);
++	}
++	spin_unlock(&fsi->pinned_lock);
++}
++
++void trimafs2_kill_sb(struct super_block *sb)
++{
++	trimafs2_destroy_branches(sb);
++	trimafs2_drop_pinned_dentries(sb);
++	kill_anon_super(sb);
++	if (sb->s_fs_info)
++		kfree(sb->s_fs_info);
++}
++
++static struct file_system_type trimafs2_fs_type = {
++	.owner			= THIS_MODULE,
++	.name			= "trimafs",
++	.init_fs_context	= trimafs2_init_fs_context,
++	.parameters		= trimafs2_fs_parameters,
++	.kill_sb		= trimafs2_kill_sb,
++	.fs_flags		= FS_USERNS_MOUNT,
++};
++MODULE_ALIAS_FS("trimafs");
++
++static const struct file_operations trimafs2_stats_fops = {
++	.owner		= THIS_MODULE,
++	.open		= trimafs2_stats_open,
++	.read		= seq_read,
++	.llseek		= seq_lseek,
++	.release	= single_release,
++};
++
++static int __init init_trimafs2_fs(void)
++{
++	int err;
++
++	trimafs2_inode_cachep = kmem_cache_create("trimafs2_inode",
++						  sizeof(struct trimafs2_inode_info), 0,
++						  SLAB_RECLAIM_ACCOUNT | SLAB_ACCOUNT,
++						  trimafs2_init_once);
++	if (!trimafs2_inode_cachep)
++		return -ENOMEM;
++
++	atomic64_set(&trimafs2_inode_count, 0);
++	atomic64_set(&trimafs2_inode_free_deferred, 0);
++	atomic64_set(&trimafs2_inode_free_done, 0);
++	atomic64_set(&trimafs2_dentry_path_release_queued, 0);
++	atomic64_set(&trimafs2_dentry_path_release_done, 0);
++
++	debugfs_create_u32("trimafs2_debug_print_level", 0644, NULL, &trimafs2_debug_level);
++	debugfs_create_file("trimafs2_stats", 0444, NULL, NULL, &trimafs2_stats_fops);
++
++	err = register_filesystem(&trimafs2_fs_type);
++	if (err) {
++		debugfs_lookup_and_remove("trimafs2_debug_print_level", NULL);
++		debugfs_lookup_and_remove("trimafs2_stats", NULL);
++		rcu_barrier();
++		kmem_cache_destroy(trimafs2_inode_cachep);
++	}
++	return err;
++}
++
++static void __exit exit_trimafs2_fs(void)
++{
++	unregister_filesystem(&trimafs2_fs_type);
++	debugfs_lookup_and_remove("trimafs2_debug_print_level", NULL);
++	debugfs_lookup_and_remove("trimafs2_stats", NULL);
++	rcu_barrier();
++	kmem_cache_destroy(trimafs2_inode_cachep);
++}
++
++MODULE_DESCRIPTION("TRIM aggregate stacking filesystem");
++MODULE_AUTHOR("TRIM");
++MODULE_LICENSE("GPL");
++
++module_init(init_trimafs2_fs);
++module_exit(exit_trimafs2_fs);

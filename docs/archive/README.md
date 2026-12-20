@@ -8,6 +8,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-20 | [Linux 7.3.10 fnOS 硬件扩展精简](../xiaomi-umi/evidence/kernel-7.3-fnos-simplified-20261220/README.md) | 可选扩展省略与主机增量验证 |
+| 2026-12-20 | [Linux 7.3.10 fnOS 补丁栈拆分与精简评估](../xiaomi-umi/evidence/kernel-7.3-fnos-series-20261220/README.md) | 拆分等价性、主机增量编译及 NAS 模块包验证、隔离精简候选对象编译 |
 | 2026-12-19 | [Linux 7.3.10 原生 fnOS 兼容栈迁移](../xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | TRIM、Btrfs、MD 私有兼容栈重基与主机验证 |
 | 2026-12-19 | [Linux Stable 7.3.y 迁移主机记录](../xiaomi-umi/evidence/kernel-7.3-20261219/README.md) | 7.3.9 lab 开发构建与 TRIM 适配审计 |
 | 2026-12-11 | [fnOS ISO 来源与 WebDAV 证据勘误](reviews/2026-12-11-fnos-iso-webdav-corrections.md) | ISO 来源锁职责与默认 donor 边界、WebUI 开启后状态的限定 L3 结果 |

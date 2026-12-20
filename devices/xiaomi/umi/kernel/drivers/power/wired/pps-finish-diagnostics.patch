@@ -1,0 +1,20 @@
+--- a/kernel/power/umi_pps.c
++++ b/kernel/power/umi_pps.c
+@@ -414,6 +414,8 @@
+ 		goto out;
+ 	}
+ 	if (s.vbat_mv >= c->max_bat_mv) {
++		dev_info(c->dev, "umi-pps finish=voltage-limit vbat_mv=%d max_mv=%d soc=%d\n",
++			 s.vbat_mv, c->max_bat_mv, s.soc);
+ 		umi_pps_stop(c, PPS_DONE, 0);
+ 		goto out;
+ 	}
+@@ -606,6 +608,8 @@
+ 			if (!c->taper_start)
+ 				c->taper_start = now;
+ 			if (now - c->taper_start >= UMI_PPS_TAPER_MS) {
++				dev_info(c->dev, "umi-pps finish=taper vbat_mv=%d pump_vbat_mv=%d max_mv=%d ibat_ma=%d soc=%d\n",
++					 s.vbat_mv, s.pump_vbat_mv, c->max_bat_mv, s.ibat_ma, s.soc);
+ 				umi_pps_stop(c, PPS_DONE, 0);
+ 				goto out;
+ 			}
