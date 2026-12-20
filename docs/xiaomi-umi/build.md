@@ -37,7 +37,7 @@
 CSOT_LAB=1 UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNEL_WORK"
 ```
 
-原生与 lab 开发构建默认 `auto`，解析最高正式 `7.3.y`，过滤 RC 并使用剥离后的提交 SHA。`auto-6.18` 解析最高正式 `6.18.y`，原有 6.18 兼容栈仍可用。7.3 原生构建使用[单独的 fnOS 累积补丁和来源清单](../../distributions/fnos/kernel/patches/7.3/README.md)，遇到未知上下文冲突立即停止。`locked` 保留历史 6.18.60 的选源标识，当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突。镜像工具仅选择符合晋升门禁的已发布原生内核。
+原生与 lab 开发构建默认 `auto`，解析最高正式 `7.3.y`，过滤 RC 并使用剥离后的提交 SHA。`auto-6.18` 解析最高正式 `6.18.y`，原有 6.18 兼容栈仍可用。7.3 原生构建使用[按子系统维护的 fnOS 补丁栈和来源清单](../../distributions/fnos/kernel/patches/7.3/README.md)，遇到未知上下文冲突立即停止。`locked` 保留历史 6.18.60 的选源标识，当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突。镜像工具仅选择符合晋升门禁的已发布原生内核。
 
 原生 CSOT 构建校验 QCA6390 所在的 PCIe RC0 使用四单元 `iommu-map`。6.18.68 的 Qualcomm PCIe 驱动支持五单元格式，但 OF 核心的 `of_map_id()` 仍按四单元解析。切换格式前须确认 OF 核心与 IOMMU 调用方均支持新格式，并验证真机 Wi-Fi 枚举及 DMA。[OF 上游改动](https://github.com/gregkh/linux/commit/ccb2fd725d411265df8f7ce12a66c226b16014e6) · [SM8250 DTS 上游改动](https://github.com/gregkh/linux/commit/c41749e9554d4e03e7074f5d1e46140bc4ac77bd)
 

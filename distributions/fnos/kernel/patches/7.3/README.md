@@ -1,6 +1,6 @@
 # fnOS compatibility on Linux 7.3.y
 
-The cumulative patch is a native-kernel rebase of the immutable TRIM community
+The patch series is a native-kernel rebase of the immutable TRIM community
 snapshot `6e24d881` and the three project compatibility fixes. The individual
 original patches, authors, licensing statements and SHA-256 values are retained
 in the platform source snapshot and `sources.tsv`. The comparison baseline is
@@ -23,8 +23,32 @@ native Btrfs. x86-only features, desktop firmware quirks and wired Ethernet
 drivers for hardware outside Umi scope are listed as reviewed omissions.
 The Umi display staging uses the native DRM fbdev lifetime implementation.
 
-The application entry validates every original patch digest and series order,
-then checks and applies the cumulative patch with Git. Later 7.3.y stable tags
-are selected automatically; any conflicting source context stops the build.
-The individual review dispositions and cumulative patch digest are included in
-the build's `trim-patches.tsv`.
+## Maintaining the series
+
+`series` lists SHA-256 digests and patch names in application order. The
+application entry validates the original source inventory in `sources.tsv` and
+all series entries before changing Linux. It preflights each patch, applies the
+entire series in one Git operation, and records each digest and disposition in
+the build's `trim-patches.tsv`. Unknown context conflicts stop the build.
+
+The series separates whole-file diffs from the original cumulative patch
+(`f434a141ec8df7c548468f422a3db104c2da7df044ae487e0cfed5587fdbc42d`),
+retaining shared hooks in the VFS core and coupled DFR, bitmap, resync and RAID
+changes together. Each file belongs to one patch so that preflight can check
+the full series before applying it. Compile and test the full series.
+
+| Patches | Scope |
+| --- | --- |
+| 0001–0002 | ZFS RCU export and block-layer unused-space hints |
+| 0003–0008 | Shared VFS hooks, ACL, flags, VFS operations, trashbin, TRIMAFS2 |
+| 0009–0011 | Btrfs, ext4 and NFS integration |
+| 0012 | MD/RAID, DFR, llbitmap, resync hints and superblock ABI |
+| 0013–0015 | Event reporting/ATA, bonding and ACPI/PCI log changes |
+| 0016 | Quota limit semantics |
+
+Later 7.3.y tags are selected automatically. Rebase conflicting patches on the
+selected Linux commit, review shared interfaces, update their digests in
+`series`, and test the complete kernel. Keep fnOS storage and permission ABI
+and native upstream safety fixes. The event reporting, special ATA restart,
+bonding and ACPI/PCI logging changes are candidates for separate review once
+the original native 7.3 storage and userland regression is complete.

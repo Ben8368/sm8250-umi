@@ -1,0 +1,1267 @@
+diff --git a/fs/btrfs/Makefile b/fs/btrfs/Makefile
+index b15122aa2..f238332b3 100644
+--- a/fs/btrfs/Makefile
++++ b/fs/btrfs/Makefile
+@@ -35,6 +35,7 @@ btrfs-y += super.o ctree.o extent-tree.o print-tree.o root-tree.o dir-item.o \
+ 	   lru_cache.o raid-stripe-tree.o fiemap.o direct-io.o
+ 
+ btrfs-$(CONFIG_BTRFS_FS_POSIX_ACL) += acl.o
++btrfs-y += trim_acl.o
+ btrfs-$(CONFIG_BTRFS_DEBUG) += ref-verify.o
+ btrfs-$(CONFIG_BLK_DEV_ZONED) += zoned.o
+ btrfs-$(CONFIG_FS_VERITY) += verity.o
+diff --git a/fs/btrfs/extent-io-tree.h b/fs/btrfs/extent-io-tree.h
+index 6f07b965e..19e500e1b 100644
+--- a/fs/btrfs/extent-io-tree.h
++++ b/fs/btrfs/extent-io-tree.h
+@@ -56,6 +56,11 @@ enum {
+ 	 * want the extent states to go away.
+ 	 */
+ 	ENUM_BIT(EXTENT_CLEAR_ALL_BITS),
++	/*
++	 * Device alloc_state only: range already sent as unused hint during the
++	 * current FIHINTUNUSED pass (cleared when the device is finished).
++	 */
++	ENUM_BIT(EXTENT_UNUSED_HINT),
+ 
+ 	/*
+ 	 * This must be last.
+diff --git a/fs/btrfs/extent-tree.c b/fs/btrfs/extent-tree.c
+index aa423c690..53b4971f3 100644
+--- a/fs/btrfs/extent-tree.c
++++ b/fs/btrfs/extent-tree.c
+@@ -1291,7 +1291,7 @@ static int remove_extent_backref(struct btrfs_trans_handle *trans,
+ }
+ 
+ static int btrfs_issue_discard(struct block_device *bdev, u64 start, u64 len,
+-			       u64 *discarded_bytes)
++			       u64 *discarded_bytes, enum trim_act act)
+ {
+ 	int j, ret = 0;
+ 	u64 bytes_left, end;
+@@ -1338,9 +1338,14 @@ static int btrfs_issue_discard(struct block_device *bdev, u64 start, u64 len,
+ 		}
+ 
+ 		if (size) {
+-			ret = blkdev_issue_discard(bdev, start >> SECTOR_SHIFT,
+-						   size >> SECTOR_SHIFT,
+-						   GFP_NOFS);
++			if (act == TRIM_SEND_HINT)
++				ret = blkdev_hint_unused(bdev, start >> SECTOR_SHIFT,
++							 size >> SECTOR_SHIFT,
++							 GFP_NOFS);
++			else
++				ret = blkdev_issue_discard(bdev, start >> SECTOR_SHIFT,
++							   size >> SECTOR_SHIFT,
++							   GFP_NOFS);
+ 			if (!ret)
+ 				*discarded_bytes += size;
+ 			else if (ret != -EOPNOTSUPP)
+@@ -1358,9 +1363,14 @@ static int btrfs_issue_discard(struct block_device *bdev, u64 start, u64 len,
+ 	while (bytes_left) {
+ 		u64 bytes_to_discard = min(BTRFS_MAX_DISCARD_CHUNK_SIZE, bytes_left);
+ 
+-		ret = blkdev_issue_discard(bdev, start >> SECTOR_SHIFT,
+-					   bytes_to_discard >> SECTOR_SHIFT,
+-					   GFP_NOFS);
++		if (act == TRIM_SEND_HINT)
++			ret = blkdev_hint_unused(bdev, start >> SECTOR_SHIFT,
++						 bytes_to_discard >> SECTOR_SHIFT,
++						 GFP_NOFS);
++		else
++			ret = blkdev_issue_discard(bdev, start >> SECTOR_SHIFT,
++						   bytes_to_discard >> SECTOR_SHIFT,
++						   GFP_NOFS);
+ 
+ 		if (ret) {
+ 			if (ret != -EOPNOTSUPP)
+@@ -1381,7 +1391,8 @@ static int btrfs_issue_discard(struct block_device *bdev, u64 start, u64 len,
+ 	return ret;
+ }
+ 
+-static int do_discard_extent(struct btrfs_discard_stripe *stripe, u64 *bytes)
++static int do_discard_extent(struct btrfs_discard_stripe *stripe, u64 *bytes,
++			     enum trim_act act)
+ {
+ 	struct btrfs_device *dev = stripe->dev;
+ 	struct btrfs_fs_info *fs_info = dev->fs_info;
+@@ -1409,8 +1420,10 @@ static int do_discard_extent(struct btrfs_discard_stripe *stripe, u64 *bytes)
+ 		ret = btrfs_reset_device_zone(dev_replace->tgtdev, phys, len,
+ 					      &discarded);
+ 		discarded += src_disc;
+-	} else if (bdev_max_discard_sectors(stripe->dev->bdev)) {
+-		ret = btrfs_issue_discard(dev->bdev, phys, len, &discarded);
++	} else if (bdev_max_discard_sectors(stripe->dev->bdev) ||
++		   (act == TRIM_SEND_HINT &&
++		    blk_queue_unused_hint(bdev_get_queue(stripe->dev->bdev)))) {
++		ret = btrfs_issue_discard(dev->bdev, phys, len, &discarded, act);
+ 	} else {
+ 		ret = 0;
+ 		*bytes = 0;
+@@ -1422,7 +1435,8 @@ static int do_discard_extent(struct btrfs_discard_stripe *stripe, u64 *bytes)
+ }
+ 
+ int btrfs_discard_extent(struct btrfs_fs_info *fs_info, u64 bytenr,
+-			 u64 num_bytes, u64 *actual_bytes, bool do_remap)
++			 u64 num_bytes, u64 *actual_bytes, bool do_remap,
++			 enum trim_act act)
+ {
+ 	int ret = 0;
+ 	u64 discarded_bytes = 0;
+@@ -1462,7 +1476,7 @@ int btrfs_discard_extent(struct btrfs_fs_info *fs_info, u64 bytenr,
+ 					&stripe->dev->dev_state))
+ 				continue;
+ 
+-			ret = do_discard_extent(stripe, &bytes);
++			ret = do_discard_extent(stripe, &bytes, act);
+ 			if (ret) {
+ 				/*
+ 				 * Keep going if discard is not supported by the
+@@ -2966,7 +2980,8 @@ void btrfs_handle_fully_remapped_bgs(struct btrfs_fs_info *fs_info)
+ 		list_del_init(&bg->bg_list);
+ 		spin_unlock(&fs_info->unused_bgs_lock);
+ 
+-		btrfs_discard_extent(fs_info, bg->start, bg->length, NULL, false);
++		btrfs_discard_extent(fs_info, bg->start, bg->length, NULL, false,
++				     TRIM_SEND_TRIM);
+ 
+ 		ret = btrfs_complete_bg_remapping(bg);
+ 		if (ret) {
+@@ -3000,7 +3015,8 @@ int btrfs_finish_extent_commit(struct btrfs_trans_handle *trans)
+ 
+ 		if (btrfs_test_opt(fs_info, DISCARD_SYNC)) {
+ 			ret = btrfs_discard_extent(fs_info, start,
+-						   end + 1 - start, NULL, true);
++						   end + 1 - start, NULL, true,
++						   TRIM_SEND_TRIM);
+ 			if (ret) {
+ 				btrfs_warn(fs_info,
+ 				"discard failed for extent [%llu, %llu]: errno=%d %s",
+@@ -3064,7 +3080,8 @@ int btrfs_finish_extent_commit(struct btrfs_trans_handle *trans)
+ 		ret = -EROFS;
+ 		if (!TRANS_ABORTED(trans))
+ 			ret = btrfs_discard_extent(fs_info, block_group->start,
+-						   block_group->length, NULL, true);
++						   block_group->length, NULL, true,
++						   TRIM_SEND_TRIM);
+ 
+ 		/*
+ 		 * Not strictly necessary to lock, as the block_group should be
+@@ -6619,11 +6636,13 @@ void btrfs_error_unpin_extent_range(struct btrfs_fs_info *fs_info, u64 start, u6
+  * held back allocations.
+  */
+ static int btrfs_trim_free_extents_throttle(struct btrfs_device *device,
+-					    u64 *trimmed, u64 pos, u64 *ret_next_pos)
++					    u64 *trimmed, u64 pos, u64 *ret_next_pos,
++					    enum trim_act act)
+ {
+ 	int ret;
+ 	u64 start = pos;
+ 	u64 trim_len = 0;
++	u32 done_bit = CHUNK_TRIMMED;
+ 
+ 	*trimmed = 0;
+ 
+@@ -6635,9 +6654,15 @@ static int btrfs_trim_free_extents_throttle(struct btrfs_device *device,
+ 	if (!test_bit(BTRFS_DEV_STATE_WRITEABLE, &device->dev_state) || !device->bdev)
+ 		return 0;
+ 
+-	/* Discard not supported = nothing to do. */
+-	if (!bdev_max_discard_sectors(device->bdev))
++	if (act == TRIM_SEND_HINT) {
++		/* Unused hint not supported = nothing to do. */
++		if (!blk_queue_unused_hint(bdev_get_queue(device->bdev)))
++			return 0;
++		done_bit = EXTENT_UNUSED_HINT;
++	} else if (!bdev_max_discard_sectors(device->bdev)) {
++		/* Discard not supported = nothing to do. */
+ 		return 0;
++	}
+ 
+ 	/* No free space = nothing to do. */
+ 	if (device->total_bytes <= device->bytes_used)
+@@ -6659,7 +6684,7 @@ static int btrfs_trim_free_extents_throttle(struct btrfs_device *device,
+ 		cur_start = start;
+ 		btrfs_find_first_clear_extent_bit(&device->alloc_state, start,
+ 						  &start, &end,
+-						  CHUNK_TRIMMED | CHUNK_ALLOCATED);
++						  done_bit | CHUNK_ALLOCATED);
+ 		start = max(start, cur_start);
+ 
+ 		/* Check if there are any CHUNK_* bits left */
+@@ -6696,10 +6721,10 @@ static int btrfs_trim_free_extents_throttle(struct btrfs_device *device,
+ 		}
+ 
+ 		ret = btrfs_issue_discard(device->bdev, start, len,
+-					  &bytes);
++					  &bytes, act);
+ 		if (!ret)
+ 			btrfs_set_extent_bit(&device->alloc_state, start,
+-					     start + bytes - 1, CHUNK_TRIMMED, NULL);
++					     start + bytes - 1, done_bit, NULL);
+ 		mutex_unlock(&fs_info->chunk_mutex);
+ 
+ 		if (ret)
+@@ -6726,7 +6751,8 @@ static int btrfs_trim_free_extents_throttle(struct btrfs_device *device,
+ }
+ 
+ static int btrfs_trim_free_extents(struct btrfs_fs_info *fs_info, u64 *trimmed,
+-				   u64 *dev_failed, int *dev_ret)
++				   u64 *dev_failed, int *dev_ret,
++				   enum trim_act act)
+ {
+ 	struct btrfs_device *dev;
+ 	struct btrfs_device *working_dev = NULL;
+@@ -6767,7 +6793,7 @@ static int btrfs_trim_free_extents(struct btrfs_fs_info *fs_info, u64 *trimmed,
+ 				continue;
+ 			if (dev == working_dev) {
+ 				ret = btrfs_trim_free_extents_throttle(working_dev,
+-						&group_trimmed, start, &next_pos);
++						&group_trimmed, start, &next_pos, act);
+ 				break;
+ 			}
+ 		}
+@@ -6781,6 +6807,14 @@ static int btrfs_trim_free_extents(struct btrfs_fs_info *fs_info, u64 *trimmed,
+ 			continue;
+ 		}
+ 
++		/* Device done: forget what was hinted so the next pass sends again. */
++		if (act == TRIM_SEND_HINT && dev == working_dev) {
++			mutex_lock(&fs_info->chunk_mutex);
++			btrfs_clear_extent_bit(&working_dev->alloc_state, 0, (u64)-1,
++					       EXTENT_UNUSED_HINT, NULL);
++			mutex_unlock(&fs_info->chunk_mutex);
++		}
++
+ 		/* User interrupted. */
+ 		if (ret == -ERESTARTSYS || ret == -EINTR) {
+ 			mutex_unlock(&fs_devices->device_list_mutex);
+@@ -6850,7 +6884,8 @@ static int btrfs_trim_free_extents(struct btrfs_fs_info *fs_info, u64 *trimmed,
+  * an error.  The return value will be the first error, or 0 if nothing bad
+  * happens.
+  */
+-int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range)
++int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range,
++		  enum trim_act act)
+ {
+ 	struct btrfs_block_group *cache = NULL;
+ 	u64 group_trimmed;
+@@ -6875,6 +6910,15 @@ int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range)
+ 	    check_add_overflow(range->start, range->len, &range_end))
+ 		return -EINVAL;
+ 
++	/* Unused hint: unallocated device space first, then block groups. */
++	if (act == TRIM_SEND_HINT) {
++		ret = btrfs_trim_free_extents(fs_info, &group_trimmed, &dev_failed,
++					      &dev_ret, act);
++		if (ret == -ERESTARTSYS || ret == -EINTR)
++			return ret;
++		trimmed += group_trimmed;
++	}
++
+ 	cache = btrfs_lookup_first_block_group(fs_info, range->start);
+ 	for (; cache; cache = btrfs_next_block_group(cache)) {
+ 		if (cache->start >= range_end) {
+@@ -6882,6 +6926,10 @@ int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range)
+ 			break;
+ 		}
+ 
++		/* Skip the system chunks. */
++		if (cache->flags & BTRFS_BLOCK_GROUP_SYSTEM)
++			continue;
++
+ 		start = max(range->start, cache->start);
+ 		end = min(range_end, btrfs_block_group_end(cache));
+ 
+@@ -6899,7 +6947,7 @@ int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range)
+ 						     &group_trimmed,
+ 						     start,
+ 						     end,
+-						     range->minlen);
++						     range->minlen, act);
+ 
+ 			trimmed += group_trimmed;
+ 			if (ret == -ERESTARTSYS || ret == -EINTR) {
+@@ -6923,8 +6971,11 @@ int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range)
+ 	if (ret == -ERESTARTSYS || ret == -EINTR)
+ 		return ret;
+ 
+-	ret = btrfs_trim_free_extents(fs_info, &group_trimmed, &dev_failed, &dev_ret);
+-	trimmed += group_trimmed;
++	if (act != TRIM_SEND_HINT) {
++		ret = btrfs_trim_free_extents(fs_info, &group_trimmed, &dev_failed,
++					      &dev_ret, TRIM_SEND_TRIM);
++		trimmed += group_trimmed;
++	}
+ 
+ 	if (dev_failed)
+ 		btrfs_warn(fs_info,
+diff --git a/fs/btrfs/extent-tree.h b/fs/btrfs/extent-tree.h
+index ff330d489..18f8f83f8 100644
+--- a/fs/btrfs/extent-tree.h
++++ b/fs/btrfs/extent-tree.h
+@@ -161,8 +161,10 @@ int btrfs_drop_subtree(struct btrfs_trans_handle *trans,
+ 			struct extent_buffer *parent);
+ void btrfs_error_unpin_extent_range(struct btrfs_fs_info *fs_info, u64 start, u64 end);
+ int btrfs_discard_extent(struct btrfs_fs_info *fs_info, u64 bytenr,
+-			 u64 num_bytes, u64 *actual_bytes, bool do_remap);
+-int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range);
++			 u64 num_bytes, u64 *actual_bytes, bool do_remap,
++			 enum trim_act act);
++int btrfs_trim_fs(struct btrfs_fs_info *fs_info, struct fstrim_range *range,
++		  enum trim_act act);
+ void btrfs_handle_fully_remapped_bgs(struct btrfs_fs_info *fs_info);
+ int btrfs_complete_bg_remapping(struct btrfs_block_group *bg);
+ 
+diff --git a/fs/btrfs/file.c b/fs/btrfs/file.c
+index cf033c08e..7ab30ec8f 100644
+--- a/fs/btrfs/file.c
++++ b/fs/btrfs/file.c
+@@ -18,6 +18,9 @@
+ #include <linux/uio.h>
+ #include <linux/iversion.h>
+ #include <linux/fsverity.h>
++#include <linux/net.h>
++#include <linux/bvec.h>
++#include <net/sock.h>
+ #include "ctree.h"
+ #include "direct-io.h"
+ #include "disk-io.h"
+@@ -1376,6 +1379,363 @@ ssize_t btrfs_buffered_write(struct kiocb *iocb, struct iov_iter *iter)
+ 	return num_written ? num_written : ret;
+ }
+ 
++/*
++ * recvfile: receive data from a socket straight into the page cache.
++ *
++ * A batch prepares up to BTRFS_RECVFILE_MAX_PAGES pages worth of locked,
++ * uptodate folios with their space reserved, receives into them with one
++ * sock_recvmsg() call and then dirties what was actually received.
++ */
++#define BTRFS_RECVFILE_BATCH_BYTES	SZ_256K
++#define BTRFS_RECVFILE_MAX_PAGES	65
++#define BTRFS_RECVFILE_RCVTIMEO		(64 * HZ)
++
++struct btrfs_recvfile_ctx {
++	struct folio *folio;
++	struct extent_state *cached_state;
++	u64 start;
++	u64 lockstart;
++	u64 lockend;
++	size_t write_bytes;
++	bool extents_locked;
++};
++
++struct btrfs_recvfile_reservation {
++	struct extent_changeset *data_reserved;
++	u64 start;
++	u64 reserved_start;
++	u64 reserved_len;
++	size_t write_bytes;
++	bool only_release_metadata;
++};
++
++struct btrfs_recvfile_batch {
++	struct btrfs_recvfile_ctx ctxs[BTRFS_RECVFILE_MAX_PAGES];
++	struct btrfs_recvfile_reservation resvs[BTRFS_RECVFILE_MAX_PAGES];
++	struct bio_vec bvecs[BTRFS_RECVFILE_MAX_PAGES];
++};
++
++/* Unlock the extent range and drop the folio, @copied bytes were written. */
++static void btrfs_recvfile_release_ctx(struct btrfs_inode *inode,
++				       struct btrfs_recvfile_ctx *ctx,
++				       size_t copied)
++{
++	struct btrfs_fs_info *fs_info = inode->root->fs_info;
++
++	if (ctx->extents_locked)
++		btrfs_unlock_extent(&inode->io_tree, ctx->lockstart,
++				    ctx->lockend, &ctx->cached_state);
++	else
++		btrfs_free_extent_state(ctx->cached_state);
++
++	if (ctx->folio)
++		btrfs_drop_folio(fs_info, ctx->folio, ctx->start, copied);
++}
++
++/* Release the part of the reservation beyond the @copied bytes. */
++static void btrfs_recvfile_finish_reservation(struct btrfs_inode *inode,
++					      struct btrfs_recvfile_reservation *resv,
++					      size_t copied)
++{
++	struct btrfs_fs_info *fs_info = inode->root->fs_info;
++	const u64 start = resv->start;
++	const u64 reserved_start = resv->reserved_start;
++	u64 reserved_len = resv->reserved_len;
++
++	if (copied) {
++		if (copied < resv->write_bytes) {
++			const u64 new_len = round_up(start + copied - reserved_start,
++						     fs_info->sectorsize);
++
++			shrink_reserved_space(inode, resv->data_reserved,
++					      reserved_start, reserved_len,
++					      new_len, resv->only_release_metadata);
++			reserved_len = new_len;
++			resv->reserved_len = new_len;
++		}
++		btrfs_delalloc_release_extents(inode, reserved_len);
++		if (resv->only_release_metadata)
++			btrfs_check_nocow_unlock(inode);
++	} else {
++		btrfs_delalloc_release_extents(inode, reserved_len);
++		release_space(inode, resv->data_reserved, resv->reserved_start,
++			      resv->reserved_len, resv->only_release_metadata);
++	}
++	extent_changeset_free(resv->data_reserved);
++}
++
++/* Get a locked, uptodate folio for @ctx and lock its extent range. */
++static int btrfs_recvfile_prepare_ctx(struct btrfs_inode *inode,
++				      struct btrfs_recvfile_ctx *ctx)
++{
++	struct btrfs_fs_info *fs_info = inode->root->fs_info;
++	int ret;
++
++again:
++	ret = prepare_one_folio(&inode->vfs_inode, &ctx->folio, ctx->start,
++				ctx->write_bytes, false);
++	if (ret)
++		return ret;
++
++	/* A short receive must not leave stale data in the folio. */
++	if (!folio_test_uptodate(ctx->folio)) {
++		ret = prepare_uptodate_folio(&inode->vfs_inode, ctx->folio,
++					     ctx->start, 1);
++		if (ret) {
++			/* The folio is already unlocked. */
++			folio_put(ctx->folio);
++			ctx->folio = NULL;
++			if (ret == -EAGAIN)
++				goto again;
++			return ret;
++		}
++	}
++
++	ret = lock_and_cleanup_extent(inode, ctx->folio, ctx->start,
++					      ctx->write_bytes, &ctx->lockstart,
++					      &ctx->lockend, false,
++					      &ctx->cached_state);
++	if (ret < 0) {
++		if (ret == -EAGAIN) {
++			ctx->folio = NULL;
++			goto again;
++		}
++		btrfs_drop_folio(fs_info, ctx->folio, ctx->start, 0);
++		ctx->folio = NULL;
++		return ret;
++	}
++	ctx->extents_locked = true;
++	return 0;
++}
++
++static int btrfs_recvfile_one_batch(struct btrfs_inode *inode,
++				    struct socket *sock, loff_t pos,
++				    size_t count,
++				    struct btrfs_recvfile_batch *batch,
++				    size_t *received)
++{
++	struct btrfs_fs_info *fs_info = inode->root->fs_info;
++	size_t batch_len = min_t(size_t, count, BTRFS_RECVFILE_BATCH_BYTES);
++	struct msghdr msg = {};
++	size_t done = 0, total = 0, remaining;
++	int nr_pages = 0, nr_bvecs = 0, nr = 0, i;
++	long rcvtimeo;
++	int ret = 0;
++
++	*received = 0;
++
++	while (nr_pages < BTRFS_RECVFILE_MAX_PAGES && done < batch_len) {
++		struct btrfs_recvfile_ctx *ctx = &batch->ctxs[nr];
++		struct btrfs_recvfile_reservation *resv = &batch->resvs[nr];
++		const u64 start = pos + done;
++		const size_t page_off = offset_in_page(start);
++		size_t max_folio_size, write_bytes, wanted;
++
++		memset(resv, 0, sizeof(*resv));
++		resv->start = start;
++		resv->reserved_start = round_down(start, fs_info->sectorsize);
++		resv->write_bytes = min_t(size_t,
++				BTRFS_RECVFILE_MAX_PAGES * PAGE_SIZE -
++				(nr_pages * PAGE_SIZE + page_off),
++				batch_len - done);
++		ret = reserve_space(inode, &resv->data_reserved, start,
++				    &resv->write_bytes, false,
++				    &resv->only_release_metadata);
++		if (ret < 0)
++			goto out_release;
++		resv->reserved_len = ret;
++
++		max_folio_size = mapping_max_folio_size(inode->vfs_inode.i_mapping);
++		memset(ctx, 0, sizeof(*ctx));
++		ctx->start = start;
++		ctx->write_bytes = min(max_folio_size - (start & (max_folio_size - 1)),
++				       resv->write_bytes);
++
++		ret = btrfs_recvfile_prepare_ctx(inode, ctx);
++		if (ret < 0) {
++			btrfs_recvfile_finish_reservation(inode, resv, 0);
++			goto out_release;
++		}
++
++		/*
++		 * The reserved range goes beyond the current folio, shrink the
++		 * reserved space to the folio boundary.
++		 */
++		if (resv->reserved_start + resv->reserved_len > folio_next_pos(ctx->folio)) {
++			const u64 last_block = folio_next_pos(ctx->folio);
++
++			shrink_reserved_space(inode, resv->data_reserved,
++					      resv->reserved_start,
++					      resv->reserved_len,
++					      last_block - resv->reserved_start,
++					      resv->only_release_metadata);
++			resv->reserved_len = last_block - resv->reserved_start;
++			resv->write_bytes = min_t(size_t, resv->write_bytes,
++						  last_block - start);
++		}
++
++		wanted = ctx->write_bytes;
++		write_bytes = min(wanted, resv->write_bytes);
++		if (WARN_ON_ONCE(!write_bytes))
++			goto out_ctx;
++		ctx->write_bytes = write_bytes;
++
++		nr_pages += DIV_ROUND_UP(page_off + write_bytes, PAGE_SIZE);
++		if (WARN_ON_ONCE(nr_pages > BTRFS_RECVFILE_MAX_PAGES))
++			goto out_ctx;
++
++		done += write_bytes;
++		nr++;
++		if (write_bytes < wanted)
++			break;
++	}
++
++	if (WARN_ON_ONCE(!nr))
++		return -EIO;
++
++	for (i = 0; i < nr; i++) {
++		struct btrfs_recvfile_ctx *ctx = &batch->ctxs[i];
++		size_t off = offset_in_folio(ctx->folio, ctx->start);
++		size_t cur = 0;
++
++		while (cur < ctx->write_bytes) {
++			size_t poff = (off + cur) & ~PAGE_MASK;
++			size_t len = min(PAGE_SIZE - poff, ctx->write_bytes - cur);
++
++			bvec_set_page(&batch->bvecs[nr_bvecs++],
++				      folio_page(ctx->folio, (off + cur) >> PAGE_SHIFT),
++				      len, poff);
++			cur += len;
++		}
++	}
++
++	iov_iter_bvec(&msg.msg_iter, ITER_DEST, batch->bvecs, nr_bvecs, done);
++	rcvtimeo = sock->sk->sk_rcvtimeo;
++	sock->sk->sk_rcvtimeo = BTRFS_RECVFILE_RCVTIMEO;
++	ret = sock_recvmsg(sock, &msg, MSG_WAITALL);
++	sock->sk->sk_rcvtimeo = rcvtimeo;
++	if (ret < 0)
++		goto out_release;
++	*received = ret;
++	if (!ret)
++		goto out_release;
++
++	remaining = ret;
++	for (i = 0; i < nr; i++) {
++		struct btrfs_recvfile_ctx *ctx = &batch->ctxs[i];
++		struct btrfs_recvfile_reservation *resv = &batch->resvs[i];
++		size_t copied = min(ctx->write_bytes, remaining);
++
++		ret = btrfs_dirty_folio(inode, ctx->folio, ctx->start, copied,
++					&ctx->cached_state,
++					resv->only_release_metadata);
++		if (ret) {
++			btrfs_recvfile_release_ctx(inode, ctx, 0);
++			btrfs_recvfile_finish_reservation(inode, resv, 0);
++			i++;
++			break;
++		}
++		btrfs_recvfile_release_ctx(inode, ctx, copied);
++		btrfs_recvfile_finish_reservation(inode, resv, copied);
++		total += copied;
++		remaining -= copied;
++		if (!remaining) {
++			i++;
++			break;
++		}
++	}
++	/* Nothing was received for the rest. */
++	for (; i < nr; i++) {
++		btrfs_recvfile_release_ctx(inode, &batch->ctxs[i], 0);
++		btrfs_recvfile_finish_reservation(inode, &batch->resvs[i], 0);
++	}
++	return total ? total : ret;
++
++out_ctx:
++	btrfs_recvfile_release_ctx(inode, &batch->ctxs[nr], 0);
++	btrfs_recvfile_finish_reservation(inode, &batch->resvs[nr], 0);
++	ret = -EIO;
++out_release:
++	for (i = 0; i < nr; i++) {
++		btrfs_recvfile_release_ctx(inode, &batch->ctxs[i], 0);
++		btrfs_recvfile_finish_reservation(inode, &batch->resvs[i], 0);
++	}
++	return ret;
++}
++
++static ssize_t btrfs_recvfile(struct file *file, struct socket *sock,
++			      loff_t *ppos, size_t count,
++			      struct recvfile_io_stats *stats)
++{
++	struct inode *inode = file_inode(file);
++	struct btrfs_fs_info *fs_info = inode_to_fs_info(inode);
++	struct btrfs_recvfile_batch *batch;
++	size_t received, total_received = 0, written = 0, dirtied = 0;
++	struct kiocb kiocb;
++	loff_t old_isize;
++	ssize_t ret;
++
++	if (btrfs_is_shutdown(fs_info))
++		return -EIO;
++	if (BTRFS_FS_ERROR(fs_info))
++		return -EROFS;
++
++	init_sync_kiocb(&kiocb, file);
++	kiocb.ki_pos = *ppos;
++	old_isize = i_size_read(inode);
++
++	ret = btrfs_write_check(&kiocb, count);
++	if (ret < 0)
++		return ret;
++
++	batch = kzalloc(sizeof(*batch), GFP_NOFS);
++	if (!batch)
++		return -ENOMEM;
++
++	if (!count) {
++		kfree(batch);
++		goto out_stats;
++	}
++
++	do {
++		ret = btrfs_recvfile_one_batch(BTRFS_I(inode), sock, *ppos,
++					       count, batch, &received);
++		total_received += received;
++		if (ret <= 0)
++			break;
++
++		dirtied += ret;
++		written += ret;
++		count -= ret;
++		*ppos += ret;
++		kiocb.ki_pos += ret;
++		if (dirtied >= BTRFS_RECVFILE_BATCH_BYTES) {
++			balance_dirty_pages_ratelimited_flags(inode->i_mapping, 0);
++			dirtied = 0;
++		}
++		cond_resched();
++		/* Short receive, the peer has no more data for now. */
++		if (ret < received)
++			break;
++	} while (count);
++	if (ret > 0)
++		ret = 0;
++	kfree(batch);
++
++	if (written) {
++		if (dirtied)
++			balance_dirty_pages_ratelimited_flags(inode->i_mapping, 0);
++		pagecache_isize_extended(inode, old_isize, kiocb.ki_pos);
++		btrfs_set_inode_last_sub_trans(BTRFS_I(inode));
++	}
++out_stats:
++	if (stats) {
++		stats->received = total_received;
++		stats->written = written;
++	}
++	return written ? written : ret;
++}
++
+ static ssize_t btrfs_encoded_write(struct kiocb *iocb, struct iov_iter *from,
+ 			const struct btrfs_ioctl_encoded_io_args *encoded)
+ {
+@@ -3834,6 +4194,7 @@ const struct file_operations btrfs_file_operations = {
+ 	.splice_read	= btrfs_file_splice_read,
+ 	.write_iter	= btrfs_file_write_iter,
+ 	.splice_write	= iter_file_splice_write,
++	.recvfile	= btrfs_recvfile,
+ 	.mmap_prepare	= btrfs_file_mmap_prepare,
+ 	.open		= btrfs_file_open,
+ 	.release	= btrfs_release_file,
+diff --git a/fs/btrfs/free-space-cache.c b/fs/btrfs/free-space-cache.c
+index 4572b3d64..a1af30d54 100644
+--- a/fs/btrfs/free-space-cache.c
++++ b/fs/btrfs/free-space-cache.c
+@@ -3661,7 +3661,7 @@ static int do_trimming(struct btrfs_block_group *block_group,
+ 		       u64 *total_trimmed, u64 start, u64 bytes,
+ 		       u64 reserved_start, u64 reserved_bytes,
+ 		       enum btrfs_trim_state reserved_trim_state,
+-		       struct btrfs_trim_range *trim_entry)
++		       struct btrfs_trim_range *trim_entry, enum trim_act act)
+ {
+ 	struct btrfs_space_info *space_info = block_group->space_info;
+ 	struct btrfs_fs_info *fs_info = block_group->fs_info;
+@@ -3685,7 +3685,7 @@ static int do_trimming(struct btrfs_block_group *block_group,
+ 	}
+ 	spin_unlock(&space_info->lock);
+ 
+-	ret = btrfs_discard_extent(fs_info, start, bytes, &trimmed, false);
++	ret = btrfs_discard_extent(fs_info, start, bytes, &trimmed, false, act);
+ 	if (!ret) {
+ 		*total_trimmed += trimmed;
+ 		trim_state = BTRFS_TRIM_STATE_TRIMMED;
+@@ -3724,7 +3724,7 @@ static int do_trimming(struct btrfs_block_group *block_group,
+  */
+ static int trim_no_bitmap(struct btrfs_block_group *block_group,
+ 			  u64 *total_trimmed, u64 start, u64 end, u64 minlen,
+-			  bool async)
++			  bool async, enum trim_act act)
+ {
+ 	struct btrfs_discard_ctl *discard_ctl =
+ 					&block_group->fs_info->discard_ctl;
+@@ -3813,7 +3813,7 @@ static int trim_no_bitmap(struct btrfs_block_group *block_group,
+ 
+ 		ret = do_trimming(block_group, total_trimmed, start, bytes,
+ 				  extent_start, extent_bytes, extent_trim_state,
+-				  &trim_entry);
++				  &trim_entry, act);
+ 		if (ret) {
+ 			block_group->discard_cursor = start + bytes;
+ 			break;
+@@ -3874,7 +3874,8 @@ void btrfs_trim_fully_remapped_block_group(struct btrfs_block_group *bg)
+ 	    bytes >= (max_discard_size + BTRFS_ASYNC_DISCARD_MIN_FILTER))
+ 		bytes = max_discard_size;
+ 
+-	ret = btrfs_discard_extent(fs_info, bg->discard_cursor, bytes, &trimmed, false);
++	ret = btrfs_discard_extent(fs_info, bg->discard_cursor, bytes, &trimmed, false,
++				   TRIM_SEND_TRIM);
+ 	if (ret)
+ 		return;
+ 
+@@ -3934,7 +3935,7 @@ static void end_trimming_bitmap(struct btrfs_free_space_ctl *ctl,
+  */
+ static int trim_bitmaps(struct btrfs_block_group *block_group,
+ 			u64 *total_trimmed, u64 start, u64 end, u64 minlen,
+-			u64 maxlen, bool async)
++			u64 maxlen, bool async, enum trim_act act)
+ {
+ 	struct btrfs_discard_ctl *discard_ctl =
+ 					&block_group->fs_info->discard_ctl;
+@@ -4043,7 +4044,7 @@ static int trim_bitmaps(struct btrfs_block_group *block_group,
+ 		mutex_unlock(&ctl->cache_writeout_mutex);
+ 
+ 		ret = do_trimming(block_group, total_trimmed, start, bytes,
+-				  start, bytes, 0, &trim_entry);
++				  start, bytes, 0, &trim_entry, act);
+ 		if (ret) {
+ 			reset_trimming_bitmap(ctl, offset);
+ 			block_group->discard_cursor =
+@@ -4078,7 +4079,8 @@ static int trim_bitmaps(struct btrfs_block_group *block_group,
+ }
+ 
+ int btrfs_trim_block_group(struct btrfs_block_group *block_group,
+-			   u64 *trimmed, u64 start, u64 end, u64 minlen)
++			   u64 *trimmed, u64 start, u64 end, u64 minlen,
++			   enum trim_act act)
+ {
+ 	struct btrfs_free_space_ctl *ctl = block_group->free_space_ctl;
+ 	const int unit = block_group->fs_info->sectorsize;
+@@ -4097,11 +4099,11 @@ int btrfs_trim_block_group(struct btrfs_block_group *block_group,
+ 	btrfs_freeze_block_group(block_group);
+ 	spin_unlock(&block_group->lock);
+ 
+-	ret = trim_no_bitmap(block_group, trimmed, start, end, minlen, false);
++	ret = trim_no_bitmap(block_group, trimmed, start, end, minlen, false, act);
+ 	if (ret)
+ 		goto out;
+ 
+-	ret = trim_bitmaps(block_group, trimmed, start, end, minlen, 0, false);
++	ret = trim_bitmaps(block_group, trimmed, start, end, minlen, 0, false, act);
+ 	div64_u64_rem(end, BITS_PER_BITMAP * unit, &rem);
+ 	/* If we ended in the middle of a bitmap, reset the trimming flag */
+ 	if (rem)
+@@ -4127,7 +4129,8 @@ int btrfs_trim_block_group_extents(struct btrfs_block_group *block_group,
+ 	btrfs_freeze_block_group(block_group);
+ 	spin_unlock(&block_group->lock);
+ 
+-	ret = trim_no_bitmap(block_group, trimmed, start, end, minlen, async);
++	ret = trim_no_bitmap(block_group, trimmed, start, end, minlen, async,
++			     TRIM_SEND_TRIM);
+ 	btrfs_unfreeze_block_group(block_group);
+ 
+ 	return ret;
+@@ -4150,7 +4153,7 @@ int btrfs_trim_block_group_bitmaps(struct btrfs_block_group *block_group,
+ 	spin_unlock(&block_group->lock);
+ 
+ 	ret = trim_bitmaps(block_group, trimmed, start, end, minlen, maxlen,
+-			   async);
++			   async, TRIM_SEND_TRIM);
+ 
+ 	btrfs_unfreeze_block_group(block_group);
+ 
+diff --git a/fs/btrfs/free-space-cache.h b/fs/btrfs/free-space-cache.h
+index 53fe8e293..f165dd677 100644
+--- a/fs/btrfs/free-space-cache.h
++++ b/fs/btrfs/free-space-cache.h
+@@ -151,7 +151,8 @@ void btrfs_return_cluster_to_free_space(
+ 			       struct btrfs_block_group *block_group,
+ 			       struct btrfs_free_cluster *cluster);
+ int btrfs_trim_block_group(struct btrfs_block_group *block_group,
+-			   u64 *trimmed, u64 start, u64 end, u64 minlen);
++			   u64 *trimmed, u64 start, u64 end, u64 minlen,
++			   enum trim_act act);
+ int btrfs_trim_block_group_extents(struct btrfs_block_group *block_group,
+ 				   u64 *trimmed, u64 start, u64 end, u64 minlen,
+ 				   bool async);
+diff --git a/fs/btrfs/fs.h b/fs/btrfs/fs.h
+index 10e15a319..33a9ed383 100644
+--- a/fs/btrfs/fs.h
++++ b/fs/btrfs/fs.h
+@@ -34,6 +34,7 @@
+ #include "async-thread.h"
+ #include "block-rsv.h"
+ #include "messages.h"
++#include <linux/trim_acl.h>
+ 
+ struct inode;
+ struct super_block;
+@@ -281,6 +282,8 @@ enum {
+ 	BTRFS_MOUNT_IGNOREMETACSUMS		= (1ULL << 31),
+ 	BTRFS_MOUNT_IGNORESUPERFLAGS		= (1ULL << 32),
+ 	BTRFS_MOUNT_REF_TRACKER			= (1ULL << 33),
++	// shasure - trimacl
++	BTRFS_MOUNT_TRIM_ACL			= (1ULL << 62),
+ };
+ 
+ /* These mount options require a full read-only fs, no new transaction is allowed. */
+diff --git a/fs/btrfs/inode.c b/fs/btrfs/inode.c
+index 9cc5464d0..a3a76a44d 100644
+--- a/fs/btrfs/inode.c
++++ b/fs/btrfs/inode.c
+@@ -3417,7 +3417,7 @@ int btrfs_finish_one_ordered(struct btrfs_ordered_extent *ordered_extent)
+ 				btrfs_discard_extent(fs_info,
+ 						ordered_extent->disk_bytenr,
+ 						ordered_extent->disk_num_bytes,
+-						NULL, true);
++						NULL, true, TRIM_SEND_TRIM);
+ 			btrfs_free_reserved_extent(fs_info,
+ 					ordered_extent->disk_bytenr,
+ 					ordered_extent->disk_num_bytes, true);
+@@ -5471,8 +5471,12 @@ static int btrfs_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ 		inode_inc_iversion(inode);
+ 		ret = btrfs_dirty_inode(BTRFS_I(inode));
+ 
+-		if (!ret && attr->ia_valid & ATTR_MODE)
+-			ret = posix_acl_chmod(idmap, dentry, inode->i_mode);
++		if (!ret && attr->ia_valid & ATTR_MODE) {
++			if (IS_TRIMACL(dentry))
++				ret = trim_acl_chmod(idmap, dentry, inode->i_mode);
++			else
++				ret = posix_acl_chmod(idmap, dentry, inode->i_mode);
++		}
+ 	}
+ 
+ 	return ret;
+@@ -10713,6 +10717,10 @@ static const struct inode_operations btrfs_dir_inode_operations = {
+ 	.tmpfile        = btrfs_tmpfile,
+ 	.fileattr_get	= btrfs_fileattr_get,
+ 	.fileattr_set	= btrfs_fileattr_set,
++	.get_trim_acl	= btrfs_get_trim_acl,
++	.set_trim_acl	= btrfs_set_trim_acl,
++	.get_trim_flags	= btrfs_get_trim_flags,
++	.set_trim_flags	= btrfs_set_trim_flags,
+ };
+ 
+ static const struct file_operations btrfs_dir_file_operations = {
+@@ -10801,6 +10809,10 @@ static const struct inode_operations btrfs_file_inode_operations = {
+ 	.update_time	= btrfs_update_time,
+ 	.fileattr_get	= btrfs_fileattr_get,
+ 	.fileattr_set	= btrfs_fileattr_set,
++	.get_trim_acl	= btrfs_get_trim_acl,
++	.set_trim_acl	= btrfs_set_trim_acl,
++	.get_trim_flags	= btrfs_get_trim_flags,
++	.set_trim_flags	= btrfs_set_trim_flags,
+ };
+ static const struct inode_operations btrfs_special_inode_operations = {
+ 	.getattr	= btrfs_getattr,
+@@ -10810,6 +10822,10 @@ static const struct inode_operations btrfs_special_inode_operations = {
+ 	.get_inode_acl	= btrfs_get_acl,
+ 	.set_acl	= btrfs_set_acl,
+ 	.update_time	= btrfs_update_time,
++	.get_trim_acl	= btrfs_get_trim_acl,
++	.set_trim_acl	= btrfs_set_trim_acl,
++	.get_trim_flags	= btrfs_get_trim_flags,
++	.set_trim_flags	= btrfs_set_trim_flags,
+ };
+ static const struct inode_operations btrfs_symlink_inode_operations = {
+ 	.get_link	= page_get_link,
+@@ -10818,6 +10834,8 @@ static const struct inode_operations btrfs_symlink_inode_operations = {
+ 	.permission	= btrfs_permission,
+ 	.listxattr	= btrfs_listxattr,
+ 	.update_time	= btrfs_update_time,
++	.get_trim_flags	= btrfs_get_trim_flags,
++	.set_trim_flags	= btrfs_set_trim_flags,
+ };
+ 
+ const struct dentry_operations btrfs_dentry_operations = {
+diff --git a/fs/btrfs/ioctl.c b/fs/btrfs/ioctl.c
+index 37ffee9c0..88aa909f6 100644
+--- a/fs/btrfs/ioctl.c
++++ b/fs/btrfs/ioctl.c
+@@ -527,7 +527,7 @@ static noinline int btrfs_ioctl_fitrim(struct btrfs_fs_info *fs_info,
+ 		return -EINVAL;
+ 
+ 	range.minlen = max(range.minlen, minlen);
+-	ret = btrfs_trim_fs(fs_info, &range);
++	ret = btrfs_trim_fs(fs_info, &range, TRIM_SEND_TRIM);
+ 
+ 	if (copy_to_user(arg, &range, sizeof(range)))
+ 		return -EFAULT;
+@@ -901,7 +901,7 @@ static noinline int btrfs_mksubvol(struct dentry *parent,
+ 	if (IS_ERR(dentry))
+ 		return PTR_ERR(dentry);
+ 
+-	ret = may_create_dentry(idmap, dir, dentry);
++	ret = may_create_dentry(idmap, dir, dentry, S_IFDIR);
+ 	if (ret)
+ 		goto out_dput;
+ 
+@@ -2666,6 +2666,45 @@ static long btrfs_ioctl_rm_dev_v2(struct file *file, void __user *arg)
+ 	return ret;
+ }
+ 
++/*
++ * FIHINTUNUSED (fnOS): tell the block device which ranges are unused, the same
++ * walk as FITRIM but sending unused hints instead of discards.
++ */
++static noinline int btrfs_ioctl_hint_unused(struct file *file, void __user *arg)
++{
++	struct btrfs_fs_info *fs_info = inode_to_fs_info(file_inode(file));
++	struct btrfs_device *device;
++	struct fstrim_range range = { 0 };
++	u64 num_devices = 0;
++	int ret;
++
++	if (!capable(CAP_SYS_ADMIN))
++		return -EPERM;
++
++	rcu_read_lock();
++	list_for_each_entry_rcu(device, &fs_info->fs_devices->devices,
++				dev_list) {
++		if (!device->bdev ||
++		    !blk_queue_unused_hint(bdev_get_queue(device->bdev)))
++			continue;
++		num_devices++;
++	}
++	rcu_read_unlock();
++
++	if (!num_devices)
++		return -EOPNOTSUPP;
++	if (copy_from_user(&range, arg, sizeof(range)))
++		return -EFAULT;
++	if (range.len < fs_info->sb->s_blocksize)
++		return -EINVAL;
++
++	ret = btrfs_trim_fs(fs_info, &range, TRIM_SEND_HINT);
++	if (!ret)
++		btrfs_info(fs_info, "total send %llu bytes hints", range.len);
++
++	return ret;
++}
++
+ static long btrfs_ioctl_rm_dev(struct file *file, void __user *arg)
+ {
+ 	BTRFS_DEV_LOOKUP_ARGS(args);
+@@ -5574,6 +5613,8 @@ long btrfs_ioctl(struct file *file, unsigned int
+ 		return btrfs_ioctl_set_fslabel(file, argp);
+ 	case FITRIM:
+ 		return btrfs_ioctl_fitrim(fs_info, argp);
++	case FIHINTUNUSED:
++		return btrfs_ioctl_hint_unused(file, argp);
+ 	case BTRFS_IOC_SNAP_CREATE:
+ 		return btrfs_ioctl_snap_create(file, argp, false);
+ 	case BTRFS_IOC_SNAP_CREATE_V2:
+diff --git a/fs/btrfs/super.c b/fs/btrfs/super.c
+index 2c9b29aa5..a60fe6151 100644
+--- a/fs/btrfs/super.c
++++ b/fs/btrfs/super.c
+@@ -137,6 +137,9 @@ enum {
+ 	Opt_ref_verify,
+ 	Opt_ref_tracker,
+ #endif
++	// shasure - trimacl
++	Opt_trimacl,
++	Opt_notrimacl,
+ 	Opt_err,
+ };
+ 
+@@ -258,6 +261,8 @@ static const struct fs_parameter_spec btrfs_fs_parameters[] = {
+ 	fsparam_flag("ref_tracker", Opt_ref_tracker),
+ 	fsparam_flag("ref_verify", Opt_ref_verify),
+ #endif
++	fsparam_flag("trimacl", Opt_trimacl),
++	fsparam_flag("notrimacl", Opt_notrimacl),
+ 	{}
+ };
+ 
+@@ -552,6 +557,12 @@ static int btrfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
+ 		else
+ 			btrfs_set_opt(ctx->mount_opt, ENOSPC_DEBUG);
+ 		break;
++	case Opt_trimacl:
++		btrfs_set_opt(ctx->mount_opt, TRIM_ACL);
++		break;
++	case Opt_notrimacl:
++		btrfs_clear_opt(ctx->mount_opt, TRIM_ACL);
++		break;
+ 	case Opt_defrag:
+ 		if (result.negated)
+ 			btrfs_clear_opt(ctx->mount_opt, AUTO_DEFRAG);
+@@ -992,6 +1003,8 @@ static int btrfs_fill_super(struct super_block *sb,
+ 		goto fail_close;
+ 	}
+ 
++	if (btrfs_test_opt(fs_info, TRIM_ACL))
++		sb->s_flags |= SB_TRIMACL | SB_POSIXACL;
+ 	sb->s_flags |= SB_ACTIVE;
+ 	return 0;
+ 
+@@ -1107,6 +1120,8 @@ static int btrfs_show_options(struct seq_file *seq, struct dentry *dentry)
+ 		seq_puts(seq, ",discard=async");
+ 	if (!(info->sb->s_flags & SB_POSIXACL))
+ 		seq_puts(seq, ",noacl");
++	if (btrfs_test_opt(info, TRIM_ACL))
++		seq_puts(seq, ",trimacl");
+ 	if (btrfs_free_space_cache_v1_active(info))
+ 		seq_puts(seq, ",space_cache");
+ 	else if (btrfs_fs_compat_ro(info, FREE_SPACE_TREE))
+@@ -1521,6 +1536,8 @@ static int btrfs_reconfigure(struct fs_context *fc)
+ 		goto restore;
+ 
+ 	btrfs_ctx_to_info(fs_info, ctx);
++	if (btrfs_test_opt(fs_info, TRIM_ACL))
++		fc->sb_flags |= SB_POSIXACL;
+ 	btrfs_remount_begin(fs_info, old_ctx.mount_opt, fc->sb_flags);
+ 	btrfs_resize_thread_pool(fs_info, fs_info->thread_pool_size,
+ 				 old_ctx.thread_pool_size);
+@@ -1562,6 +1579,10 @@ static int btrfs_reconfigure(struct fs_context *fc)
+ 	btrfs_remount_cleanup(fs_info, old_ctx.mount_opt);
+ 	btrfs_clear_oneshot_options(fs_info);
+ 	clear_bit(BTRFS_FS_STATE_REMOUNTING, &fs_info->fs_state);
++	if (btrfs_test_opt(fs_info, TRIM_ACL))
++		sb->s_flags |= SB_TRIMACL;
++	else
++		sb->s_flags &= ~SB_TRIMACL;
+ 
+ 	return 0;
+ restore:
+diff --git a/fs/btrfs/trim_acl.c b/fs/btrfs/trim_acl.c
+new file mode 100644
+index 000000000..dbd11ed9b
+--- /dev/null
++++ b/fs/btrfs/trim_acl.c
+@@ -0,0 +1,144 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * btrfs 的 Trim-ACL 支持 (飞牛私有): trim acl 存在扩展属性 "system.trim_acl",
++ * trim flags 存在 "system.trim_flags" (处理器在 fs/trim_flags.c)。
++ * Copyright (C) T.R.I.M Inc.
++ */
++#include <linux/fs.h>
++#include <linux/xattr.h>
++#include <linux/slab.h>
++#include <linux/trim_acl.h>
++#include "ctree.h"
++#include "btrfs_inode.h"
++#include "xattr.h"
++
++ssize_t btrfs_get_trim_flags(struct inode *inode, void *buffer, size_t size)
++{
++	return btrfs_getxattr(inode, TRIM_INODE_FLAGS_XATTR, buffer, size);
++}
++
++int btrfs_set_trim_flags(struct inode *inode, const void *value, size_t size,
++			 int flags)
++{
++	if (btrfs_root_readonly(BTRFS_I(inode)->root))
++		return -EROFS;
++	return btrfs_setxattr_trans(inode, TRIM_INODE_FLAGS_XATTR, value, size, flags);
++}
++
++/*
++ * Inode operation get_trim_acl(): 先查缓存, 没有缓存时读 xattr 并缓存结果。
++ */
++struct trim_acl *btrfs_get_trim_acl(struct mnt_idmap *idmap, struct inode *inode)
++{
++	struct trim_acl *acl;
++	char *value = NULL;
++	int size;
++
++	acl = get_cached_trim_acl(inode);
++	if (!is_uncached_trim_acl(acl))
++		return acl;
++
++	size = btrfs_getxattr(inode, TRIM_ACL_XATTR_ACCESS, "", 0);
++	if (size > 0) {
++		value = kzalloc(size, GFP_NOFS);
++		if (!value)
++			return ERR_PTR(-ENOMEM);
++		size = btrfs_getxattr(inode, TRIM_ACL_XATTR_ACCESS, value, size);
++	}
++	if (size > 0)
++		acl = trim_acl_from_disk(value, size);
++	else if (size == -ENOENT || size == -ENODATA || size == 0)
++		acl = NULL;
++	else
++		acl = ERR_PTR(size);
++	kfree(value);
++
++	if (!IS_ERR(acl))
++		set_cached_trim_acl(inode, acl);
++
++	return acl;
++}
++
++static inline int __btrfs_set_trim_acl(struct inode *inode, struct trim_acl *acl)
++{
++	void *value = NULL;
++	size_t size = 0;
++	int ret;
++
++	if (acl) {
++		ret = trim_acl_valid(acl);
++		if (ret < 0)
++			return ret;
++		value = trim_acl_to_disk(acl, &size);
++		if (IS_ERR(value))
++			return PTR_ERR(value);
++	}
++
++	ret = btrfs_setxattr_trans(inode, TRIM_ACL_XATTR_ACCESS, value, size, 0);
++	kfree(value);
++	if (!ret)
++		set_cached_trim_acl(inode, acl);
++
++	return ret;
++}
++
++/*
++ * Inode operation set_trim_acl().
++ */
++int btrfs_set_trim_acl(struct mnt_idmap *idmap, struct inode *inode,
++		       struct trim_acl *acl)
++{
++	if (!inode)
++		return -EINVAL;
++	return __btrfs_set_trim_acl(inode, acl);
++}
++
++static int btrfs_xattr_trim_acl_get(const struct xattr_handler *handler,
++				    struct dentry *dentry, struct inode *unused,
++				    const char *name, void *buffer, size_t size)
++{
++	struct trim_acl *acl;
++	int ret;
++
++	acl = btrfs_get_trim_acl(&nop_mnt_idmap, d_inode(dentry));
++	if (IS_ERR(acl))
++		return PTR_ERR(acl);
++	if (!acl)
++		return -ENODATA;
++	ret = trim_acl_to_xattr(acl, buffer, size);
++	trim_acl_release(acl);
++
++	return ret;
++}
++
++static int btrfs_xattr_trim_acl_set(const struct xattr_handler *handler,
++				    struct mnt_idmap *idmap,
++				    struct dentry *dentry, struct inode *unused,
++				    const char *name, const void *value,
++				    size_t size, int flags)
++{
++	struct trim_acl *acl = NULL;
++	int ret;
++
++	if (value) {
++		acl = trim_acl_from_xattr(value, size);
++		if (IS_ERR(acl))
++			return PTR_ERR(acl);
++		if (acl) {
++			ret = trim_acl_valid(acl);
++			if (ret)
++				goto out;
++		}
++	}
++
++	ret = __btrfs_set_trim_acl(d_inode(dentry), acl);
++out:
++	trim_acl_release(acl);
++	return ret;
++}
++
++const struct xattr_handler btrfs_xattr_trimacl_access_handler = {
++	.name	= TRIM_ACL_XATTR_ACCESS,
++	.get	= btrfs_xattr_trim_acl_get,
++	.set	= btrfs_xattr_trim_acl_set,
++};
+diff --git a/fs/btrfs/volumes.c b/fs/btrfs/volumes.c
+index f2c3ebbe5..a232869a2 100644
+--- a/fs/btrfs/volumes.c
++++ b/fs/btrfs/volumes.c
+@@ -3720,7 +3720,8 @@ static int btrfs_relocate_chunk_finish(struct btrfs_fs_info *fs_info,
+ 	 * filesystem's point of view.
+ 	 */
+ 	if (btrfs_is_zoned(fs_info)) {
+-		ret = btrfs_discard_extent(fs_info, bg->start, length, NULL, true);
++		ret = btrfs_discard_extent(fs_info, bg->start, length, NULL, true,
++					   TRIM_SEND_TRIM);
+ 		if (ret)
+ 			btrfs_info(fs_info, "failed to reset zone %llu after relocation",
+ 				   bg->start);
+diff --git a/fs/btrfs/xattr.c b/fs/btrfs/xattr.c
+index cb001a211..ef45687dc 100644
+--- a/fs/btrfs/xattr.c
++++ b/fs/btrfs/xattr.c
+@@ -484,6 +484,8 @@ const struct xattr_handler * const btrfs_xattr_handlers[] = {
+ 	&btrfs_trusted_xattr_handler,
+ 	&btrfs_user_xattr_handler,
+ 	&btrfs_btrfs_xattr_handler,
++	&trim_inode_flags_xattr_handler,
++	&btrfs_xattr_trimacl_access_handler,
+ 	NULL,
+ };
+ 
+diff --git a/fs/btrfs/xattr.h b/fs/btrfs/xattr.h
+index 0ce10e4ec..3e45adc3d 100644
+--- a/fs/btrfs/xattr.h
++++ b/fs/btrfs/xattr.h
+@@ -24,6 +24,17 @@ int btrfs_setxattr_trans(struct inode *inode, const char *name,
+ 			 const void *value, size_t size, int flags);
+ ssize_t btrfs_listxattr(struct dentry *dentry, char *buffer, size_t size);
+ 
++/* shasure - trimacl (trim_acl.c) */
++struct trim_acl;
++struct mnt_idmap;
++extern const struct xattr_handler btrfs_xattr_trimacl_access_handler;
++struct trim_acl *btrfs_get_trim_acl(struct mnt_idmap *idmap, struct inode *inode);
++int btrfs_set_trim_acl(struct mnt_idmap *idmap, struct inode *inode,
++		       struct trim_acl *acl);
++ssize_t btrfs_get_trim_flags(struct inode *inode, void *buffer, size_t size);
++int btrfs_set_trim_flags(struct inode *inode, const void *value, size_t size,
++			 int flags);
++
+ int btrfs_xattr_security_init(struct btrfs_trans_handle *trans,
+ 				     struct inode *inode, struct inode *dir,
+ 				     const struct qstr *qstr);

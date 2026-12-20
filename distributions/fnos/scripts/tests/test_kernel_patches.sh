@@ -24,7 +24,7 @@ printf 'downstream board\n' > "$linux/$board"
 git -C "$linux" diff -- drivers > "$work/driver-patches/9998-driver.patch"
 git -C "$linux" diff -- "$board" > "$work/board-patches/9999-board.patch"
 for series in driver board; do
-    (cd "$work/$series-patches"; sha256sum -- *.patch) > "$work/$series.series"
+    (cd "$work/$series-patches"; sha256sum --text -- *.patch) > "$work/$series.series"
 done
 git -C "$linux" restore .
 
@@ -58,7 +58,46 @@ if bash "$repo/distributions/fnos/kernel/apply-compat.sh" "$work" \
     echo 'Unexpected success applying the 7.3 delta to an unrelated tree' >&2
     exit 1
 fi
-grep -Eq '^0001-fnos-compatibility\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict[[:space:]]7\.3 native compatibility delta$' \
+grep -Eq '^0001-zfs-rcu-export\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict[[:space:]]7\.3 native compatibility delta$' \
     "$work/trim-patches.tsv"
 git -C "$linux" diff --exit-code
 echo 'PASS: 7.3 source inventory and strict conflict rejection'
+
+# Use the real application entry with a two-patch synthetic series, retaining
+# the original source inventory and the three project compatibility inputs.
+compat="$work/compat"
+port="$compat/patches/7.3"
+mkdir -p "$port"
+cp "$repo/distributions/fnos/kernel/"{apply-compat-7.3.sh,0075-*.patch,0078-*.patch} "$compat/"
+cp "$repo/distributions/fnos/kernel/patches/7.3/sources.tsv" "$port/"
+cp "$work/driver-patches/9998-driver.patch" "$port/0001-driver.patch"
+cp "$work/board-patches/9999-board.patch" "$port/0002-board.patch"
+(cd "$port"; sha256sum --text -- *.patch) > "$port/series"
+platform="$repo/platforms/qualcomm/sm8250"
+
+# A late content conflict must leave the earlier applicable patch untouched.
+printf 'changed board context\n' > "$linux/$board"
+if bash "$compat/apply-compat-7.3.sh" "$work" "$platform" 2> "$work/trim-conflict.log"; then
+    echo 'Unexpected success for a later 7.3 patch conflict' >&2; exit 1
+fi
+grep -Eq '^0002-board\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict' "$work/trim-patches.tsv"
+grep -Fxq 'original driver' "$linux/drivers/example.c"
+grep -Fxq 'changed board context' "$linux/$board"
+git -C "$linux" restore -- "$board"
+
+# A digest mismatch discovered in the later patch must also prevent mutation.
+printf '\n' >> "$port/0002-board.patch"
+if bash "$compat/apply-compat-7.3.sh" "$work" "$platform"; then
+    echo 'Unexpected success for a 7.3 patch digest mismatch' >&2; exit 1
+fi
+grep -Eq '^0002-board\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict[[:space:]]7\.3 patch digest mismatch$' "$work/trim-patches.tsv"
+git -C "$linux" diff --exit-code
+cp "$work/board-patches/9999-board.patch" "$port/0002-board.patch"
+
+bash "$compat/apply-compat-7.3.sh" "$work" "$platform"
+grep -Fxq 'downstream driver' "$linux/drivers/example.c"
+grep -Fxq 'downstream board' "$linux/$board"
+[[ $(grep -c $'\tapplied\t' "$work/trim-patches.tsv") == 2 ]]
+grep -Eq '^0001-driver\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
+grep -Eq '^0002-board\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
+echo 'PASS: 7.3 ordered application and atomic conflict/digest rejection'

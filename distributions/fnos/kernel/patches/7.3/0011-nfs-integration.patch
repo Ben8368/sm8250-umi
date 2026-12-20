@@ -1,0 +1,291 @@
+diff --git a/fs/nfsd/export.c b/fs/nfsd/export.c
+index b6e0c543e..186788639 100644
+--- a/fs/nfsd/export.c
++++ b/fs/nfsd/export.c
+@@ -39,19 +39,30 @@
+  * second map contains a reference to the entry in the first map.
+  */
+ 
++static struct workqueue_struct *nfsd_export_wq;
++
+ #define	EXPKEY_HASHBITS		8
+ #define	EXPKEY_HASHMAX		(1 << EXPKEY_HASHBITS)
+ #define	EXPKEY_HASHMASK		(EXPKEY_HASHMAX -1)
+ 
+-static void expkey_put(struct kref *ref)
++static void expkey_release(struct work_struct *work)
+ {
+-	struct svc_expkey *key = container_of(ref, struct svc_expkey, h.ref);
++	struct svc_expkey *key = container_of(to_rcu_work(work),
++					      struct svc_expkey, ek_rwork);
+ 
+ 	if (test_bit(CACHE_VALID, &key->h.flags) &&
+ 	    !test_bit(CACHE_NEGATIVE, &key->h.flags))
+ 		path_put(&key->ek_path);
+ 	auth_domain_put(key->ek_client);
+-	kfree_rcu(key, ek_rcu);
++	kfree(key);
++}
++
++static void expkey_put(struct kref *ref)
++{
++	struct svc_expkey *key = container_of(ref, struct svc_expkey, h.ref);
++
++	INIT_RCU_WORK(&key->ek_rwork, expkey_release);
++	queue_rcu_work(nfsd_export_wq, &key->ek_rwork);
+ }
+ 
+ static int expkey_upcall(struct cache_detail *cd, struct cache_head *h)
+@@ -622,11 +633,13 @@ static void export_stats_destroy(struct export_stats *stats)
+ 					    EXP_STATS_COUNTERS_NUM);
+ }
+ 
+-static void svc_export_release(struct rcu_head *rcu_head)
++static void svc_export_release(struct work_struct *work)
+ {
+-	struct svc_export *exp = container_of(rcu_head, struct svc_export,
+-			ex_rcu);
++	struct svc_export *exp = container_of(to_rcu_work(work),
++					      struct svc_export, ex_rwork);
+ 
++	path_put(&exp->ex_path);
++	auth_domain_put(exp->ex_client);
+ 	nfsd4_fslocs_free(&exp->ex_fslocs);
+ 	export_stats_destroy(exp->ex_stats);
+ 	kfree(exp->ex_stats);
+@@ -638,9 +651,8 @@ static void svc_export_put(struct kref *ref)
+ {
+ 	struct svc_export *exp = container_of(ref, struct svc_export, h.ref);
+ 
+-	path_put(&exp->ex_path);
+-	auth_domain_put(exp->ex_client);
+-	call_rcu(&exp->ex_rcu, svc_export_release);
++	INIT_RCU_WORK(&exp->ex_rwork, svc_export_release);
++	queue_rcu_work(nfsd_export_wq, &exp->ex_rwork);
+ }
+ 
+ /**
+@@ -2183,6 +2195,36 @@ const struct seq_operations nfs_exports_op = {
+ 	.show	= e_show,
+ };
+ 
++/**
++ * nfsd_export_wq_init - allocate the export release workqueue
++ *
++ * Called once at module load. The workqueue runs deferred svc_export and
++ * svc_expkey release work scheduled by queue_rcu_work() in the cache put
++ * callbacks.
++ *
++ * Return values:
++ *   %0: workqueue allocated
++ *   %-ENOMEM: allocation failed
++ */
++int nfsd_export_wq_init(void)
++{
++	nfsd_export_wq = alloc_workqueue("nfsd_export", WQ_UNBOUND, 0);
++	if (!nfsd_export_wq)
++		return -ENOMEM;
++	return 0;
++}
++
++/**
++ * nfsd_export_wq_shutdown - drain and free the export release workqueue
++ *
++ * Called once at module unload. Per-namespace teardown in
++ * nfsd_export_shutdown() has already drained all deferred work.
++ */
++void nfsd_export_wq_shutdown(void)
++{
++	destroy_workqueue(nfsd_export_wq);
++}
++
+ /*
+  * Initialize the exports module.
+  */
+@@ -2244,6 +2286,9 @@ nfsd_export_shutdown(struct net *net)
+ 
+ 	cache_unregister_net(nn->svc_expkey_cache, net);
+ 	cache_unregister_net(nn->svc_export_cache, net);
++	/* Drain deferred export and expkey release work. */
++	rcu_barrier();
++	flush_workqueue(nfsd_export_wq);
+ 	cache_destroy_net(nn->svc_expkey_cache, net);
+ 	cache_destroy_net(nn->svc_export_cache, net);
+ 	svcauth_unix_purge(net);
+diff --git a/fs/nfsd/export.h b/fs/nfsd/export.h
+index d2b09cd76..b05399374 100644
+--- a/fs/nfsd/export.h
++++ b/fs/nfsd/export.h
+@@ -7,6 +7,7 @@
+ 
+ #include <linux/sunrpc/cache.h>
+ #include <linux/percpu_counter.h>
++#include <linux/workqueue.h>
+ #include <uapi/linux/nfsd/export.h>
+ #include <linux/nfs4.h>
+ 
+@@ -75,7 +76,7 @@ struct svc_export {
+ 	u32			ex_layout_types;
+ 	struct nfsd4_deviceid_map *ex_devid_map;
+ 	struct cache_detail	*cd;
+-	struct rcu_head		ex_rcu;
++	struct rcu_work		ex_rwork;
+ 	unsigned long		ex_xprtsec_modes;
+ 	struct export_stats	*ex_stats;
+ };
+@@ -92,7 +93,7 @@ struct svc_expkey {
+ 	u32			ek_fsid[6];
+ 
+ 	struct path		ek_path;
+-	struct rcu_head		ek_rcu;
++	struct rcu_work		ek_rwork;
+ };
+ 
+ #define EX_ISSYNC(exp)		(!((exp)->ex_flags & NFSEXP_ASYNC))
+@@ -110,6 +111,8 @@ __be32 check_nfsd_access(struct svc_export *exp, struct svc_rqst *rqstp,
+ /*
+  * Function declarations
+  */
++int			nfsd_export_wq_init(void);
++void			nfsd_export_wq_shutdown(void);
+ int			nfsd_export_init(struct net *);
+ void			nfsd_export_shutdown(struct net *);
+ void			nfsd_export_flush(struct net *);
+diff --git a/fs/nfsd/nfsctl.c b/fs/nfsd/nfsctl.c
+index 3a5d0f5cc..59338aab0 100644
+--- a/fs/nfsd/nfsctl.c
++++ b/fs/nfsd/nfsctl.c
+@@ -2976,9 +2976,12 @@ static int __init init_nfsd(void)
+ 	if (retval)
+ 		goto out_free_pnfs;
+ 	nfsd_lockd_init();	/* lockd->nfsd callbacks */
++	retval = nfsd_export_wq_init();
++	if (retval)
++		goto out_free_lockd;
+ 	retval = register_pernet_subsys(&nfsd_net_ops);
+ 	if (retval < 0)
+-		goto out_free_lockd;
++		goto out_free_export_wq;
+ 	retval = register_cld_notifier();
+ 	if (retval)
+ 		goto out_free_subsys;
+@@ -3007,6 +3010,8 @@ static int __init init_nfsd(void)
+ 	unregister_cld_notifier();
+ out_free_subsys:
+ 	unregister_pernet_subsys(&nfsd_net_ops);
++out_free_export_wq:
++	nfsd_export_wq_shutdown();
+ out_free_lockd:
+ 	nfsd_lockd_shutdown();
+ 	nfsd_drc_slab_free();
+@@ -3027,6 +3032,7 @@ static void __exit exit_nfsd(void)
+ 	nfsd4_destroy_laundry_wq();
+ 	unregister_cld_notifier();
+ 	unregister_pernet_subsys(&nfsd_net_ops);
++	nfsd_export_wq_shutdown();
+ 	nfsd_drc_slab_free();
+ 	nfsd_lockd_shutdown();
+ 	nfsd4_exit_pnfs();
+diff --git a/fs/nfsd/nfsfh.c b/fs/nfsd/nfsfh.c
+index c7c60c35b..b0d0b3cf2 100644
+--- a/fs/nfsd/nfsfh.c
++++ b/fs/nfsd/nfsfh.c
+@@ -12,6 +12,7 @@
+ 
+ #include <linux/sunrpc/svcauth_gss.h>
+ #include <crypto/utils.h>
++#include <linux/trim_acl.h>
+ #include "nfsd.h"
+ #include "netns.h"
+ #include "stats.h"
+@@ -43,6 +44,11 @@ static int nfsd_acceptable(void *expv, struct dentry *dentry)
+ 		/* make sure parents give x permission to user */
+ 		int err;
+ 		parent = dget_parent(tdentry);
++		// shasure - trimacl -->
++		if (IS_TRIMACL(parent))
++			err = trim_permission(&nop_mnt_idmap, parent, MAY_EXEC);
++		else
++		// <--
+ 		err = inode_permission(&nop_mnt_idmap,
+ 				       d_inode(parent), MAY_EXEC);
+ 		if (err < 0) {
+@@ -771,6 +777,7 @@ __be32 fh_getattr(const struct svc_fh *fhp, struct kstat *stat)
+ 	};
+ 	struct inode *inode = d_inode(p.dentry);
+ 	u32 request_mask = STATX_BASIC_STATS;
++	__be32 err;
+ 
+ 	if (S_ISREG(inode->i_mode))
+ 		request_mask |= (STATX_DIOALIGN | STATX_DIO_READ_ALIGN);
+@@ -778,8 +785,14 @@ __be32 fh_getattr(const struct svc_fh *fhp, struct kstat *stat)
+ 	if (fhp->fh_maxsize == NFS4_FHSIZE)
+ 		request_mask |= (STATX_BTIME | STATX_CHANGE_COOKIE);
+ 
+-	return nfserrno(vfs_getattr(&p, stat, request_mask,
+-				    AT_STATX_SYNC_AS_STAT));
++	err = nfserrno(vfs_getattr(&p, stat, request_mask,
++				   AT_STATX_SYNC_AS_STAT));
++	// shasure - trimacl -->
++	/* trimacl 导出让客户端看到 rwxrwxrwx, 真正的权限由服务端 trimacl 判断; 其他文件系统报真实权限 */
++	if (IS_TRIMACL(fhp->fh_dentry))
++		stat->mode |= 0777;
++	// <--
++	return err;
+ }
+ 
+ /**
+diff --git a/fs/nfsd/vfs.c b/fs/nfsd/vfs.c
+index 792c0b327..4ffc899fb 100644
+--- a/fs/nfsd/vfs.c
++++ b/fs/nfsd/vfs.c
+@@ -31,6 +31,7 @@
+ #include <linux/exportfs.h>
+ #include <linux/writeback.h>
+ #include <linux/security.h>
++#include <linux/trim_acl.h>
+ #include <linux/sunrpc/xdr.h>
+ #include <linux/fileattr.h>
+ 
+@@ -2841,6 +2842,21 @@ nfsd_permission(struct svc_cred *cred, struct svc_export *exp,
+ 	 * We must trust the client to do permission checking - using "ACCESS"
+ 	 * with NFSv3.
+ 	 */
++	// shasure - trimacl -->
++	if (IS_TRIMACL(dentry)) {
++		int mask;
++
++		if ((acc & NFSD_MAY_OWNER_OVERRIDE) && IS_TRIMACL_OWNER(dentry))
++			return 0;
++		mask = acc & MAY_EXEC;
++		if (acc & (NFSD_MAY_WRITE | NFSD_MAY_TRUNC))
++			mask |= MAY_WRITE;
++		if (acc & NFSD_MAY_READ)
++			mask |= MAY_READ;
++		/* mask 为 0(只有 SATTR 等)放行, 交给 notify_change; 其余都要查 */
++		err = mask ? trim_permission(&nop_mnt_idmap, dentry, mask) : 0;
++	} else {
++	// <--
+ 	if ((acc & NFSD_MAY_OWNER_OVERRIDE) &&
+ 	    uid_eq(inode->i_uid, current_fsuid()))
+ 		return 0;
+@@ -2848,12 +2864,17 @@ nfsd_permission(struct svc_cred *cred, struct svc_export *exp,
+ 	/* This assumes  NFSD_MAY_{READ,WRITE,EXEC} == MAY_{READ,WRITE,EXEC} */
+ 	err = inode_permission(&nop_mnt_idmap, inode,
+ 			       acc & (MAY_READ | MAY_WRITE | MAY_EXEC));
++	}
+ 
+ 	/* Allow read access to binaries even when mode 111 */
+ 	if (err == -EACCES && S_ISREG(inode->i_mode) &&
+ 	     (((acc & NFSD_MAY_MASK) == NFSD_MAY_READ) &&
+-	      (acc & (NFSD_MAY_OWNER_OVERRIDE | NFSD_MAY_READ_IF_EXEC))))
+-		err = inode_permission(&nop_mnt_idmap, inode, MAY_EXEC);
++	      (acc & (NFSD_MAY_OWNER_OVERRIDE | NFSD_MAY_READ_IF_EXEC)))) {
++		if (IS_TRIMACL(dentry))
++			err = trim_permission(&nop_mnt_idmap, dentry, MAY_EXEC);
++		else
++			err = inode_permission(&nop_mnt_idmap, inode, MAY_EXEC);
++	}
+ 
+ 	return err? nfserrno(err) : 0;
+ }

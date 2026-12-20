@@ -1,0 +1,2018 @@
+diff --git a/fs/Kconfig b/fs/Kconfig
+index e05917adc..26e350d84 100644
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -102,6 +102,15 @@ config FS_DAX_PMD
+ config FS_POSIX_ACL
+ 	def_bool n
+ 
++config FS_TRIM_ACL
++	bool "TRIM ACL support"
++	depends on FS_POSIX_ACL
++	default y
++	help
++	  fnOS TRIM ACL: NT-style ACLs stored in the system.trim_acl xattr,
++	  volume-aware permission checks, the trim faccessat2 channel and
++	  the recycle bin device.
++
+ config EXPORTFS
+ 	tristate
+ 
+@@ -130,6 +139,7 @@ source "fs/quota/Kconfig"
+ source "fs/autofs/Kconfig"
+ source "fs/fuse/Kconfig"
+ source "fs/overlayfs/Kconfig"
++source "fs/trimafs2/Kconfig"
+ 
+ menu "Caches"
+ 
+diff --git a/fs/Makefile b/fs/Makefile
+index 055dfc23d..02d4b5d75 100644
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -17,6 +17,7 @@ obj-y :=	open.o read_write.o file_table.o super.o \
+ 		fs_dirent.o fs_context.o fs_parser.o fsopen.o init.o \
+ 		kernel_read_file.o mnt_idmapping.o remap_range.o pidfs.o \
+ 		file_attr.o fserror.o nullfs.o failfs.o
++obj-$(CONFIG_FS_TRIM_ACL)	+= trimvfs.o
+ 
+ obj-$(CONFIG_BUFFER_HEAD)	+= buffer.o mpage.o
+ obj-$(CONFIG_PROC_FS)		+= proc_namespace.o
+@@ -43,6 +44,7 @@ obj-$(CONFIG_BINFMT_FLAT)	+= binfmt_flat.o
+ obj-$(CONFIG_FS_STACK)		+= backing-file.o
+ obj-$(CONFIG_FS_MBCACHE)	+= mbcache.o
+ obj-$(CONFIG_FS_POSIX_ACL)	+= posix_acl.o
++obj-$(CONFIG_FS_TRIM_ACL)	+= trim_acl.o trim_flags.o
+ obj-$(CONFIG_NFS_COMMON)	+= nfs_common/
+ obj-$(CONFIG_COREDUMP)		+= coredump.o
+ obj-$(CONFIG_SYSCTL)		+= drop_caches.o sysctls.o
+@@ -102,6 +104,7 @@ obj-$(CONFIG_AUTOFS_FS)		+= autofs/
+ obj-$(CONFIG_ADFS_FS)		+= adfs/
+ obj-$(CONFIG_FUSE_FS)		+= fuse/
+ obj-$(CONFIG_OVERLAY_FS)	+= overlayfs/
++obj-$(CONFIG_TRIMAFS2_FS)	+= trimafs2/
+ obj-$(CONFIG_ORANGEFS_FS)       += orangefs/
+ obj-$(CONFIG_UDF_FS)		+= udf/
+ obj-$(CONFIG_SUN_OPENPROMFS)	+= openpromfs/
+@@ -128,3 +131,4 @@ obj-$(CONFIG_VBOXSF_FS)		+= vboxsf/
+ obj-$(CONFIG_ZONEFS_FS)		+= zonefs/
+ obj-$(CONFIG_BPF_LSM)		+= bpf_fs_kfuncs.o
+ obj-$(CONFIG_RESCTRL_FS)	+= resctrl/
++obj-$(CONFIG_FS_TRIM_ACL) += trim_trashbin/
+diff --git a/fs/attr.c b/fs/attr.c
+index 71888ac90..a22140fd5 100644
+--- a/fs/attr.c
++++ b/fs/attr.c
+@@ -16,6 +16,7 @@
+ #include <linux/fcntl.h>
+ #include <linux/filelock.h>
+ #include <linux/security.h>
++#include <linux/trim_acl.h>
+ 
+ /**
+  * setattr_should_drop_sgid - determine whether the setgid bit needs to be
+@@ -106,6 +107,26 @@ static bool chown_ok(struct mnt_idmap *idmap,
+ 	return false;
+ }
+ 
++/*
++ * trim_chown_ok - chown check used for volume admins/home owners
++ *
++ * Unlike chown_ok(), the caller may take ownership (chown to itself)
++ * even when it does not own the inode yet.
++ */
++static bool trim_chown_ok(struct mnt_idmap *idmap,
++			  const struct inode *inode, vfsuid_t ia_vfsuid)
++{
++	vfsuid_t vfsuid = i_uid_into_vfsuid(idmap, inode);
++	if (vfsuid_eq_kuid(ia_vfsuid, current_fsuid()))
++		return true;
++	if (capable_wrt_inode_uidgid(idmap, inode, CAP_CHOWN))
++		return true;
++	if (!vfsuid_valid(vfsuid) &&
++	    ns_capable(inode->i_sb->s_user_ns, CAP_CHOWN))
++		return true;
++	return false;
++}
++
+ /**
+  * chgrp_ok - verify permissions to chgrp inode
+  * @idmap:	idmap of the mount @inode was found from
+@@ -163,6 +184,7 @@ int setattr_prepare(struct mnt_idmap *idmap, struct dentry *dentry,
+ {
+ 	struct inode *inode = d_inode(dentry);
+ 	unsigned int ia_valid = attr->ia_valid;
++	int ret;
+ 
+ 	/*
+ 	 * First check size constraints.  These can't be overridden using
+@@ -184,6 +206,34 @@ int setattr_prepare(struct mnt_idmap *idmap, struct dentry *dentry,
+ 			return error;
+ 	}
+ 
++	/* Volume admins and home owners skip the owner checks below. */
++	ret = vol_is_admin_or_homeowner(idmap, dentry);
++	if (ret) {
++		if (ret != 1) {
++			if ((ia_valid & ATTR_UID) &&
++			    !trim_chown_ok(idmap, inode, attr->ia_vfsuid))
++				return -EPERM;
++			if ((ia_valid & ATTR_GID) &&
++			    !chgrp_ok(idmap, inode, attr->ia_vfsgid))
++				return -EPERM;
++		}
++		ia_valid |= ATTR_FORCE;
++	}
++
++	/* Taking ownership is allowed by the MAY_GET_OWNER_SHIP ACL right. */
++	if (IS_TRIMACL(dentry)) {
++		enum trimacl_policy policy = TRIMACL_POLICY_TRIM;
++		int error = trimacl_resolve_policy(dentry, 0, &policy);
++
++		if (error)
++			return error;
++		if (policy == TRIMACL_POLICY_TRIM &&
++		    (ia_valid & (ATTR_UID | ATTR_FORCE)) == ATTR_UID &&
++		    trim_chown_ok(idmap, inode, attr->ia_vfsuid) &&
++		    !trimacl_check_acl(idmap, dentry, MAY_GET_OWNER_SHIP, NULL))
++			ia_valid &= ~ATTR_UID;
++	}
++
+ 	/* If force is set do it anyway. */
+ 	if (ia_valid & ATTR_FORCE)
+ 		goto kill_priv;
+@@ -369,9 +419,10 @@ void setattr_copy(struct mnt_idmap *idmap, struct inode *inode,
+ }
+ EXPORT_SYMBOL(setattr_copy);
+ 
+-int may_setattr(struct mnt_idmap *idmap, struct inode *inode,
++int may_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ 		unsigned int ia_valid)
+ {
++	struct inode *inode = d_inode(dentry);
+ 	int error;
+ 
+ 	if (ia_valid & (ATTR_MODE | ATTR_UID | ATTR_GID | ATTR_TIMES_SET)) {
+@@ -387,6 +438,17 @@ int may_setattr(struct mnt_idmap *idmap, struct inode *inode,
+ 		if (IS_IMMUTABLE(inode))
+ 			return -EPERM;
+ 
++		if (IS_TRIMACL_INODE(inode)) {
++			enum trimacl_policy policy = TRIMACL_POLICY_TRIM;
++
++			error = trimacl_resolve_policy(dentry, 0, &policy);
++			if (error)
++				return error;
++			if (policy != TRIMACL_POLICY_POSIX)
++				return trim_permission(idmap, dentry,
++						       MAY_WRITE_ATTR | MAY_WRITE_EXT_ATTR);
++		}
++
+ 		if (!inode_owner_or_capable(idmap, inode)) {
+ 			error = inode_permission(idmap, inode, MAY_WRITE);
+ 			if (error)
+@@ -435,7 +497,7 @@ int notify_change(struct mnt_idmap *idmap, struct dentry *dentry,
+ 
+ 	WARN_ON_ONCE(!inode_is_locked(inode));
+ 
+-	error = may_setattr(idmap, inode, ia_valid);
++	error = may_setattr(idmap, dentry, ia_valid);
+ 	if (error)
+ 		return error;
+ 
+diff --git a/fs/fuse/dir.c b/fs/fuse/dir.c
+index 8cb09aa8e..e0f0d0a6f 100644
+--- a/fs/fuse/dir.c
++++ b/fs/fuse/dir.c
+@@ -17,6 +17,7 @@
+ #include <linux/xattr.h>
+ #include <linux/iversion.h>
+ #include <linux/posix_acl.h>
++#include <linux/trimvfs.h>
+ #include <linux/security.h>
+ #include <linux/types.h>
+ #include <linux/kernel.h>
+@@ -1829,6 +1830,85 @@ static int fuse_permission(struct mnt_idmap *idmap,
+ 	return err;
+ }
+ 
++// shasure - trimacl -->
++/*
++ * fuse_permission() 的 trimacl 版本: 属性刷新逻辑相同, 只是把
++ * generic_permission() 换成 trim_access(), 由 VFS 的 trim_access 回调调用。
++ */
++static int fuse_trim_access(struct mnt_idmap *idmap, struct dentry *dentry,
++			    int mask, struct trim_access_t *ta)
++{
++	struct inode *inode = d_inode(dentry);
++	struct fuse_conn *fc = get_fuse_conn(inode);
++	bool refreshed = false;
++	int err = 0;
++
++	if (fuse_is_bad(inode))
++		return -EIO;
++
++	if (!fuse_allow_current_process(fc))
++		return -EACCES;
++
++	/*
++	 * If attributes are needed, refresh them before proceeding
++	 */
++	if (fc->default_permissions ||
++	    ((mask & MAY_EXEC) && S_ISREG(inode->i_mode))) {
++		struct fuse_inode *fi = get_fuse_inode(inode);
++		u32 perm_mask = STATX_MODE | STATX_UID | STATX_GID;
++
++		if (perm_mask & READ_ONCE(fi->inval_mask) ||
++		    time_before64(fi->i_time, get_jiffies_64())) {
++			refreshed = true;
++
++			err = fuse_perm_getattr(inode, mask);
++			if (err)
++				return err;
++		}
++	}
++
++	if (fc->default_permissions) {
++		err = trim_access(idmap, dentry, mask, ta);
++
++		if (err == -EACCES && !refreshed) {
++			err = fuse_perm_getattr(inode, mask);
++			if (!err)
++				err = trim_access(idmap, dentry, mask, ta);
++		}
++	} else if (mask & (MAY_ACCESS | MAY_CHDIR)) {
++		err = fuse_access(inode, mask);
++	} else if ((mask & MAY_EXEC) && S_ISREG(inode->i_mode)) {
++		if (!(inode->i_mode & S_IXUGO)) {
++			if (refreshed)
++				return -EACCES;
++
++			err = fuse_perm_getattr(inode, mask);
++			if (!err && !(inode->i_mode & S_IXUGO))
++				return -EACCES;
++		}
++	}
++	return err;
++}
++
++/* 删除权限: 看对父目录有没有写权限 */
++static int fuse_trim_access_delete(struct mnt_idmap *idmap, struct dentry *dentry,
++				   struct trim_access_t *ta)
++{
++	struct dentry *parent;
++	int err;
++
++	parent = dget_parent(dentry);
++	if (!parent)
++		return -ENOENT;
++	if (IS_ERR(parent))
++		return PTR_ERR(parent);
++
++	err = fuse_trim_access(idmap, parent, MAY_WRITE, ta);
++	dput(parent);
++	return err;
++}
++// <--
++
+ static int fuse_readlink_folio(struct inode *inode, struct folio *folio)
+ {
+ 	struct fuse_mount *fm = get_fuse_mount(inode);
+@@ -2437,6 +2517,8 @@ static const struct inode_operations fuse_dir_inode_operations = {
+ 	.set_acl	= fuse_set_acl,
+ 	.fileattr_get	= fuse_fileattr_get,
+ 	.fileattr_set	= fuse_fileattr_set,
++	.trim_access	= fuse_trim_access,
++	.trim_access_delete = fuse_trim_access_delete,
+ };
+ 
+ static const struct file_operations fuse_dir_operations = {
+@@ -2460,6 +2542,8 @@ static const struct inode_operations fuse_common_inode_operations = {
+ 	.set_acl	= fuse_set_acl,
+ 	.fileattr_get	= fuse_fileattr_get,
+ 	.fileattr_set	= fuse_fileattr_set,
++	.trim_access	= fuse_trim_access,
++	.trim_access_delete = fuse_trim_access_delete,
+ };
+ 
+ static const struct inode_operations fuse_symlink_inode_operations = {
+diff --git a/fs/gfs2/inode.c b/fs/gfs2/inode.c
+index d5e03ec89..c0ff42e10 100644
+--- a/fs/gfs2/inode.c
++++ b/fs/gfs2/inode.c
+@@ -2111,7 +2111,7 @@ static int gfs2_setattr(struct mnt_idmap *idmap,
+ 	if (error)
+ 		goto out;
+ 
+-	error = may_setattr(&nop_mnt_idmap, inode, attr->ia_valid);
++	error = may_setattr(&nop_mnt_idmap, dentry, attr->ia_valid);
+ 	if (error)
+ 		goto error;
+ 
+diff --git a/fs/inode.c b/fs/inode.c
+index bf7b38c85..234e599c6 100644
+--- a/fs/inode.c
++++ b/fs/inode.c
+@@ -27,6 +27,8 @@
+ #define CREATE_TRACE_POINTS
+ #include <trace/events/timestamp.h>
+ 
++#include <linux/trim_acl.h>
++#include <linux/trim_flags.h>
+ #include "internal.h"
+ 
+ /*
+@@ -286,6 +288,11 @@ int inode_init_always_gfp(struct super_block *sb, struct inode *inode, gfp_t gfp
+ 	inode->i_private = NULL;
+ 	inode->i_mapping = mapping;
+ 	INIT_HLIST_HEAD(&inode->i_dentry);	/* buggered by rcu freeing */
++	/* fnOS: trim acl 未缓存, trim flags 未读 */
++	inode->i_trim_acl = ACL_NOT_CACHED;
++	atomic64_set(&inode->i_trim_flags, 0);
++	inode->i_trim_flags_state = TRIM_INODE_FLAGS_UNKNOWN;
++	inode->i_trim_flags_generation = 0;
+ #ifdef CONFIG_FS_POSIX_ACL
+ 	inode->i_acl = inode->i_default_acl = ACL_NOT_CACHED;
+ #endif
+@@ -367,6 +374,8 @@ void __destroy_inode(struct inode *inode)
+ 		atomic_long_dec(&inode->i_sb->s_remove_count);
+ 	}
+ 
++	if (inode->i_trim_acl && !is_uncached_trim_acl(inode->i_trim_acl))
++		trim_acl_release(inode->i_trim_acl);
+ #ifdef CONFIG_FS_POSIX_ACL
+ 	if (inode->i_acl && !is_uncached_acl(inode->i_acl))
+ 		posix_acl_release(inode->i_acl);
+diff --git a/fs/namei.c b/fs/namei.c
+index 2f877ed84..790de7d98 100644
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -40,6 +40,10 @@
+ #include <linux/bitops.h>
+ #include <linux/init_task.h>
+ #include <linux/uaccess.h>
++#include <linux/trim_acl.h>
++#include <linux/trimvfs.h>
++#include <uapi/linux/magic.h>
++#include <uapi/linux/btrfs_tree.h>
+ 
+ #include <asm/runtime-const.h>
+ 
+@@ -522,11 +526,17 @@ int generic_permission(struct mnt_idmap *idmap, struct inode *inode,
+ 		       int mask)
+ {
+ 	int ret;
++	int vol_type;
+ 
+ 	/*
+ 	 * Do the basic permission checks.
++	 * 卷(存储池)上的 inode 走卷的 POSIX ACL 规则.
+ 	 */
+-	ret = acl_permission_check(idmap, inode, mask);
++	vol_type = is_vol(inode);
++	if (unlikely(vol_type))
++		ret = posixacl_access_permission_check_vol(idmap, inode, mask, vol_type, NULL);
++	else
++		ret = acl_permission_check(idmap, inode, mask);
+ 	if (ret != -EACCES)
+ 		return ret;
+ 
+@@ -607,7 +617,8 @@ static int sb_permission(struct super_block *sb, struct inode *inode, int mask)
+ 		umode_t mode = inode->i_mode;
+ 
+ 		/* Nobody gets write access to a read-only fs. */
+-		if (sb_rdonly(sb) && (S_ISREG(mode) || S_ISDIR(mode) || S_ISLNK(mode)))
++		if ((sb_rdonly(sb) || (sb->s_flags & SB_TRIM_RO)) &&
++		    (S_ISREG(mode) || S_ISDIR(mode) || S_ISLNK(mode)))
+ 			return -EROFS;
+ 	}
+ 	return 0;
+@@ -1321,8 +1332,9 @@ static inline int may_follow_link(struct nameidata *nd, const struct inode *inod
+  * Otherwise returns true.
+  */
+ static bool safe_hardlink_source(struct mnt_idmap *idmap,
+-				 struct inode *inode)
++				 struct dentry *dentry)
+ {
++	struct inode *inode = dentry->d_inode;
+ 	umode_t mode = inode->i_mode;
+ 
+ 	/* Special files should not get pinned to the filesystem. */
+@@ -1338,8 +1350,12 @@ static bool safe_hardlink_source(struct mnt_idmap *idmap,
+ 		return false;
+ 
+ 	/* Hardlinking to unreadable or unwritable sources is dangerous. */
+-	if (inode_permission(idmap, inode, MAY_READ | MAY_WRITE))
++	if (IS_TRIMACL(dentry)) {
++		if (trim_permission(idmap, dentry, MAY_READ | MAY_WRITE))
++			return false;
++	} else if (inode_permission(idmap, inode, MAY_READ | MAY_WRITE)) {
+ 		return false;
++	}
+ 
+ 	return true;
+ }
+@@ -1378,7 +1394,7 @@ int may_linkat(struct mnt_idmap *idmap, const struct path *link)
+ 	/* Source inode owner (or CAP_FOWNER) can hardlink all they like,
+ 	 * otherwise, it must be a safe source.
+ 	 */
+-	if (safe_hardlink_source(idmap, inode) ||
++	if (safe_hardlink_source(idmap, link->dentry) ||
+ 	    inode_owner_or_capable(idmap, inode))
+ 		return 0;
+ 
+@@ -1963,6 +1979,17 @@ static inline int may_lookup(struct mnt_idmap *idmap,
+ {
+ 	int err, mask;
+ 
++	WARN_ON(!nd->inode);
++	if (IS_TRIMACL_INODE(nd->inode)) {
++		/* trim_permission() 可能睡眠, 先退出 RCU 模式 */
++		if (nd->flags & LOOKUP_RCU) {
++			if (!try_to_unlazy(nd))
++				return -ECHILD;
++		}
++		WARN_ON(!nd->path.dentry->d_inode);
++		return trim_permission(idmap, nd->path.dentry, MAY_EXEC);
++	}
++
+ 	mask = nd->flags & LOOKUP_RCU ? MAY_NOT_BLOCK : 0;
+ 	err = lookup_inode_permission_may_exec(idmap, nd->inode, mask);
+ 	if (likely(!err))
+@@ -3124,6 +3151,8 @@ static int lookup_one_common(struct mnt_idmap *idmap,
+ 	err = lookup_noperm_common(qname, base);
+ 	if (err < 0)
+ 		return err;
++	if (IS_TRIMACL(base))
++		return trim_permission(idmap, base, MAY_EXEC);
+ 	return inode_permission(idmap, base->d_inode, MAY_EXEC);
+ }
+ 
+@@ -3700,14 +3729,28 @@ int may_delete_dentry(struct mnt_idmap *idmap, struct inode *dir,
+ 
+ 	audit_inode_child(dir, victim, AUDIT_TYPE_CHILD_DELETE);
+ 
+-	error = inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
++	if (IS_TRIMACL_INODE(dir))
++		error = trim_may_delete(idmap, victim, dir);
++	else
++		error = inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
+ 	if (error)
+ 		return error;
+ 	if (IS_APPEND(dir))
+ 		return -EPERM;
+ 
+-	if (check_sticky(idmap, dir, inode) || IS_APPEND(inode) ||
+-	    IS_IMMUTABLE(inode) || IS_SWAPFILE(inode) ||
++	/* TRIM ACL 目录不看粘滞位, 删除权限由 ACL 决定 */
++	if (IS_TRIMACL(victim->d_parent)) {
++		enum trimacl_policy policy = TRIMACL_POLICY_TRIM;
++
++		error = trimacl_resolve_policy(victim->d_parent, 0, &policy);
++		if (error)
++			return error;
++		if (policy == TRIMACL_POLICY_POSIX && check_sticky(idmap, dir, inode))
++			return -EPERM;
++	} else if (check_sticky(idmap, dir, inode)) {
++		return -EPERM;
++	}
++	if (IS_APPEND(inode) || IS_IMMUTABLE(inode) || IS_SWAPFILE(inode) ||
+ 	    HAS_UNMAPPED_ID(idmap, inode))
+ 		return -EPERM;
+ 	if (isdir) {
+@@ -3725,6 +3768,13 @@ int may_delete_dentry(struct mnt_idmap *idmap, struct inode *dir,
+ }
+ EXPORT_SYMBOL(may_delete_dentry);
+ 
++/* 给 trimvfs.c(trim_syscall_may_delete)用的 may_delete() 入口 */
++notrace int origin_may_delete(struct mnt_idmap *idmap, struct inode *dir,
++		      struct dentry *victim, bool isdir)
++{
++	return may_delete_dentry(idmap, dir, victim, isdir);
++}
++
+ /*	Check whether we can create an object with dentry child in directory
+  *  dir.
+  *  1. We can't do it if child already exists (open has special treatment for
+@@ -3735,7 +3785,7 @@ EXPORT_SYMBOL(may_delete_dentry);
+  *  5. We can't do it if dir is immutable (done in permission())
+  */
+ int may_create_dentry(struct mnt_idmap *idmap,
+-		      struct inode *dir, struct dentry *child)
++		      struct inode *dir, struct dentry *child, int mode)
+ {
+ 	audit_inode_child(dir, child, AUDIT_TYPE_CHILD_CREATE);
+ 	if (child->d_inode)
+@@ -3745,6 +3795,10 @@ int may_create_dentry(struct mnt_idmap *idmap,
+ 	if (!fsuidgid_has_mapping(dir->i_sb, idmap))
+ 		return -EOVERFLOW;
+ 
++	/* TRIM ACL: 建子目录要 MAY_APPEND(添加子目录), 其他要 MAY_WRITE(添加文件) */
++	if (IS_TRIMACL(child->d_parent))
++		return trim_permission(idmap, child->d_parent,
++				       S_ISDIR(mode) ? MAY_EXEC | MAY_APPEND : MAY_WRITE | MAY_EXEC);
+ 	return inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
+ }
+ EXPORT_SYMBOL(may_create_dentry);
+@@ -4186,7 +4240,7 @@ int vfs_create(struct mnt_idmap *idmap, struct dentry *dentry, umode_t mode,
+ 	struct inode *dir = d_inode(dentry->d_parent);
+ 	int error;
+ 
+-	error = may_create_dentry(idmap, dir, dentry);
++	error = may_create_dentry(idmap, dir, dentry, S_IFREG);
+ 	if (error)
+ 		return error;
+ 
+@@ -4212,7 +4266,7 @@ int vfs_mkobj(struct dentry *dentry, umode_t mode,
+ 		void *arg)
+ {
+ 	struct inode *dir = dentry->d_parent->d_inode;
+-	int error = may_create_dentry(&nop_mnt_idmap, dir, dentry);
++	int error = may_create_dentry(&nop_mnt_idmap, dir, dentry, S_IFREG);
+ 	if (error)
+ 		return error;
+ 
+@@ -4272,7 +4326,10 @@ static int may_open(struct mnt_idmap *idmap, const struct path *path,
+ 		VFS_BUG_ON_INODE(!IS_ANON_FILE(inode), inode);
+ 	}
+ 
+-	error = inode_permission(idmap, inode, MAY_OPEN | acc_mode);
++	if (IS_TRIMACL(dentry))
++		error = trim_permission(idmap, dentry, MAY_OPEN | acc_mode);
++	else
++		error = inode_permission(idmap, inode, MAY_OPEN | acc_mode);
+ 	if (error)
+ 		return error;
+ 
+@@ -4329,8 +4386,12 @@ static int may_o_create(struct mnt_idmap *idmap,
+ 	if (!fsuidgid_has_mapping(dir->dentry->d_sb, idmap))
+ 		return -EOVERFLOW;
+ 
+-	error = inode_permission(idmap, dir->dentry->d_inode,
+-				 MAY_WRITE | MAY_EXEC);
++	if (IS_TRIMACL(dir->dentry))
++		error = trim_permission(idmap, dir->dentry,
++					S_ISDIR(mode) ? MAY_EXEC | MAY_APPEND : MAY_WRITE | MAY_EXEC);
++	else
++		error = inode_permission(idmap, dir->dentry->d_inode,
++					 MAY_WRITE | MAY_EXEC);
+ 	if (error)
+ 		return error;
+ 
+@@ -4883,7 +4944,10 @@ int vfs_tmpfile(struct mnt_idmap *idmap,
+ 		return -EOVERFLOW;
+ 
+ 	/* we want directory to be writable */
+-	error = inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
++	if (IS_TRIMACL_INODE(dir))
++		error = trim_permission(idmap, parentpath->dentry, MAY_WRITE | MAY_EXEC);
++	else
++		error = inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
+ 	if (error)
+ 		return error;
+ 	if (!dir->i_op->tmpfile)
+@@ -5246,7 +5310,7 @@ int vfs_mknod(struct mnt_idmap *idmap, struct inode *dir,
+ 	      struct delegated_inode *delegated_inode)
+ {
+ 	bool is_whiteout = S_ISCHR(mode) && dev == WHITEOUT_DEV;
+-	int error = may_create_dentry(idmap, dir, dentry);
++	int error = may_create_dentry(idmap, dir, dentry, mode);
+ 
+ 	if (error)
+ 		return error;
+@@ -5391,7 +5455,7 @@ struct dentry *vfs_mkdir(struct mnt_idmap *idmap, struct inode *dir,
+ 	unsigned max_links = dir->i_sb->s_max_links;
+ 	struct dentry *de;
+ 
+-	error = may_create_dentry(idmap, dir, dentry);
++	error = may_create_dentry(idmap, dir, dentry, S_IFDIR);
+ 	if (error)
+ 		goto err;
+ 
+@@ -5442,8 +5506,17 @@ int filename_mkdirat(int dfd, struct filename *name, umode_t mode)
+ 	if (IS_ERR(dentry))
+ 		return PTR_ERR(dentry);
+ 
+-	error = security_path_mkdir(&path, dentry,
+-			mode_strip_umask(path.dentry->d_inode, mode));
++	/*
++	 * 文件系统根目录下纯数字名字的目录是存储卷的挂载点(如 /vol1/1000),
++	 * 只有 trim 进程能建.
++	 */
++	if (IS_ROOT(path.dentry) && is_str_num(dentry->d_name.name) &&
++	    is_mount_on_vol(path.dentry->d_inode, NULL) == 1 &&
++	    strcmp(current->group_leader->comm, "trim"))
++		error = -EPERM;
++	else
++		error = security_path_mkdir(&path, dentry,
++				mode_strip_umask(path.dentry->d_inode, mode));
+ 	if (!error) {
+ 		dentry = vfs_mkdir(mnt_idmap(path.mnt), path.dentry->d_inode,
+ 				   dentry, mode, &delegated_inode);
+@@ -5535,6 +5608,14 @@ int vfs_rmdir(struct mnt_idmap *idmap, struct inode *dir,
+ }
+ EXPORT_SYMBOL(vfs_rmdir);
+ 
++/*
++ * fnOS 回收站: unlinkat()/rmdir 的 dfd 可以传两个魔数, 含义同 AT_FDCWD,
++ * 另外指定是否进回收站. 普通 dfd 时, 白名单进程(trim 服务)才进回收站.
++ * trim_trashbin_flag: 0 = 直接删除, 1 = 白名单进程, 2 = 强制进回收站
++ */
++#define AT_FDCWD_NO_TRASHBIN	-7125
++#define AT_FDCWD_TRASHBIN	-7126
++
+ int filename_rmdir(int dfd, struct filename *name)
+ {
+ 	int error;
+@@ -5544,6 +5625,17 @@ int filename_rmdir(int dfd, struct filename *name)
+ 	enum last_type type;
+ 	unsigned int lookup_flags = 0;
+ 	struct delegated_inode delegated_inode = { };
++	int trim_trashbin_flag;
++
++	if (dfd == AT_FDCWD_NO_TRASHBIN) {
++		dfd = AT_FDCWD;
++		trim_trashbin_flag = 0;
++	} else if (dfd == AT_FDCWD_TRASHBIN) {
++		dfd = AT_FDCWD;
++		trim_trashbin_flag = 2;
++	} else {
++		trim_trashbin_flag = trim_is_on_trashbin_whitelist();
++	}
+ retry:
+ 	error = filename_parentat(dfd, name, lookup_flags, &path, &last, &type);
+ 	if (error)
+@@ -5567,11 +5659,31 @@ int filename_rmdir(int dfd, struct filename *name)
+ 	if (error)
+ 		goto exit2;
+ 
++	if (trim_trashbin_flag) {
++		int processed = 0;
++
++		dentry = start_dirop(path.dentry, &last, lookup_flags);
++		if (!IS_ERR(dentry)) {
++			dget(dentry);
++			end_dirop(dentry);
++			if (dentry->d_inode)
++				error = trim_do_trashbin(path.mnt, path.dentry->d_inode, dentry, 1,
++							 trim_trashbin_flag, &processed);
++			dput(dentry);
++		}
++		/* 已移进回收站 */
++		if (processed)
++			goto exit3;
++	}
++
+ 	dentry = start_dirop(path.dentry, &last, lookup_flags);
+ 	error = PTR_ERR(dentry);
+ 	if (IS_ERR(dentry))
+ 		goto exit3;
+ 	error = security_path_rmdir(&path, dentry);
++	if (error)
++		goto exit4;
++	error = fsnotify_delete_perm(&(struct path){ .mnt = path.mnt, .dentry = dentry });
+ 	if (error)
+ 		goto exit4;
+ 	error = vfs_rmdir(mnt_idmap(path.mnt), path.dentry->d_inode,
+@@ -5689,6 +5801,17 @@ int filename_unlinkat(int dfd, struct filename *name)
+ 	struct inode *inode;
+ 	struct delegated_inode delegated_inode = { };
+ 	unsigned int lookup_flags = 0;
++	int trim_trashbin_flag;
++
++	if (dfd == AT_FDCWD_NO_TRASHBIN) {
++		dfd = AT_FDCWD;
++		trim_trashbin_flag = 0;
++	} else if (dfd == AT_FDCWD_TRASHBIN) {
++		dfd = AT_FDCWD;
++		trim_trashbin_flag = 2;
++	} else {
++		trim_trashbin_flag = trim_is_on_trashbin_whitelist();
++	}
+ retry:
+ 	error = filename_parentat(dfd, name, lookup_flags, &path, &last, &type);
+ 	if (error)
+@@ -5701,6 +5824,24 @@ int filename_unlinkat(int dfd, struct filename *name)
+ 	error = mnt_want_write(path.mnt);
+ 	if (error)
+ 		goto exit_path_put;
++
++
++	if (trim_trashbin_flag) {
++		int processed = 0;
++
++		dentry = start_dirop(path.dentry, &last, lookup_flags);
++		if (!IS_ERR(dentry)) {
++			dget(dentry);
++			end_dirop(dentry);
++			if (!last.name[last.len] && !d_is_negative(dentry))
++				error = trim_do_trashbin(path.mnt, path.dentry->d_inode, dentry, 0,
++							 trim_trashbin_flag, &processed);
++			dput(dentry);
++		}
++		/* 已移进回收站 */
++		if (processed)
++			goto exit_drop_write;
++	}
+ retry_deleg:
+ 	dentry = start_dirop(path.dentry, &last, lookup_flags);
+ 	error = PTR_ERR(dentry);
+@@ -5719,6 +5860,9 @@ int filename_unlinkat(int dfd, struct filename *name)
+ 	inode = dentry->d_inode;
+ 	ihold(inode);
+ 	error = security_path_unlink(&path, dentry);
++	if (error)
++		goto exit_end_dirop;
++	error = fsnotify_delete_perm(&(struct path){ .mnt = path.mnt, .dentry = dentry });
+ 	if (error)
+ 		goto exit_end_dirop;
+ 	error = vfs_unlink(mnt_idmap(path.mnt), path.dentry->d_inode,
+@@ -5781,7 +5925,7 @@ int vfs_symlink(struct mnt_idmap *idmap, struct inode *dir,
+ {
+ 	int error;
+ 
+-	error = may_create_dentry(idmap, dir, dentry);
++	error = may_create_dentry(idmap, dir, dentry, S_IFLNK);
+ 	if (error)
+ 		return error;
+ 
+@@ -5888,7 +6032,7 @@ int vfs_link(struct dentry *old_dentry, struct mnt_idmap *idmap,
+ 	if (!inode)
+ 		return -ENOENT;
+ 
+-	error = may_create_dentry(idmap, dir, new_dentry);
++	error = may_create_dentry(idmap, dir, new_dentry, inode->i_mode);
+ 	if (error)
+ 		return error;
+ 
+@@ -6031,6 +6175,31 @@ SYSCALL_DEFINE2(link, const char __user *, oldname, const char __user *, newname
+ 	return filename_linkat(AT_FDCWD, old, AT_FDCWD, new, 0);
+ }
+ 
++/* btrfs 子卷的根目录(inode 号 256): 移动子卷不要求对它有写权限 */
++static inline bool not_btrfs_subvol_root(struct dentry *dentry)
++{
++	return dentry->d_sb->s_magic != BTRFS_SUPER_MAGIC ||
++	       d_inode(dentry)->i_ino != BTRFS_FIRST_FREE_OBJECTID;
++}
++
++/*
++ * 目录换父目录时要改 "..", 需要对被移动的目录有写权限.
++ * TRIM ACL 策略下不检查(移动权限已在 may_delete/may_create 里按 ACL 判过).
++ */
++static int may_write_moved_directory(struct mnt_idmap *idmap, struct dentry *dentry)
++{
++	if (IS_TRIMACL(dentry)) {
++		enum trimacl_policy policy = TRIMACL_POLICY_TRIM;
++		int error = trimacl_resolve_policy(dentry, 0, &policy);
++
++		if (error)
++			return error;
++		if (policy == TRIMACL_POLICY_TRIM)
++			return 0;
++	}
++	return inode_permission(idmap, d_inode(dentry), MAY_WRITE);
++}
++
+ /**
+  * vfs_rename - rename a filesystem object
+  * @rd:		pointer to &struct renamedata info
+@@ -6102,7 +6271,7 @@ int vfs_rename(struct renamedata *rd)
+ 		return error;
+ 
+ 	if (!target) {
+-		error = may_create_dentry(rd->mnt_idmap, new_dir, new_dentry);
++		error = may_create_dentry(rd->mnt_idmap, new_dir, new_dentry, source->i_mode);
+ 	} else {
+ 		new_is_dir = d_is_dir(new_dentry);
+ 
+@@ -6124,15 +6293,13 @@ int vfs_rename(struct renamedata *rd)
+ 	 * we'll need to flip '..'.
+ 	 */
+ 	if (new_dir != old_dir) {
+-		if (is_dir) {
+-			error = inode_permission(rd->mnt_idmap, source,
+-						 MAY_WRITE);
++		if (is_dir && not_btrfs_subvol_root(old_dentry)) {
++			error = may_write_moved_directory(rd->mnt_idmap, old_dentry);
+ 			if (error)
+ 				return error;
+ 		}
+-		if ((flags & RENAME_EXCHANGE) && new_is_dir) {
+-			error = inode_permission(rd->mnt_idmap, target,
+-						 MAY_WRITE);
++		if ((flags & RENAME_EXCHANGE) && new_is_dir && not_btrfs_subvol_root(new_dentry)) {
++			error = may_write_moved_directory(rd->mnt_idmap, new_dentry);
+ 			if (error)
+ 				return error;
+ 		}
+diff --git a/fs/namespace.c b/fs/namespace.c
+index 61f410f86..fa8f38201 100644
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -34,6 +34,7 @@
+ #include <linux/mnt_idmapping.h>
+ #include <linux/pidfs.h>
+ #include <linux/nstree.h>
++#include <linux/trimvfs.h>
+ 
+ #include "pnode.h"
+ #include "internal.h"
+@@ -86,6 +87,8 @@ static DECLARE_RWSEM(namespace_sem);
+ static HLIST_HEAD(unmounted);	/* protected by namespace_sem */
+ static LIST_HEAD(ex_mountpoints); /* protected by namespace_sem */
+ static struct mnt_namespace *emptied_ns; /* protected by namespace_sem */
++/* 保护 super_block 的 vol_type/vol_path/vol_mountpoint (fnOS 卷挂载记录) */
++static DEFINE_RWLOCK(trim_mounts_rwlock);
+ 
+ static inline void namespace_lock(void);
+ static void namespace_unlock(void);
+@@ -2092,15 +2095,34 @@ static int can_umount(const struct path *path, int flags)
+ 	return 0;
+ }
+ 
++/* fnOS: 卸载成功后清掉 sb 上的卷挂载记录(只清挂在这个挂载点上的那份) */
++static void trim_mounts_delete(struct super_block *sb, struct dentry *mountpoint)
++{
++	write_lock(&trim_mounts_rwlock);
++	if (sb->vol_mountpoint != mountpoint) {
++		write_unlock(&trim_mounts_rwlock);
++	} else {
++		sb->vol_type = 0;
++		sb->vol_path[0] = '\0';
++		sb->vol_mountpoint = NULL;
++		write_unlock(&trim_mounts_rwlock);
++		printk(KERN_INFO "[trim-mounts-hash]trim_mounts_delete: %p\n", sb);
++	}
++}
++
+ // caller is responsible for flags being sane
+ int path_umount(const struct path *path, int flags)
+ {
+ 	struct mount *mnt = real_mount(path->mnt);
++	struct dentry *mountpoint = mnt->mnt_mountpoint;
++	struct super_block *sb = mnt->mnt.mnt_sb;
+ 	int ret;
+ 
+ 	ret = can_umount(path, flags);
+ 	if (!ret)
+ 		ret = do_umount(mnt, flags);
++	if (!ret)
++		trim_mounts_delete(sb, mountpoint);
+ 
+ 	/* we mustn't call path_put() as that would clear mnt_expiry_mark */
+ 	dput(path->dentry);
+@@ -2484,6 +2506,26 @@ struct vfsmount *clone_private_mount(const struct path *path)
+ }
+ EXPORT_SYMBOL_GPL(clone_private_mount);
+ 
++/*
++ * 查 sb 挂载时记下的卷类型; 是卷本身(类型 1)时把卷 ID 拷进 vol_id,
++ * 否则 vol_id 置空串。vol_id 可以为 NULL。
++ */
++unsigned int trim_mounts_query_by_sb(struct super_block *sb, char *vol_id)
++{
++	unsigned int vol_type;
++
++	read_lock(&trim_mounts_rwlock);
++	vol_type = sb->vol_type;
++	if (vol_id) {
++		if (vol_type == 1)
++			strscpy(vol_id, sb->vol_path, sizeof(sb->vol_path));
++		else
++			vol_id[0] = '\0';
++	}
++	read_unlock(&trim_mounts_rwlock);
++	return vol_type;
++}
++
+ static void lock_mnt_tree(struct mount *mnt)
+ {
+ 	struct mount *p;
+@@ -3945,6 +3987,60 @@ static int do_new_mount_fc(struct fs_context *fc, const struct path *mountpoint,
+ 	return error;
+ }
+ 
++/*
++ * fnOS: 新挂载的文件系统如果挂在卷(/volN)上, 在它的 super_block 里记下
++ * 卷类型、卷 ID 和挂载点。先找"顶层挂载点": 挂载点所在的挂载本身就挂在
++ * 根上时就是挂载点本身, 否则沿 mnt_parent 往上找到挂在根上的那一层的
++ * 挂载点。这种嵌套在卷里的挂载, 卷本身(类型 1)记成 0xffff。
++ */
++static void trim_mounts_insert(struct super_block *sb, const struct path *path,
++			       const char *fstype)
++{
++	struct mount *m = real_mount(path->mnt);
++	struct dentry *top;
++	bool nested = false;
++
++	read_seqlock_excl(&mount_lock);
++	if (!strcmp(m->mnt_mountpoint->d_name.name, "/")) {
++		top = dget(path->dentry);
++	} else {
++		while (strcmp(m->mnt_parent->mnt_mountpoint->d_name.name, "/"))
++			m = m->mnt_parent;
++		top = dget(m->mnt_mountpoint);
++		nested = true;
++	}
++	read_sequnlock_excl(&mount_lock);
++
++	printk(KERN_INFO "[trim-mounts-hash]'%s'[%p]'s top mountpoint dentry: %s, fstype: %s\n",
++	       path->dentry->d_name.name, path->dentry, top->d_name.name, fstype);
++
++	write_lock(&trim_mounts_rwlock);
++	if (sb->vol_type) {
++		printk(KERN_ERR "[trim-mounts-hash]trim_mounts_insert error: %p - %s, already exists.\n",
++		       sb, top->d_name.name);
++	} else {
++		char vol_id[32] = {};
++		unsigned int type = is_mount_on_vol_d(top, vol_id);
++
++		if (nested && type == 1)
++			type = 0xffff;
++		printk(KERN_INFO "[trim-mounts-hash]dentry '%s' type: %x\n",
++		       top->d_name.name, type);
++		if (type) {
++			if (type == 1)
++				strscpy(sb->vol_path, vol_id);
++			else
++				sb->vol_path[0] = '\0';
++			sb->vol_type = type;
++			sb->vol_mountpoint = path->dentry;
++			printk(KERN_INFO "[trim-mounts-hash]trim_mounts_insert: %p - %s, type=%x\n",
++			       sb, path->dentry->d_name.name, type);
++		}
++	}
++	write_unlock(&trim_mounts_rwlock);
++	dput(top);
++}
++
+ /*
+  * create a new mount for userspace and request it to be added into the
+  * namespace's tree
+@@ -3997,6 +4093,8 @@ static int do_new_mount(const struct path *path, const char *fstype,
+ 		err = -EPERM;
+ 	if (!err)
+ 		err = do_new_mount_fc(fc, path, mnt_flags);
++	if (!err && strcmp(fstype, "overlay"))
++		trim_mounts_insert(fc->root->d_sb, path, fstype);
+ 
+ 	put_fs_context(fc);
+ 	return err;
+diff --git a/fs/notify/fanotify/fanotify.c b/fs/notify/fanotify/fanotify.c
+index 71b3a2361..325a1517c 100644
+--- a/fs/notify/fanotify/fanotify.c
++++ b/fs/notify/fanotify/fanotify.c
+@@ -962,7 +962,7 @@ static int fanotify_handle_event(struct fsnotify_group *group, u32 mask,
+ 	BUILD_BUG_ON(FAN_RENAME != FS_RENAME);
+ 	BUILD_BUG_ON(FAN_PRE_ACCESS != FS_PRE_ACCESS);
+ 
+-	BUILD_BUG_ON(HWEIGHT32(ALL_FANOTIFY_EVENT_BITS) != 24);
++	BUILD_BUG_ON(HWEIGHT32(ALL_FANOTIFY_EVENT_BITS) != 25);
+ 
+ 	mask = fanotify_group_event_mask(group, iter_info, &match_mask,
+ 					 mask, data, data_type, dir);
+diff --git a/fs/notify/fanotify/fanotify_user.c b/fs/notify/fanotify/fanotify_user.c
+index a32c6634d..840db0a6c 100644
+--- a/fs/notify/fanotify/fanotify_user.c
++++ b/fs/notify/fanotify/fanotify_user.c
+@@ -26,6 +26,7 @@
+ #include "../fsnotify.h"
+ #include "../fdinfo.h"
+ #include "fanotify.h"
++#include <linux/trim_acl.h>
+ 
+ #define FANOTIFY_DEFAULT_MAX_EVENTS	16384
+ #define FANOTIFY_OLD_DEFAULT_MAX_MARKS	8192
+@@ -2033,7 +2034,10 @@ static int do_fanotify_mark(int fanotify_fd, unsigned int flags, __u64 mask,
+ 	}
+ 
+ 	/* you can only watch an inode if you have read permissions on it */
+-	ret = path_permission(&path, MAY_READ);
++	if (IS_TRIMACL(path.dentry))
++		ret = trim_permission(mnt_idmap(path.mnt), path.dentry, MAY_READ);
++	else
++		ret = path_permission(&path, MAY_READ);
+ 	if (ret)
+ 		goto path_put_and_out;
+ 
+diff --git a/fs/notify/fsnotify.c b/fs/notify/fsnotify.c
+index 8657bb94d..f8feefefc 100644
+--- a/fs/notify/fsnotify.c
++++ b/fs/notify/fsnotify.c
+@@ -720,7 +720,7 @@ static __init int fsnotify_init(void)
+ {
+ 	int ret;
+ 
+-	BUILD_BUG_ON(HWEIGHT32(ALL_FSNOTIFY_BITS) != 26);
++	BUILD_BUG_ON(HWEIGHT32(ALL_FSNOTIFY_BITS) != 27);
+ 
+ 	ret = init_srcu_struct(&fsnotify_mark_srcu);
+ 	if (ret)
+diff --git a/fs/notify/inotify/inotify_user.c b/fs/notify/inotify/inotify_user.c
+index 5f19c24ec..45af0ce44 100644
+--- a/fs/notify/inotify/inotify_user.c
++++ b/fs/notify/inotify/inotify_user.c
+@@ -33,6 +33,7 @@
+ #include <linux/security.h>
+ 
+ #include "inotify.h"
++#include <linux/trim_acl.h>
+ #include "../fdinfo.h"
+ 
+ #include <asm/ioctls.h>
+@@ -378,7 +379,10 @@ static int inotify_find_inode(const char __user *dirname, struct path *path,
+ 	if (error)
+ 		return error;
+ 	/* you can only watch an inode if you have read permissions on it */
+-	error = path_permission(path, MAY_READ);
++	if (IS_TRIMACL(path->dentry))
++		error = trim_permission(mnt_idmap(path->mnt), path->dentry, MAY_READ);
++	else
++		error = path_permission(path, MAY_READ);
+ 	if (error) {
+ 		path_put(path);
+ 		return error;
+diff --git a/fs/open.c b/fs/open.c
+index d7d9fcc66..a489e8d16 100644
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -33,6 +33,8 @@
+ #include <linux/compat.h>
+ #include <linux/mnt_idmapping.h>
+ #include <linux/filelock.h>
++#include <linux/trim_acl.h>
++#include <linux/trimvfs.h>
+ 
+ #include "internal.h"
+ 
+@@ -85,7 +87,10 @@ int vfs_truncate(const struct path *path, loff_t length)
+ 		return -EINVAL;
+ 
+ 	idmap = mnt_idmap(path->mnt);
+-	error = inode_permission(idmap, inode, MAY_WRITE);
++	if (IS_TRIMACL(path->dentry))
++		error = trim_permission(idmap, path->dentry, MAY_WRITE);
++	else
++		error = inode_permission(idmap, inode, MAY_WRITE);
+ 	if (error)
+ 		return error;
+ 
+@@ -468,7 +473,8 @@ static int do_faccessat(int dfd, const char __user *filename, int mode, int flag
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+ 	const struct cred *old_cred = NULL;
+ 
+-	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
++	/* where's F_OK, X_OK, W_OK, R_OK? (TRIM ACL 还允许查询扩展权限位) */
++	if (mode & ~TRIM_PERM_FULL_CONTROL)
+ 		return -EINVAL;
+ 
+ 	if (flags & ~(AT_EACCESS | AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+@@ -501,7 +507,13 @@ static int do_faccessat(int dfd, const char __user *filename, int mode, int flag
+ 			goto out_path_release;
+ 	}
+ 
+-	res = inode_permission(mnt_idmap(path.mnt), inode, mode | MAY_ACCESS);
++	if (IS_TRIMACL(path.dentry)) {
++		res = trim_permission(mnt_idmap(path.mnt), path.dentry, mode | MAY_ACCESS);
++	} else {
++		/* 扩展权限位换算成 rwx */
++		mode = aclv2_mode_to_posix_mode(mode);
++		res = inode_permission(mnt_idmap(path.mnt), inode, mode | MAY_ACCESS);
++	}
+ 	/* SuS v2 requires we report a read only fs too */
+ 	if (res || !(mode & S_IWOTH) || special_file(inode->i_mode))
+ 		goto out_path_release;
+@@ -531,14 +543,66 @@ static int do_faccessat(int dfd, const char __user *filename, int mode, int flag
+ 	return res;
+ }
+ 
++/*
++ * fnOS 私有接口: faccessat2() 的 dfd 传下面的魔数时, 转去执行 trim 私有功能
++ * (路径一律相对当前目录解析). -0x5452 是 "TR".
++ * -0x5452 到 -0x5000 (-20480) 整段保留, 未用的返回 -EOPNOTSUPP.
++ */
++enum {
++	TRIM_SYSCALL_FACCESSAT = -0x5452,	/* -21586 */
++	TRIM_SYSCALL_REALPATH,			/* -21585 */
++	TRIM_SYSCALL_SET_EXTERNAL_DISK_ACCESS,	/* -21584, 参数在 mode */
++	TRIM_SYSCALL_GET_EXTERNAL_DISK_ACCESS,	/* -21583 */
++	TRIM_SYSCALL_IS_TRIMACL,		/* -21582 */
++	TRIM_SYSCALL_IS_MOUNTPOINT,		/* -21581 */
++	TRIM_SYSCALL_SET_RO_STAT,		/* -21580 */
++	TRIM_SYSCALL_GET_PERM,			/* -21579 */
++	TRIM_SYSCALL_RESERVED_8,		/* -21578, 未用 */
++	TRIM_SYSCALL_MAY_DELETE,		/* -21577 */
++	TRIM_SYSCALL_GET_TRIMACL_XATTR,		/* -21576 */
++	TRIM_SYSCALL_GET_POSIX_MODE,		/* -21575 */
++	TRIM_SYSCALL_RESERVED_FIRST,		/* -21574 */
++	TRIM_SYSCALL_RESERVED_LAST = -0x5000,	/* -20480 */
++};
++
+ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+ {
++	/* Native ARM64 fnOS download service uses the old syscall. */
++	if (dfd == TRIM_SYSCALL_FACCESSAT)
++		return trim_syscall_faccessat(AT_FDCWD, filename, mode, 0);
+ 	return do_faccessat(dfd, filename, mode, 0);
+ }
+ 
+ SYSCALL_DEFINE4(faccessat2, int, dfd, const char __user *, filename, int, mode,
+ 		int, flags)
+ {
++	switch (dfd) {
++	case TRIM_SYSCALL_FACCESSAT:
++		return trim_syscall_faccessat(AT_FDCWD, filename, mode, flags);
++	case TRIM_SYSCALL_REALPATH:
++		return trim_syscall_realpath(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_SET_EXTERNAL_DISK_ACCESS:
++		return trim_syscall_set_external_disk_access(mode);
++	case TRIM_SYSCALL_GET_EXTERNAL_DISK_ACCESS:
++		return trim_syscall_get_external_disk_access();
++	case TRIM_SYSCALL_IS_TRIMACL:
++		return trim_syscall_is_trimacl(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_IS_MOUNTPOINT:
++		return trim_syscall_is_mountpoint(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_SET_RO_STAT:
++		return trim_syscall_set_ro_stat(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_GET_PERM:
++		return trim_syscall_get_perm(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_MAY_DELETE:
++		return trim_syscall_may_delete(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_GET_TRIMACL_XATTR:
++		return trim_syscall_get_trimacl_xattr(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_GET_POSIX_MODE:
++		return trim_syscall_get_posix_mode(AT_FDCWD, filename, flags);
++	case TRIM_SYSCALL_RESERVED_8:
++	case TRIM_SYSCALL_RESERVED_FIRST ... TRIM_SYSCALL_RESERVED_LAST:
++		return -EOPNOTSUPP;
++	}
+ 	return do_faccessat(dfd, filename, mode, flags);
+ }
+ 
+@@ -556,7 +620,10 @@ SYSCALL_DEFINE1(chdir, const char __user *, filename)
+ retry:
+ 	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
+ 	if (!error) {
+-		error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
++		if (IS_TRIMACL(path.dentry))
++			error = trim_permission(mnt_idmap(path.mnt), path.dentry, MAY_EXEC);
++		else
++			error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
+ 		if (!error)
+ 			set_fs_pwd(current->fs, &path);
+ 		path_put(&path);
+@@ -582,7 +649,10 @@ SYSCALL_DEFINE1(fchdir, unsigned int, fd)
+ 	if (!d_can_lookup(fd_file(f)->f_path.dentry))
+ 		return -ENOTDIR;
+ 
+-	error = file_permission(fd_file(f), MAY_EXEC | MAY_CHDIR);
++	if (IS_TRIMACL(file_dentry(fd_file(f))))
++		error = trim_permission(file_mnt_idmap(fd_file(f)), file_dentry(fd_file(f)), MAY_EXEC);
++	else
++		error = file_permission(fd_file(f), MAY_EXEC | MAY_CHDIR);
+ 	if (!error)
+ 		set_fs_pwd(current->fs, &fd_file(f)->f_path);
+ 	return error;
+@@ -599,7 +669,10 @@ SYSCALL_DEFINE1(chroot, const char __user *, filename)
+ 	if (error)
+ 		return error;
+ 
+-	error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
++	if (IS_TRIMACL(path.dentry))
++		error = trim_permission(mnt_idmap(path.mnt), path.dentry, MAY_EXEC);
++	else
++		error = path_permission(&path, MAY_EXEC | MAY_CHDIR);
+ 	if (error)
+ 		goto dput_and_out;
+ 
+@@ -935,9 +1008,14 @@ static int do_dentry_open(struct file *f,
+ 			  int (*open)(struct inode *, struct file *))
+ {
+ 	static const struct file_operations empty_fops = {};
+-	struct inode *inode = f->f_path.dentry->d_inode;
++	struct inode *inode;
+ 	int error;
+ 
++	/* 卷路径(存储池挂载点等)上的普通文件不允许打开 */
++	if (d_is_reg(f->f_path.dentry) && d_is_vol_path(f->f_path.dentry))
++		return -EPERM;
++
++	inode = f->f_path.dentry->d_inode;
+ 	path_get(&f->f_path);
+ 	f->f_inode = inode;
+ 	f->f_mapping = inode->i_mapping;
+diff --git a/fs/posix_acl.c b/fs/posix_acl.c
+index 18b302f94..3ac079a98 100644
+--- a/fs/posix_acl.c
++++ b/fs/posix_acl.c
+@@ -28,6 +28,7 @@
+ #include <linux/security.h>
+ #include <linux/fsnotify.h>
+ #include <linux/filelock.h>
++#include <linux/trimvfs.h>
+ 
+ #include "internal.h"
+ 
+@@ -949,7 +950,9 @@ set_posix_acl(struct mnt_idmap *idmap, struct dentry *dentry,
+ 
+ 	if (type == ACL_TYPE_DEFAULT && !S_ISDIR(inode->i_mode))
+ 		return acl ? -EACCES : 0;
+-	if (!inode_owner_or_capable(idmap, inode))
++	/* fnOS: 卷管理员和家目录主人也可以改 */
++	if (!inode_owner_or_capable(idmap, inode) &&
++	    !vol_is_admin_or_homeowner(idmap, dentry))
+ 		return -EPERM;
+ 
+ 	if (acl) {
+diff --git a/fs/read_write.c b/fs/read_write.c
+index 97a11b67f..4efdc0d21 100644
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -21,6 +21,7 @@
+ #include <linux/mount.h>
+ #include <linux/fs.h>
+ #include <linux/filelock.h>
++#include <linux/net.h>
+ #include "internal.h"
+ 
+ #include <linux/uaccess.h>
+@@ -1417,6 +1418,127 @@ SYSCALL_DEFINE4(sendfile, int, out_fd, int, in_fd, off_t __user *, offset, size_
+ 	return do_sendfile(out_fd, in_fd, NULL, count, 0);
+ }
+ 
++static ssize_t do_recvfile(struct file *file, struct socket *sock, loff_t *ppos,
++			   size_t count, struct recvfile_io_stats *stats)
++{
++	struct inode *inode = file_inode(file);
++	struct kiocb kiocb = {};
++	loff_t len = count;
++	ssize_t ret;
++
++	stats->received = 0;
++	stats->written = 0;
++
++	if (!(file->f_mode & FMODE_WRITE))
++		return -EBADF;
++	if (!(file->f_mode & FMODE_CAN_WRITE) || !S_ISREG(inode->i_mode))
++		return -EINVAL;
++
++	ret = rw_verify_area(WRITE, file, ppos, count);
++	if (ret < 0)
++		return ret;
++
++	file_start_write(file);
++	inode_lock(inode);
++	init_sync_kiocb(&kiocb, file);
++	kiocb.ki_pos = *ppos;
++	ret = generic_write_checks_count(&kiocb, &len);
++	if (!ret && len) {
++		ret = file_remove_privs(file);
++		if (!ret) {
++			*ppos = kiocb.ki_pos;
++			if (file->f_op->recvfile)
++				ret = file->f_op->recvfile(file, sock, ppos, len,
++							   stats);
++			else
++				ret = generic_recvfile(file, sock, ppos, len,
++						       stats);
++			if (ret > 0)
++				fsnotify_modify(file);
++		}
++	}
++	kiocb.ki_pos = *ppos;
++	inode_unlock(inode);
++	file_end_write(file);
++
++	if (ret > 0) {
++		ssize_t sret = generic_write_sync(&kiocb, stats->written);
++
++		if (sret < 0)
++			ret = sret;
++	}
++	add_rchar(current, stats->received);
++	add_wchar(current, stats->written);
++	inc_syscr(current);
++	inc_syscw(current);
++	return ret;
++}
++
++/*
++ * recvfile(fd, sockfd, offset, count, stats): receive up to @count bytes
++ * from socket @sockfd and write them to regular file @fd at *@offset (or
++ * at the file position if @offset is NULL).  fnOS private, syscall 802.
++ */
++SYSCALL_DEFINE5(recvfile, int, fd, int, sockfd, loff_t __user *, offset,
++		size_t, count, struct recvfile_io_stats __user *, stats)
++{
++	struct recvfile_io_stats kstats = {};
++	struct socket *sock;
++	struct file *file;
++	struct fd f;
++	loff_t pos = 0;
++	ssize_t ret;
++	int err = 0;
++
++	if (!count)
++		return 0;
++
++	if (offset) {
++		f = fdget(fd);
++		if (fd_empty(f))
++			return -EBADF;
++		if (copy_from_user(&pos, offset, sizeof(loff_t))) {
++			ret = -EFAULT;
++			goto out_fdput;
++		}
++	} else {
++		f = fdget_pos(fd);
++		if (fd_empty(f))
++			return -EBADF;
++		pos = fd_file(f)->f_pos;
++	}
++	file = fd_file(f);
++
++	sock = sockfd_lookup(sockfd, &err);
++	if (!sock) {
++		ret = err;
++		goto out_fdput;
++	}
++	if (!sock->sk) {
++		ret = -EINVAL;
++		goto out_sockput;
++	}
++
++	ret = do_recvfile(file, sock, &pos, count, &kstats);
++
++	if (offset) {
++		if (copy_to_user(offset, &pos, sizeof(loff_t)))
++			ret = -EFAULT;
++	} else {
++		file->f_pos = pos;
++	}
++	if (stats && copy_to_user(stats, &kstats, sizeof(kstats)))
++		ret = -EFAULT;
++out_sockput:
++	sockfd_put(sock);
++out_fdput:
++	if (offset)
++		fdput(f);
++	else
++		fdput_pos(f);
++	return ret;
++}
++
+ SYSCALL_DEFINE4(sendfile64, int, out_fd, int, in_fd, loff_t __user *, offset, size_t, count)
+ {
+ 	loff_t pos;
+diff --git a/fs/remap_range.c b/fs/remap_range.c
+index 26afbbbfb..520d25fd0 100644
+--- a/fs/remap_range.c
++++ b/fs/remap_range.c
+@@ -16,6 +16,7 @@
+ #include <linux/fs.h>
+ #include <linux/dax.h>
+ #include <linux/overflow.h>
++#include <linux/trim_acl.h>
+ #include "internal.h"
+ 
+ #include <linux/uaccess.h>
+@@ -424,8 +425,12 @@ static bool may_dedupe_file(struct file *file)
+ 		return true;
+ 	if (vfsuid_eq_kuid(i_uid_into_vfsuid(idmap, inode), current_fsuid()))
+ 		return true;
+-	if (!inode_permission(idmap, inode, MAY_WRITE))
++	if (IS_TRIMACL(file_dentry(file))) {
++		if (!trim_permission(idmap, file_dentry(file), MAY_WRITE))
++			return true;
++	} else if (!inode_permission(idmap, inode, MAY_WRITE)) {
+ 		return true;
++	}
+ 	return false;
+ }
+ 
+diff --git a/fs/stat.c b/fs/stat.c
+index 3138fb216..24192c12a 100644
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -21,6 +21,7 @@
+ #include <linux/iversion.h>
+ 
+ #include <linux/uaccess.h>
++#include <linux/trim_acl.h>
+ #include <asm/unistd.h>
+ 
+ #include <trace/events/timestamp.h>
+@@ -211,6 +212,21 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
+ 				  STATX_ATTR_VERITY);
+ 
+ 	idmap = mnt_idmap(path->mnt);
++	if (IS_TRIMACL(path->dentry)) {
++		/* fnOS: trimacl 文件系统上 mode 由 trim acl 折算 */
++		if (inode->i_op->getattr) {
++			int ret;
++
++			ret = inode->i_op->getattr(idmap, path, stat, request_mask,
++					query_flags);
++			if (ret)
++				return ret;
++		} else {
++			generic_fillattr(idmap, request_mask, inode, stat);
++		}
++		return trim_to_mode(idmap, path->dentry, stat);
++	}
++
+ 	if (inode->i_op->getattr) {
+ 		int ret;
+ 
+diff --git a/fs/xattr.c b/fs/xattr.c
+index 3170d8b92..30051ac19 100644
+--- a/fs/xattr.c
++++ b/fs/xattr.c
+@@ -23,6 +23,8 @@
+ #include <linux/vmalloc.h>
+ #include <linux/posix_acl_xattr.h>
+ #include <linux/rhashtable.h>
++#include <linux/trim_acl.h>
++#include <linux/trim_flags.h>
+ 
+ #include <linux/uaccess.h>
+ 
+@@ -123,9 +125,24 @@ static inline int xattr_permission_error(int mask)
+  * because different namespaces have very different rules.
+  */
+ static int
+-xattr_permission(struct mnt_idmap *idmap, struct inode *inode,
++xattr_permission(struct mnt_idmap *idmap, struct dentry *dentry,
+ 		 const char *name, int mask)
+ {
++	struct inode *inode = d_inode(dentry);
++
++	/* fnOS: system.trim_acl 读写要的是"读/写权限"这两种 trim 权限 */
++	if (!strcmp(name, TRIM_ACL_XATTR_ACCESS)) {
++		unsigned int perm;
++
++		if (mask == MAY_WRITE)
++			perm = MAY_WRITE_PERMISSION;
++		else if (mask == MAY_READ)
++			perm = MAY_READ_PERMISSION;
++		else
++			return -EPERM;
++		return trim_xattr_permission(idmap, name, dentry, perm);
++	}
++
+ 	if (mask & MAY_WRITE) {
+ 		int ret;
+ 
+@@ -175,7 +192,15 @@ xattr_permission(struct mnt_idmap *idmap, struct inode *inode,
+ 		}
+ 	}
+ 
+-	return inode_permission(idmap, inode, mask);
++	return IS_TRIMACL(dentry) ? trim_permission(idmap, dentry, mask) :
++				    inode_permission(idmap, inode, mask);
++}
++
++/* fnOS: system.trim_flags 只在实现了 get/set_trim_flags 的文件系统上可用 */
++static inline bool trim_flags_xattr_unsupported(struct inode *inode, const char *name)
++{
++	return !strcmp(name, TRIM_INODE_FLAGS_XATTR) &&
++	       (!inode->i_op->get_trim_flags || !inode->i_op->set_trim_flags);
+ }
+ 
+ /*
+@@ -210,7 +235,7 @@ __vfs_setxattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ {
+ 	const struct xattr_handler *handler;
+ 
+-	if (is_posix_acl_xattr(name))
++	if (trim_flags_xattr_unsupported(inode, name) || is_posix_acl_xattr(name))
+ 		return -EOPNOTSUPP;
+ 
+ 	handler = xattr_resolve_name(inode, &name);
+@@ -302,7 +327,7 @@ __vfs_setxattr_locked(struct mnt_idmap *idmap, struct dentry *dentry,
+ 	struct inode *inode = dentry->d_inode;
+ 	int error;
+ 
+-	error = xattr_permission(idmap, inode, name, MAY_WRITE);
++	error = xattr_permission(idmap, dentry, name, MAY_WRITE);
+ 	if (error)
+ 		return error;
+ 
+@@ -404,7 +429,7 @@ vfs_getxattr_alloc(struct mnt_idmap *idmap, struct dentry *dentry,
+ 	char *value = *xattr_value;
+ 	int error;
+ 
+-	error = xattr_permission(idmap, inode, name, MAY_READ);
++	error = xattr_permission(idmap, dentry, name, MAY_READ);
+ 	if (error)
+ 		return error;
+ 
+@@ -454,7 +479,7 @@ vfs_getxattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ 	struct inode *inode = dentry->d_inode;
+ 	int error;
+ 
+-	error = xattr_permission(idmap, inode, name, MAY_READ);
++	error = xattr_permission(idmap, dentry, name, MAY_READ);
+ 	if (error)
+ 		return error;
+ 
+@@ -533,7 +558,7 @@ __vfs_removexattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ 	struct inode *inode = d_inode(dentry);
+ 	const struct xattr_handler *handler;
+ 
+-	if (is_posix_acl_xattr(name))
++	if (trim_flags_xattr_unsupported(inode, name) || is_posix_acl_xattr(name))
+ 		return -EOPNOTSUPP;
+ 
+ 	handler = xattr_resolve_name(inode, &name);
+@@ -564,7 +589,7 @@ __vfs_removexattr_locked(struct mnt_idmap *idmap,
+ 	struct inode *inode = dentry->d_inode;
+ 	int error;
+ 
+-	error = xattr_permission(idmap, inode, name, MAY_WRITE);
++	error = xattr_permission(idmap, dentry, name, MAY_WRITE);
+ 	if (error)
+ 		return error;
+ 
+diff --git a/include/linux/fanotify.h b/include/linux/fanotify.h
+index 879cff5ec..227c2f864 100644
+--- a/include/linux/fanotify.h
++++ b/include/linux/fanotify.h
+@@ -91,7 +91,7 @@
+ 
+ /* Content events can be used to inspect file content */
+ #define FANOTIFY_CONTENT_PERM_EVENTS (FAN_OPEN_PERM | FAN_OPEN_EXEC_PERM | \
+-				      FAN_ACCESS_PERM)
++				      FAN_ACCESS_PERM | FAN_DELETE_PERM) /* shasure  FAN_DELETE_PERM */
+ /* Pre-content events can be used to fill file content */
+ #define FANOTIFY_PRE_CONTENT_EVENTS  (FAN_PRE_ACCESS)
+ 
+diff --git a/include/linux/fs.h b/include/linux/fs.h
+index 0296f1f98..b8f4cb3ca 100644
+--- a/include/linux/fs.h
++++ b/include/linux/fs.h
+@@ -58,6 +58,7 @@ struct fiemap_extent_info;
+ struct kiocb;
+ struct kobject;
+ struct pipe_inode_info;
++struct socket;
+ struct poll_table_struct;
+ struct kstatfs;
+ struct vm_area_struct;
+@@ -89,15 +90,30 @@ typedef int (get_block_t)(struct inode *inode, sector_t iblock,
+ typedef int (dio_iodone_t)(struct kiocb *iocb, loff_t offset,
+ 			ssize_t bytes, void *private);
+ 
++// shasure - trimacl -->
++/*
++   Trim-ACL Permissions
++*/
+ #define MAY_EXEC		0x00000001
+ #define MAY_WRITE		0x00000002
+ #define MAY_READ		0x00000004
+ #define MAY_APPEND		0x00000008
+-#define MAY_ACCESS		0x00000010
+-#define MAY_OPEN		0x00000020
+-#define MAY_CHDIR		0x00000040
+-/* called from RCU mode, don't block */
+-#define MAY_NOT_BLOCK		0x00000080
++#define MAY_ACCESS 		0x00000010
++#define MAY_OPEN 		0x00000020
++
++#define MAY_READ_EXT_ATTR	0x00000040
++#define MAY_READ_PERMISSION	0x00000080	/* read acl-xattr */
++#define MAY_READ_ATTR		0x00000100
++#define MAY_WRITE_ATTR		0x00000200
++#define MAY_WRITE_EXT_ATTR	0x00000400
++#define MAY_WRITE_PERMISSION	0x00000800	/* write acl-xattr */
++#define MAY_DEL			0x00001000
++#define MAY_DEL_CHILD		0x00002000
++#define MAY_GET_OWNER_SHIP	0x00004000
++
++#define MAY_CHDIR		0x00010000
++#define MAY_NOT_BLOCK		0x00020000 /* called from RCU mode, don't block */
++// <--
+ 
+ /*
+  * flags in file.f_mode.  Note that FMODE_READ and FMODE_WRITE must correspond
+@@ -618,6 +634,18 @@ is_uncached_acl(struct posix_acl *acl)
+ 	return (long)acl & 1;
+ }
+ 
++// shasure - trimacl -->
++struct trim_access_t;
++struct trim_acl;
++
++static inline bool
++is_uncached_trim_acl(struct trim_acl *acl)
++{
++	return (long)acl & 1;
++}
++// <--
++
++
+ #define IOP_FASTPERM		0x0001
+ #define IOP_LOOKUP		0x0002
+ #define IOP_NOFOLLOW		0x0004
+@@ -870,6 +898,13 @@ struct inode {
+ #endif
+ 
+ 	void			*i_private; /* fs or device private pointer */
++
++	// shasure - trimacl -->
++	struct trim_acl		*i_trim_acl;
++	atomic64_t		i_trim_flags;
++	unsigned int		i_trim_flags_state;
++	unsigned int		i_trim_flags_generation;
++	// <--
+ } __randomize_layout;
+ 
+ /*
+@@ -1944,6 +1979,8 @@ struct file_operations {
+ 	int (*flock) (struct file *, int, struct file_lock *);
+ 	ssize_t (*splice_write)(struct pipe_inode_info *, struct file *, loff_t *, size_t, unsigned int);
+ 	ssize_t (*splice_read)(struct file *, loff_t *, struct pipe_inode_info *, size_t, unsigned int);
++	ssize_t (*recvfile)(struct file *, struct socket *, loff_t *, size_t,
++			   struct recvfile_io_stats *);
+ 	void (*splice_eof)(struct file *file);
+ 	int (*setlease)(struct file *, int, struct file_lease **, void **);
+ 	long (*fallocate)(struct file *file, int mode, loff_t offset,
+@@ -2038,6 +2075,21 @@ struct inode_operations {
+ 			    struct dentry *dentry, struct file_kattr *fa);
+ 	int (*fileattr_get)(struct dentry *dentry, struct file_kattr *fa);
+ 	struct offset_ctx *(*get_offset_ctx)(struct inode *inode);
++
++// shasure - trimacl -->
++	int (*is_trimacl)(struct dentry *dentry);
++	struct trim_acl * (*get_trim_acl)(struct mnt_idmap *, struct inode *);
++	int (*set_trim_acl)(struct mnt_idmap *, struct inode *, struct trim_acl *);
++	int (*trim_permission)(struct mnt_idmap *, struct dentry *, int);
++	int (*trim_may_delete)(struct mnt_idmap *, struct dentry *, struct inode *);
++	int (*trim_acl_to_mode)(struct mnt_idmap *, struct dentry *, struct kstat *);
++	int (*get_trimacl_xattr_all)(struct mnt_idmap *idmap, struct dentry *dentry, unsigned flags, void __user *buffer, size_t buffer_size);
++	int (*trim_access)(struct mnt_idmap *idmap, struct dentry *dentry, int mode, struct trim_access_t *ta);
++	int (*trim_access_delete)(struct mnt_idmap *idmap, struct dentry *dentry, struct trim_access_t *ta);
++	int (*get_permission)(struct mnt_idmap *idmap, struct dentry *dentry, struct trim_access_t *ta);
++	ssize_t (*get_trim_flags)(struct inode *inode, void *buffer, size_t size);
++	int (*set_trim_flags)(struct inode *inode, const void *value, size_t size, int flags);
++// <--
+ } ____cacheline_aligned;
+ 
+ /* Did the driver provide valid mmap hook configuration? */
+@@ -2177,6 +2229,15 @@ extern loff_t vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
+ 				 (inode)->i_rdev == WHITEOUT_DEV)
+ #define IS_ANON_FILE(inode)	((inode)->i_flags & S_ANON_INODE)
+ 
++/*
++ * Usually, we hack trim function to send unused hints.
++ * This flag is used to tell if we want to send hint or trim
++ */
++enum trim_act {
++	TRIM_SEND_TRIM,
++	TRIM_SEND_HINT
++};
++
+ static inline bool HAS_UNMAPPED_ID(struct mnt_idmap *idmap,
+ 				   struct inode *inode)
+ {
+@@ -2732,7 +2793,7 @@ int __check_sticky(struct mnt_idmap *idmap, struct inode *dir,
+ int may_delete_dentry(struct mnt_idmap *idmap, struct inode *dir,
+ 		      struct dentry *victim, bool isdir);
+ int may_create_dentry(struct mnt_idmap *idmap,
+-		      struct inode *dir, struct dentry *child);
++		      struct inode *dir, struct dentry *child, int mode);
+ 
+ static inline bool execute_ok(struct inode *inode)
+ {
+@@ -3092,6 +3153,8 @@ extern ssize_t generic_file_read_iter(struct kiocb *, struct iov_iter *);
+ extern ssize_t __generic_file_write_iter(struct kiocb *, struct iov_iter *);
+ extern ssize_t generic_file_write_iter(struct kiocb *, struct iov_iter *);
+ extern ssize_t generic_file_direct_write(struct kiocb *, struct iov_iter *);
++ssize_t generic_recvfile(struct file *, struct socket *, loff_t *, size_t,
++			 struct recvfile_io_stats *);
+ ssize_t generic_perform_write(struct kiocb *, struct iov_iter *);
+ ssize_t direct_write_fallback(struct kiocb *iocb, struct iov_iter *iter,
+ 		ssize_t direct_written, ssize_t buffered_written);
+@@ -3402,7 +3465,7 @@ static inline bool generic_ci_validate_strict_name(struct inode *dir,
+ }
+ #endif
+ 
+-int may_setattr(struct mnt_idmap *idmap, struct inode *inode,
++int may_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
+ 		unsigned int ia_valid);
+ int setattr_prepare(struct mnt_idmap *, struct dentry *, struct iattr *);
+ extern int inode_newsize_ok(const struct inode *, loff_t offset);
+diff --git a/include/linux/fs/super_types.h b/include/linux/fs/super_types.h
+index b09e8b208..17299c43a 100644
+--- a/include/linux/fs/super_types.h
++++ b/include/linux/fs/super_types.h
+@@ -282,6 +282,9 @@ struct super_block {
+ 
+ 	spinlock_t				s_inode_wblist_lock;
+ 	struct list_head			s_inodes_wb;	/* writeback inodes */
++	unsigned int vol_type;
++	char vol_path[32];
++	struct dentry *vol_mountpoint;
+ 	long					s_min_writeback_pages;
+ 
+ 	/* number of fserrors that are being sent to fsnotify/filesystems */
+diff --git a/include/linux/fsnotify.h b/include/linux/fsnotify.h
+index a4a29b365..48721aed0 100644
+--- a/include/linux/fsnotify.h
++++ b/include/linux/fsnotify.h
+@@ -206,6 +206,19 @@ static inline int fsnotify_file_perm(struct file *file, int perm_mask)
+ 	return fsnotify_file_area_perm(file, perm_mask, NULL, 0);
+ }
+ 
++/* shasure  FAN_DELETE_PERM */
++/*
++ * fsnotify_delete_perm - permission hook before unlink/rmdir.
++ */
++static inline int fsnotify_delete_perm(const struct path *path)
++{
++	/* shasure  FAN_DELETE_PERM */
++	if (d_is_negative(path->dentry))
++		return 0;
++
++	return fsnotify_path(path, FS_DELETE_PERM);
++}
++
+ #else
+ static inline int fsnotify_open_perm_and_set_mode(struct file *file)
+ {
+@@ -233,6 +246,12 @@ static inline int fsnotify_file_perm(struct file *file, int perm_mask)
+ {
+ 	return 0;
+ }
++
++static inline int fsnotify_delete_perm(const struct path *path)
++{
++	/* shasure  FAN_DELETE_PERM */
++	return 0;
++}
+ #endif
+ 
+ /*
+diff --git a/include/linux/fsnotify_backend.h b/include/linux/fsnotify_backend.h
+index faf215643..9d383e6f0 100644
+--- a/include/linux/fsnotify_backend.h
++++ b/include/linux/fsnotify_backend.h
+@@ -58,6 +58,7 @@
+ /* #define FS_DIR_MODIFY	0x00080000 */	/* Deprecated (reserved) */
+ 
+ #define FS_PRE_ACCESS		0x00100000	/* Pre-content access hook */
++#define FS_DELETE_PERM		0x00200000	/* delete event in a permission hook */ /* shasure  FAN_DELETE_PERM */
+ 
+ #define FS_MNT_ATTACH		0x01000000	/* Mount was attached */
+ #define FS_MNT_DETACH		0x02000000	/* Mount was detached */
+@@ -89,7 +90,7 @@
+ 
+ /* Content events can be used to inspect file content */
+ #define FSNOTIFY_CONTENT_PERM_EVENTS (FS_OPEN_PERM | FS_OPEN_EXEC_PERM | \
+-				      FS_ACCESS_PERM)
++				      FS_ACCESS_PERM | FS_DELETE_PERM) /* shasure  FAN_DELETE_PERM */
+ /* Pre-content events can be used to fill file content */
+ #define FSNOTIFY_PRE_CONTENT_EVENTS  (FS_PRE_ACCESS)
+ 
+diff --git a/include/linux/syscalls.h b/include/linux/syscalls.h
+index 8413b624a..36cafc6fd 100644
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -62,6 +62,7 @@ struct futex_waitv;
+ struct old_linux_dirent;
+ struct perf_event_attr;
+ struct file_handle;
++struct recvfile_io_stats;
+ struct sigaltstack;
+ struct rseq;
+ union bpf_attr;
+@@ -506,6 +507,9 @@ asmlinkage long sys_pwritev(unsigned long fd, const struct iovec __user *vec,
+ 			    unsigned long vlen, unsigned long pos_l, unsigned long pos_h);
+ asmlinkage long sys_sendfile64(int out_fd, int in_fd,
+ 			       loff_t __user *offset, size_t count);
++asmlinkage long sys_recvfile(int fd, int sockfd, loff_t __user *offset,
++			     size_t count,
++			     struct recvfile_io_stats __user *stats);
+ asmlinkage long sys_pselect6(int, fd_set __user *, fd_set __user *,
+ 			     fd_set __user *, struct __kernel_timespec __user *,
+ 			     void __user *);
+diff --git a/include/uapi/linux/fanotify.h b/include/uapi/linux/fanotify.h
+index e710967c7..3c0397ffa 100644
+--- a/include/uapi/linux/fanotify.h
++++ b/include/uapi/linux/fanotify.h
+@@ -28,6 +28,7 @@
+ /* #define FAN_DIR_MODIFY	0x00080000 */	/* Deprecated (reserved) */
+ 
+ #define FAN_PRE_ACCESS		0x00100000	/* Pre-content access hook */
++#define FAN_DELETE_PERM		0x00200000	/* File delete in perm check */ /* shasure  FAN_DELETE_PERM */
+ #define FAN_MNT_ATTACH		0x01000000	/* Mount was attached */
+ #define FAN_MNT_DETACH		0x02000000	/* Mount was detached */
+ 
+diff --git a/include/uapi/linux/fs.h b/include/uapi/linux/fs.h
+index 34c6f2194..4674991bb 100644
+--- a/include/uapi/linux/fs.h
++++ b/include/uapi/linux/fs.h
+@@ -84,6 +84,11 @@ struct fstrim_range {
+ 	__u64 minlen;
+ };
+ 
++struct recvfile_io_stats {
++	__u64 received;
++	__u64 written;
++};
++
+ /*
+  * We include a length field because some filesystems (vfat) have an identifier
+  * that we do want to expose as a UUID, but doesn't have the standard length.
+@@ -319,6 +324,7 @@ struct file_attr {
+ #define FICLONE		_IOW(0x94, 9, int)
+ #define FICLONERANGE	_IOW(0x94, 13, struct file_clone_range)
+ #define FIDEDUPERANGE	_IOWR(0x94, 54, struct file_dedupe_range)
++#define FIHINTUNUSED    _IOWR('x', 129, unsigned int)   /* search unused space as hints */
+ 
+ #define FSLABEL_MAX 256	/* Max chars for the interface; each fs may differ */
+ 
+diff --git a/mm/filemap.c b/mm/filemap.c
+index 398bbdb16..1a3145730 100644
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -48,6 +48,9 @@
+ #include <linux/rcupdate_wait.h>
+ #include <linux/sched/mm.h>
+ #include <linux/sysctl.h>
++#include <linux/net.h>
++#include <linux/bvec.h>
++#include <net/sock.h>
+ #include <linux/pgalloc.h>
+ 
+ #include <asm/tlbflush.h>
+@@ -4462,6 +4465,168 @@ ssize_t generic_perform_write(struct kiocb *iocb, struct iov_iter *i)
+ }
+ EXPORT_SYMBOL(generic_perform_write);
+ 
++/*
++ * recvfile: receive data from a socket straight into the page cache of a
++ * regular file (the reverse of sendfile), used by Samba for SMB writes.
++ */
++#define RECVFILE_BATCH_BYTES	SZ_128K
++#define RECVFILE_BATCH_FOLIOS	32
++#define RECVFILE_RCVTIMEO	(64 * HZ)
++
++struct generic_recvfile_ctx {
++	struct folio *folio;
++	void *fsdata;
++	loff_t pos;
++	size_t len;
++};
++
++static ssize_t generic_recvfile_one_batch(struct kiocb *iocb,
++					  struct socket *sock, size_t len,
++					  struct recvfile_io_stats *stats)
++{
++	struct address_space *mapping = iocb->ki_filp->f_mapping;
++	const struct address_space_operations *a_ops = mapping->a_ops;
++	struct generic_recvfile_ctx ctx[RECVFILE_BATCH_FOLIOS] = {};
++	struct bio_vec bvec[RECVFILE_BATCH_FOLIOS] = {};
++	struct msghdr msg = {};
++	const bool writably_mapped = mapping_writably_mapped(mapping);
++	size_t chunk = mapping_max_folio_size(mapping);
++	size_t done = 0, written = 0, copied;
++	ssize_t received;
++	long rcvtimeo;
++	int nr = 0, i, status;
++	ssize_t ret = 0;
++
++	while (done < len && nr < RECVFILE_BATCH_FOLIOS) {
++		size_t offset = (iocb->ki_pos + done) & (chunk - 1);
++		size_t bytes = min(chunk - offset, len - done);
++		struct folio *folio = NULL;
++		void *fsdata = NULL;
++
++		if (fatal_signal_pending(current)) {
++			ret = -EINTR;
++			goto release;
++		}
++
++		ret = a_ops->write_begin(iocb, mapping, iocb->ki_pos + done,
++					 bytes, &folio, &fsdata);
++		if (ret < 0)
++			goto release;
++
++		offset = offset_in_folio(folio, iocb->ki_pos + done);
++		bytes = min(folio_size(folio) - offset, bytes);
++
++		ctx[nr].folio = folio;
++		ctx[nr].fsdata = fsdata;
++		ctx[nr].pos = iocb->ki_pos + done;
++		ctx[nr].len = bytes;
++		bvec_set_folio(&bvec[nr], folio, bytes, offset);
++		done += bytes;
++		nr++;
++	}
++
++	iov_iter_bvec(&msg.msg_iter, ITER_DEST, bvec, nr, done);
++	rcvtimeo = sock->sk->sk_rcvtimeo;
++	sock->sk->sk_rcvtimeo = RECVFILE_RCVTIMEO;
++	received = sock_recvmsg(sock, &msg, MSG_WAITALL);
++	sock->sk->sk_rcvtimeo = rcvtimeo;
++	if (received < 0) {
++		ret = received;
++		goto release;
++	}
++	stats->received += received;
++
++	for (i = 0; i < nr; i++) {
++		copied = min(ctx[i].len, (size_t)received);
++		if (writably_mapped)
++			flush_dcache_folio(ctx[i].folio);
++		status = a_ops->write_end(iocb, mapping, ctx[i].pos, ctx[i].len,
++					  copied, ctx[i].folio, ctx[i].fsdata);
++		if (status > 0)
++			written += status;
++		if (status < 0 || status != copied) {
++			if (status < 0)
++				ret = status;
++			/* release the folios that did not get any data */
++			for (i++; i < nr; i++) {
++				status = a_ops->write_end(iocb, mapping,
++						ctx[i].pos, ctx[i].len, 0,
++						ctx[i].folio, ctx[i].fsdata);
++				if (status < 0 && !ret)
++					ret = status;
++			}
++			break;
++		}
++		received -= copied;
++	}
++
++	stats->written += written;
++	iocb->ki_pos += written;
++	if (written) {
++		balance_dirty_pages_ratelimited(mapping);
++		return written;
++	}
++	return ret;
++
++release:
++	for (i = 0; i < nr; i++)
++		a_ops->write_end(iocb, mapping, ctx[i].pos, ctx[i].len, 0,
++				 ctx[i].folio, ctx[i].fsdata);
++	return ret;
++}
++
++/**
++ * generic_recvfile - receive data from a socket into a file
++ * @file:	file to write to
++ * @sock:	socket to read from
++ * @ppos:	file position, updated by the number of bytes written
++ * @count:	number of bytes to receive
++ * @stats:	optional, returns bytes received from the socket and written
++ *
++ * Caller holds the inode lock and has done the write checks.
++ */
++ssize_t generic_recvfile(struct file *file, struct socket *sock, loff_t *ppos,
++			 size_t count, struct recvfile_io_stats *stats)
++{
++	struct address_space *mapping = file->f_mapping;
++	struct recvfile_io_stats local_stats = {};
++	struct kiocb kiocb;
++	ssize_t ret;
++
++	if (!stats)
++		stats = &local_stats;
++	stats->received = 0;
++	stats->written = 0;
++
++	if (!mapping->a_ops->write_begin || !mapping->a_ops->write_end)
++		return -EOPNOTSUPP;
++
++	init_sync_kiocb(&kiocb, file);
++	kiocb.ki_pos = *ppos;
++
++	ret = file_update_time(file);
++	if (ret)
++		goto out;
++
++	do {
++		size_t chunk = min_t(size_t, count, RECVFILE_BATCH_BYTES);
++
++		ret = generic_recvfile_one_batch(&kiocb, sock, chunk, stats);
++		if (ret <= 0)
++			break;
++		count -= ret;
++		if (ret < chunk)
++			break;
++		cond_resched();
++	} while ((ssize_t)count > 0);
++
++	if (stats->written)
++		*ppos = kiocb.ki_pos;
++out:
++	return stats->written ? stats->written : ret;
++}
++EXPORT_SYMBOL(generic_recvfile);
++
+ /**
+  * __generic_file_write_iter - write data to a file
+  * @iocb:	IO state structure (file, offset, etc.)
