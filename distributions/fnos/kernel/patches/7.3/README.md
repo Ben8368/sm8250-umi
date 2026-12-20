@@ -43,12 +43,14 @@ the full series before applying it. Compile and test the full series.
 | 0003–0008 | Shared VFS hooks, ACL, flags, VFS operations, trashbin, TRIMAFS2 |
 | 0009–0011 | Btrfs, ext4 and NFS integration |
 | 0012 | MD/RAID, DFR, llbitmap, resync hints and superblock ABI |
-| 0013–0015 | Event reporting/ATA, bonding and ACPI/PCI log changes |
 | 0016 | Quota limit semantics |
 
 Later 7.3.y tags are selected automatically. Rebase conflicting patches on the
 selected Linux commit, review shared interfaces, update their digests in
 `series`, and test the complete kernel. Keep fnOS storage and permission ABI
-and native upstream safety fixes. The event reporting, special ATA restart,
-bonding and ACPI/PCI logging changes are candidates for separate review once
-the original native 7.3 storage and userland regression is complete.
+and native upstream safety fixes. The optional Event Report/ATA restart,
+bonding and ACPI/PCI logging patches were omitted for the Umi profile.
+Their original source entries and omission reasons remain in `sources.tsv`.
+The prior patch versions remain in Git history and the earlier validation
+record. Generic ATA, ACPI, PCI and bonding support remains available through
+the native Linux implementations and configuration.

@@ -75,6 +75,15 @@ cp "$work/board-patches/9999-board.patch" "$port/0002-board.patch"
 (cd "$port"; sha256sum --text -- *.patch) > "$port/series"
 platform="$repo/platforms/qualcomm/sm8250"
 
+# The Umi series intentionally omits these private hardware extensions.
+for omitted in 0013-event-report-ata.patch 0014-bonding-extensions.patch 0015-acpi-pci-logging.patch; do
+    [[ ! -e $repo/distributions/fnos/kernel/patches/7.3/$omitted ]]
+done
+for source in 0001-event_report 0002-ata-ACPI 0007-PCI-quirk 0008-ACPICA 0013-event_report 0053-bonding 0054-bonding; do
+    grep -Eq "^$source[^[:space:]]*[[:space:]][0-9a-f]{64}[[:space:]]reviewed-skip[[:space:]]" \
+        "$repo/distributions/fnos/kernel/patches/7.3/sources.tsv"
+done
+
 # A late content conflict must leave the earlier applicable patch untouched.
 printf 'changed board context\n' > "$linux/$board"
 if bash "$compat/apply-compat-7.3.sh" "$work" "$platform" 2> "$work/trim-conflict.log"; then

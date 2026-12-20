@@ -1,16 +1,16 @@
-0001-event_report-CONFIG_EVENT_REPORT.patch	b1132b1168d55d76497ad34a751a00b32fb0203df322fe34dcba0d443baa1180	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
-0002-ata-ACPI-ATA_FORCE_MANAGE_RESTART-libata.patch	1b9864b189ee8b9c8aec3bac105ad7b284ec74a3c045096afab9f0fa5e5717e3	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0001-event_report-CONFIG_EVENT_REPORT.patch	b1132b1168d55d76497ad34a751a00b32fb0203df322fe34dcba0d443baa1180	reviewed-skip	Omit optional fnOS event reporting for Umi; retain native libata
+0002-ata-ACPI-ATA_FORCE_MANAGE_RESTART-libata.patch	1b9864b189ee8b9c8aec3bac105ad7b284ec74a3c045096afab9f0fa5e5717e3	reviewed-skip	Retain native ATA restart policy; private override disabled in Umi profile
 0003-fs-7.x-RCU-hlist-proc-filesystems.patch	4ed3a49e68eb3f245e1ce50fdd33a02fc000782a2acc642ebaebb58cd06870cd	rebased	Retain native 7.3 filesystem RCU list and proc implementation; preserve private VFS fields
 0004-genirq-7.0-fcc1d0dabdb6.patch	888dbd5a9b87e38c5580cbf345edaa0d08258a33c9f8dafc76b07a7d6d98a089	reviewed-skip	Retain native 7.3 interrupt implementation
 0005-drm-fb-helper-fbdev.patch	40ad68c1cb5f8c182380f53144cd6ee918552aa3e816b899a2fdfdccdb5f69a5	reviewed-skip	Retain native 7.3 DRM fbdev lifetime and Umi display staging
 0006-x86-cpu-Drop-vestigial-PBE-logic-in-AMD-Hygon-Centau.patch	502c36778722494fb2c3ed41340b2a1ee5a6f64a936868ae3efdd34f16a5c53d	reviewed-skip	x86 CPU paths outside ARM64 Umi
-0007-PCI-quirk-initcall_debug-10ms-fixup.patch	7fdce19328f09777c93f6a84a5371db53e31b45ed50fce65ac89952a61fee571	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
-0008-ACPICA-BIOS.patch	bba3dd1b386501df6b817e8b4f656c5dd0a435c2ed002e97b14f4b798f11d243	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0007-PCI-quirk-initcall_debug-10ms-fixup.patch	7fdce19328f09777c93f6a84a5371db53e31b45ed50fce65ac89952a61fee571	reviewed-skip	Retain native PCI fixup debug logging
+0008-ACPICA-BIOS.patch	bba3dd1b386501df6b817e8b4f656c5dd0a435c2ed002e97b14f4b798f11d243	reviewed-skip	Retain native ACPI namespace diagnostics
 0009-quota-CAP_SYS_RESOURCE.patch	12f05e3f33e0b48c370236ed7993ded301f569100e278ac95b5278f959943802	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
 0010-x86-cpu-topology-Consolidate-AMD-and-Hygon-cases-in-.patch	1afcb895469451bd4f23036e3493c1fb273bec86767e885c80c53e27afd5e542	reviewed-skip	x86 CPU paths outside ARM64 Umi
 0011-gpiolib-acpi-AZW-ME-Pro-T-4.patch	2d8dfca5690b64d2d401fbd33dbbcafd270f6b33734b11ec9ac732fdfaf0f4e0	reviewed-skip	AZW ACPI machine GPIO quirk outside Umi
 0012-iommu-amd-check_sb_ioapic-PCI-IOAPIC.patch	5325b01a1a92c756f70e78ae011f0629cf94db3140218511278f9f772ee8b2d2	reviewed-skip	AMD IOMMU outside ARM64 Umi
-0013-event_report-er_emit-er_event_-GPL.patch	09743e2957b4210278a77d3c986e20ed0eab5e4303c4aedef9bc1f9a031447a9	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0013-event_report-er_emit-er_event_-GPL.patch	09743e2957b4210278a77d3c986e20ed0eab5e4303c4aedef9bc1f9a031447a9	reviewed-skip	Omit optional fnOS event reporting and exports
 0014-mm-slab-block-ZFS-GPL.patch	1bacfa3df8a4ffa5a71420a90658d5a17a3e7b336f9ffc86cc2fecc9754051a9	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
 0015-trimacl-WIP-Kconfig-attr.c-trim_acl.c.patch	80c6c9075371ddbe50c6e8dd7e6f33c64183ef51329512281a92f3fc7aab91d0	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
 0016-trimacl-trim_acl.c-trim_flags.c-attr.c.patch	836a58b565db3c9dac8f3db12ef880d5922d958acd61f09f1e5cdb22908d933f	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
@@ -50,8 +50,8 @@
 0050-btrfs-compat.h-k-alloc_objs-kmalloc_array-kcalloc-kv.patch	57c22270df3cf752b8b59cf3a6984af28c12c74aec7b6b69dfd100ad5a9e44dd	reviewed-skip	6.18 Btrfs compat header obsolete
 0051-x86-syscalls-recvfile-802.patch	4b7f394742c80af398576f3d725f4fe4ee6bd0c6cf5024e0a7664181331f69eb	reviewed-skip	x86 syscall table outside ARM64 Umi
 0052-fs-mm-recvfile-generic_recvfile.patch	937749e1cdbe53b469acc54e58f9ac0bdca06e27eb8507284e7e77344d5552fa	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
-0053-bonding-802.3ad.patch	08b0796885672095cc91d2355be9903647e54ac14b1b63740618ed4a924337ba	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
-0054-bonding-802.3ad-fn_mode.patch	6f8d6a120fce5d406bc51931d44bc5f85618600a023ab8bba38e9cbf4951aeac	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
+0053-bonding-802.3ad.patch	08b0796885672095cc91d2355be9903647e54ac14b1b63740618ed4a924337ba	reviewed-skip	Omit private bonding extensions; native bonding retained
+0054-bonding-802.3ad-fn_mode.patch	6f8d6a120fce5d406bc51931d44bc5f85618600a023ab8bba38e9cbf4951aeac	reviewed-skip	Omit private bonding mode; native bonding retained
 0055-btrfs-file_operations.recvfile-btrfs_recvfile.patch	295009832b8627c03131afe3896310621f32eba323a68ac4b7ecc2e5106c4f3d	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
 0056-trimafs2-dentry.patch	6582902fa9a91e0d9b1d42b6b7b2b27fe8d473075b4db0043014247abc4efae4	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
 0057-trimafs2-inode.patch	d0111540784e3cfdc3f80f8d11d711b78bed2653eea6b709e7ba18b000aa9308	rebased	Rebased combined fnOS delta onto Linux 7.3 native interfaces
