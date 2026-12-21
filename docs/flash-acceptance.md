@@ -110,7 +110,9 @@ USB 设备控制器在切回设备模式时重新触发 NCM 和 ACM 服务。保
 
 `hci0` 和 `QCA setup on UART is completed` 只能确认传输和固件加载。用 `sudo btmgmt --index 0 config` 检查控制器状态。若仅缺 `public-address`，先从该台设备的原厂系统或可信备份核对其公用蓝牙地址。蓝牙与 Wi-Fi 的地址需分别核对。
 
-原生 Umi 镜像提供 `umi-bluetooth-address@.service`。镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。在设备上将核实的公用地址写成单行 ASCII 文本，再执行下列命令。输入文件应放在私有目录中。导入会以 `0600` 创建 `/etc/umi-bluetooth-address`，已有不同地址时会保留原文件并报错。后续启动由内部 QCA6390 的 udev 事件触发服务。 地址文件只在已安装的设备上配置。通用镜像组装和成品校验都会检查该文件是否存在。自动读取出厂地址的来源待真机验证。
+原生 CSOT 镜像的设备树提供固定蓝牙地址，刷入后可直接使用。多台设备使用同一地址时，配对身份会冲突。需要独立身份时，可按设备核实地址并在私有 DTB 中设置 `local-bd-address`，已有[私有地址配对记录](xiaomi-umi/evidence/radio-pairing-20261221.md)。此类私有产物不得提交仓库。
+
+镜像通过 dpkg 安装固定摘要的 Debian Bookworm ARM64 BlueZ 包。对于控制器仅缺公用地址的环境，镜像提供 `umi-bluetooth-address@.service`。将核实的公用地址写成单行 ASCII 文本后执行下列命令。输入文件应放在私有目录中。导入会以 `0600` 创建 `/etc/umi-bluetooth-address`，已有不同地址时会保留原文件并报错。后续启动由内部 QCA6390 的 udev 事件触发服务。控制器已报告不同地址时服务会拒绝覆盖。通用镜像组装和成品校验都会检查地址文件是否存在。自动读取出厂地址的来源待真机验证。
 
 ```bash
 sudo /usr/local/libexec/umi-bluetooth-address --import-address /root/verified-umi-bt-address.txt

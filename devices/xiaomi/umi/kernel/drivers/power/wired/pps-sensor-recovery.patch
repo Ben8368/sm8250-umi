@@ -28,7 +28,14 @@
  
  /* Keep one 100 mV margin above the absolute 3.5 V cutoff while
   * transferring load from the buck. Never relax the live pump limits.
-@@ -74,6 +75,7 @@
+@@ -29,5 +30,6 @@
+ int umi_pps_disable(struct umi_pps *c)
+ {
++	c->sensor_healthy_since_ms = 0;
+ 	return bq25970_stop(c->chip);
+ }
+ 
+@@ -74,6 +76,7 @@
  	c->last_error = ret ? ret : reason;
  	c->configured = false;
  	c->fixed_ready_ms = 0;
@@ -36,7 +43,7 @@
  	c->taper_start = 0;
  	c->last_raise_ms = 0;
  	dev_info(c->dev, "umi-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
-@@ -725,6 +727,19 @@
+@@ -725,6 +728,19 @@
  	ret = umi_pps_validate_cycle(c);
  	if (ret)
  		goto fail;
@@ -58,7 +65,7 @@
  		 c->request_mv, c->request_ma,
 --- a/tests/pps_harness.c
 +++ b/tests/pps_harness.c
-@@ -745,6 +745,11 @@
+@@ -745,6 +745,21 @@
  	reset();run();clock_ms+=600000;tick();assert(c.state==PPS_RUN);
  	bms.prop[POWER_SUPPLY_PROP_CAPACITY]=95;clock_ms+=200;tick();
  	assert(c.state==PPS_WAIT_PLUG && release_count==1 && !claim_owned);
@@ -67,6 +74,16 @@
 + assert(c.state==PPS_RUN && c.sensor_healthy_since_ms);
 + clock_ms+=UMI_PPS_SENSOR_HEALTHY_RESET_MS;tick();
 + assert(c.state==PPS_RUN && c.sensor_restarts==0);
++ /* A thermal pause must break the continuous healthy interval. */
++ reset();run();c.sensor_restarts=1;clock_ms+=200;tick();
++ assert(c.state==PPS_RUN && c.sensor_healthy_since_ms);
++ bms.prop[POWER_SUPPLY_PROP_TEMP]=150;clock_ms+=200;tick();
++ assert(c.state==PPS_THERMAL && !c.sensor_healthy_since_ms);
++ clock_ms+=UMI_PPS_SENSOR_HEALTHY_RESET_MS;
++ bms.prop[POWER_SUPPLY_PROP_TEMP]=160;tick();
++ assert(c.state==PPS_SETTLE && c.sensor_restarts==1);
++ clock_ms+=200;tick();
++ assert(c.state==PPS_RUN && c.sensor_restarts==1);
   test_fault_paths();
   puts("PPS real-driver fault injection passed");return 0;
  }

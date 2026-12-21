@@ -135,6 +135,7 @@ def stage_locked(lock, output):
         archive = path / name
         if archive.exists():
             verify(archive, lock["trimfs_bytes"], lock["trimfs_sha256"])
+            write_source(path, locked_record(lock, lock["artifact"]))
             print(f"Verified local userland: {archive}", file=sys.stderr)
             return archive
     for path in paths:
@@ -147,6 +148,7 @@ def stage_locked(lock, output):
         with tempfile.TemporaryDirectory(dir=cache) as folder:
             temporary = Path(folder) / name
             with temporary.open("xb") as stream:
+                os.chmod(temporary, 0o600)
                 result = subprocess.run(
                     [gh, "release", "download", tag, "-R", RELEASE_REPO,
                      "--pattern", name, "--output", "-"], stdout=stream,

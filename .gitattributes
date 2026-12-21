@@ -20,6 +20,7 @@ devices/xiaomi/umi/kernel/drivers/power/wired/bq25970-boot-watchdog.patch whites
 devices/xiaomi/umi/kernel/drivers/power/wired/pdphy-rx.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pps-stability.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pps-stability-tests.patch whitespace=-space-before-tab,-blank-at-eol
+devices/xiaomi/umi/kernel/drivers/power/wired/pps-sensor-recovery.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pps-finish-diagnostics.patch whitespace=-space-before-tab
 devices/xiaomi/umi/kernel/drivers/storage/umi-ufs-exfat.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/display/csot/csot-panel-brightness.patch whitespace=-space-before-tab

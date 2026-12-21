@@ -34,6 +34,8 @@ class ChargingStagingTests(unittest.TestCase):
             runpy.run_path(str(KERNEL / 'drivers/power/wired/30-watchdog.py'),
                            init_globals=dict(here=KERNEL, inputs=inputs, sys=sys))
             self.assertNotEqual(before, fixture.read_bytes())
+            subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover',
+                            '-s', 'tests', '-p', 'test_pps.py'], cwd=inputs, check=True)
         self.assertEqual(before, (LAB / 'tests/test_charge_policy.py').read_bytes())
 
     def test_staged_pd_receive_and_signal_tx_completion(self):

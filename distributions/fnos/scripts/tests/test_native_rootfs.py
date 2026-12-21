@@ -212,6 +212,7 @@ class NativeRootfsTests(unittest.TestCase):
             userland_source = {"kind": "fnos-uefi-iso-trimfs", "version": "1.2.1011"}
             with patch.object(base, "install_bluez", return_value={}), \
                     patch.object(base, "install_regdb", return_value={}), \
+                    patch.object(base, "install_wifi", return_value={}), \
                     patch.object(base, "install_raid_glibc") as glibc:
                 record = base.prepare_base(root, firmware, native.digest(firmware, "sha256"),
                                            False, False, None, None, None)

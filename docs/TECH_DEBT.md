@@ -24,3 +24,4 @@
 | `tools/build/kernel-release.py` | 发布维护者 | 有发布服务替身时分离证据审核与托管操作 |
 | `tools/verify/docs_governance.py` | 工具维护者 | 下次扩展规则前分离文档结构与事实检查 |
 | `tools/verify/tests/test_docs_governance.py` | 工具维护者 | 下次扩展夹具时按规则类别拆分测试 |
+| `tools/source/stage_fnos_userland.py` | fnOS 维护者 | 下次扩展下载流程时分离候选 ISO 与锁定归档暂存 |
