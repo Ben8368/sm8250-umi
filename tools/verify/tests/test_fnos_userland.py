@@ -2,7 +2,9 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
@@ -43,6 +45,57 @@ def digest(data):
 
 
 class StageUserlandTests(unittest.TestCase):
+    def test_local_archive_precedes_network_and_is_verified(self):
+        lock = dict(staging.read_lock(), trimfs_bytes=3, trimfs_sha256=digest(b"abc"))
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                staging.shutil, "which", side_effect=AssertionError("unexpected network")):
+            root = Path(folder)
+            tag = f"fnos-userland-{lock['version']}-iso-{lock['sha256'][:8]}"
+            archive = root / tag / "trimfs.tgz"
+            archive.parent.mkdir()
+            archive.write_bytes(b"abc")
+            self.assertEqual(staging.stage_locked(lock, root), archive.resolve())
+            record = archive.parent / "source.json"
+            self.assertEqual(json.loads(record.read_text()), staging.locked_record(lock, lock["artifact"]))
+            record.write_text('{"stale": true}')
+            staging.stage_locked(lock, root)
+            self.assertEqual(json.loads(record.read_text()), staging.locked_record(lock, lock["artifact"]))
+            archive.write_bytes(b"xyz")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                staging.stage_locked(lock, root)
+
+    def test_draft_download_and_cache(self):
+        lock = dict(staging.read_lock(), trimfs_bytes=3, trimfs_sha256=digest(b"abc"))
+        def download(cmd, stdout, **kwargs):
+            self.assertIn(f"fnos-userland-{lock['version']}-iso-{lock['sha256'][:8]}", cmd)
+            self.assertIn("trimfs.tgz", cmd)
+            stdout.write(b"abc")
+            return staging.subprocess.CompletedProcess(cmd, 0)
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                staging.shutil, "which", return_value="gh"), patch.object(
+                staging.subprocess, "run", side_effect=download) as run:
+            root = Path(folder)
+            archive = staging.stage_locked(lock, root)
+            self.assertEqual(archive.read_bytes(), b"abc")
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o600)
+            (archive.parent / "source.json").unlink()
+            self.assertEqual(staging.stage_locked(lock, root), archive)
+            self.assertTrue((archive.parent / "source.json").is_file())
+            run.assert_called_once()
+            archive.unlink()
+            lock["trimfs_sha256"] = digest(b"xyz")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                staging.stage_locked(lock, root)
+            self.assertFalse(archive.exists())
+
+    def test_no_draft_access_uses_locked_iso(self):
+        lock = staging.read_lock()
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                staging.shutil, "which", return_value=None), patch.object(staging, "stage") as stage:
+            staging.stage_locked(lock, Path(folder))
+            stage.assert_called_once_with(lock, Path(folder).resolve() / "locked")
+
     def test_discover_current_uefi_iso_from_page(self):
         entry = {"name": "UEFI ARM ISO", "url": "https://iso.liveupdate.fnnas.com/arm/iso/new.iso",
                  "hash": "a" * 32}

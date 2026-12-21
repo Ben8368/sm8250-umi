@@ -8,6 +8,10 @@ dest = linux / 'drivers/power/supply/umi-wired'
 for group in ('umi-bq25970', 'bq25970_core'):
     for unit in POWER_GROUPS[group]:
         copy2(power / (unit + '.c'), dest)
+copy2(here / 'drivers/power/wired/bq25970-boot-watchdog.h', dest)
+subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                '-i', here / 'drivers/power/wired/bq25970-boot-watchdog.patch',
+                dest / 'bq25970_i2c.c'], check=True)
 source_pin = work / 'kernel-source.tsv'
 if source_pin.is_file() and source_pin.read_text().split()[0].startswith('7.3.'):
     subprocess.run(['git', '-C', linux, 'apply',

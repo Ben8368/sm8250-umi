@@ -60,6 +60,7 @@ fi
     dtc --version
     pahole --version
     printf 'JOBS=%s\n' "${JOBS:-$(nproc)}"
+    printf 'KCFLAGS=%s\n' "${KCFLAGS:-}"
     printf 'KBUILD_BUILD_TIMESTAMP=%s\nKBUILD_BUILD_USER=%s\nKBUILD_BUILD_HOST=%s\nKBUILD_BUILD_VERSION=%s\n' \
         "${KBUILD_BUILD_TIMESTAMP:-}" "${KBUILD_BUILD_USER:-}" "${KBUILD_BUILD_HOST:-}" "${KBUILD_BUILD_VERSION:-}"
 } | tee "$work/evidence/kernel-toolchain.txt"

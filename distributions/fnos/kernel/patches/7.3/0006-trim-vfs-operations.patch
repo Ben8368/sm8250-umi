@@ -1,9 +1,9 @@
 diff --git a/fs/trimvfs.c b/fs/trimvfs.c
 new file mode 100644
-index 000000000..2bfce0399
+index 000000000..6d6f8bf5d
 --- /dev/null
 +++ b/fs/trimvfs.c
-@@ -0,0 +1,1397 @@
+@@ -0,0 +1,1363 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Copyright (C) T.R.I.M Inc.
@@ -17,7 +17,6 @@ index 000000000..2bfce0399
 +#include <linux/slab.h>
 +#include <linux/fs.h>
 +#include <linux/fs_struct.h>
-+#include <linux/init_task.h>
 +#include <linux/file.h>
 +#include <linux/sched.h>
 +#include <linux/cred.h>
@@ -61,11 +60,6 @@ index 000000000..2bfce0399
 +#include "trim_trashbin/trim_trashbin.h"
 +
 +unsigned int g_external_disk_access;
-+
-+static unsigned int trim_system_root_fs_seq;
-+static struct super_block *trim_system_root_sb;
-+static seqcount_t trim_system_root_cache_seq;
-+static DEFINE_SPINLOCK(trim_system_root_cache_lock);
 +
 +#define TA_UID(ta)	(TA_NOT_CURRENT(ta) ? (ta)->uid : __kuid_val(current_fsuid()))
 +
@@ -167,57 +161,29 @@ index 000000000..2bfce0399
 +EXPORT_SYMBOL(is_trimacl);
 +
 +/*
-+ * Is @sb the superblock of the system root (init's "/")?  The answer is
-+ * cached against init_fs.seq once the system is running.
++ * Linux 7.3 isolates init_fs in the kernel threads' private nullfs.
++ * The permanently referenced userspace_init_fs tracks the system root
++ * through the initramfs handoff. Reject the early boot root filesystems.
 + */
 +static bool sb_is_system_root(struct super_block *sb)
 +{
-+	struct super_block *root_sb, *cached_sb;
++	struct fs_struct *fs = READ_ONCE(userspace_init_fs);
 +	struct vfsmount *mnt;
-+	unsigned int seq, cseq, cached_seq;
-+	bool ret = false, hit = false;
++	unsigned int seq;
++	bool ret;
 +
-+	if (!sb)
-+		goto out;
++	if (!fs || !sb || sb->s_type == &rootfs_fs_type ||
++	    sb->s_type == &nullfs_fs_type)
++		return false;
 +
-+	seq = read_seqbegin(&init_fs.seq);
-+	if (system_state > SYSTEM_FREEING_INITMEM) {
-+		do {
-+			cseq = read_seqcount_begin(&trim_system_root_cache_seq);
-+			cached_seq = trim_system_root_fs_seq;
-+			cached_sb = trim_system_root_sb;
-+		} while (read_seqcount_retry(&trim_system_root_cache_seq, cseq));
-+		if (cached_seq == seq && cached_sb) {
-+			ret = cached_sb == sb;
-+			hit = true;
-+		}
-+	}
-+	if (!read_seqretry(&init_fs.seq, seq) && hit)
-+		return ret;
-+
++	/* Mounts are RCU-freed; retry if the userspace root changes. */
 +	rcu_read_lock();
 +	do {
-+		seq = read_seqbegin(&init_fs.seq);
-+		mnt = init_fs.root.mnt;
-+		root_sb = mnt ? mnt->mnt_sb : NULL;
-+	} while (read_seqretry(&init_fs.seq, seq));
-+
-+	if (!root_sb || root_sb->s_type == &rootfs_fs_type) {
-+		ret = false;
-+		goto out_unlock;
-+	}
-+	if (system_state > SYSTEM_FREEING_INITMEM && !read_seqretry(&init_fs.seq, seq)) {
-+		spin_lock(&trim_system_root_cache_lock);
-+		write_seqcount_begin(&trim_system_root_cache_seq);
-+		trim_system_root_sb = root_sb;
-+		trim_system_root_fs_seq = seq;
-+		write_seqcount_end(&trim_system_root_cache_seq);
-+		spin_unlock(&trim_system_root_cache_lock);
-+	}
-+	ret = sb == root_sb;
-+out_unlock:
++		seq = read_seqbegin(&fs->seq);
++		mnt = READ_ONCE(fs->root.mnt);
++		ret = mnt && mnt->mnt_sb == sb;
++	} while (read_seqretry(&fs->seq, seq));
 +	rcu_read_unlock();
-+out:
 +	return ret;
 +}
 +
@@ -1481,7 +1447,7 @@ index 000000000..fb38a7ebd
 +
 +unsigned int is_mount_on_vol(struct inode *inode, char *vol_id);
 +
-+unsigned int is_mount_on_vol_d(struct dentry *d /*挂载点的dentry*/, char *vol_id);
++unsigned int is_mount_on_vol_d(struct dentry *d /*鎸傝浇鐐圭殑dentry*/, char *vol_id);
 +
 +unsigned int trim_mounts_query_by_sb(struct super_block *sb, char *vol_id);
 +

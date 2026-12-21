@@ -1,0 +1,19 @@
+SPDX-License-Identifier: GPL-2.0-only
+Verify a consumed watchdog flag while the pump is stopped at probe.
+
+--- a/bq25970_i2c.c
++++ b/bq25970_i2c.c
+@@ -6,4 +6,5 @@
+ #include <linux/regmap.h>
+ #include "bq25970_internal.h"
++#include "bq25970-boot-watchdog.h"
+ 
+ int bq25970_subscribe(struct bq25970_device *bq, void (*event)(void *), void *data)
+@@ -112,4 +113,7 @@
+ 	ret = bq25970_read_sample(bq, &sample);
+ 	if (ret)
++		return ERR_PTR(dev_err_probe(dev, ret, "initial sample failed\n"));
++	ret = bq25970_check_boot_watchdog(bq, &sample);
++	if (ret)
+ 		return ERR_PTR(ret);
+ 	ret = bq25970_register_supply(bq);

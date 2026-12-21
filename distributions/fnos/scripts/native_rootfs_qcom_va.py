@@ -23,7 +23,9 @@ def iris_enabled(kernel):
                for line in (kernel / ".config").read_text().splitlines())
 
 
-def install_qcom_va(root, build):
+def validate_build(build):
+    if (build / "build.json").is_symlink():
+        raise ValueError("Unexpected qcom-va-driver manifest symlink")
     manifest = json.loads((build / "build.json").read_text())
     if (manifest.get("version") != VERSION or manifest.get("source_sha256") != SOURCE_SHA256
             or manifest.get("patch_sha256") != PATCH_SHA256
@@ -37,10 +39,18 @@ def install_qcom_va(root, build):
     driver = (build / "qcom_drv_video.so").read_bytes()
     if driver[:6] != b"\x7fELF\x02\x01" or driver[18:20] != b"\xb7\x00":
         raise ValueError("qcom-va-driver must be a little-endian ARM64 ELF")
-    for name, destination in (("qcom_drv_video.so", DRIVER), ("LICENSE", LICENSE)):
+    for name in files:
         source = build / name
         if source.is_symlink() or digest(source, "sha256") != files[name]:
             raise ValueError(f"qcom-va-driver build digest mismatch: {name}")
+    return manifest
+
+
+def install_qcom_va(root, build):
+    manifest = validate_build(build)
+    files = manifest["files"]
+    for name, destination in (("qcom_drv_video.so", DRIVER), ("LICENSE", LICENSE)):
+        source = build / name
         target = inside(root, Path(destination).parent) / Path(destination).name
         if target.exists() or target.is_symlink():
             raise ValueError(f"Refusing to replace existing VA-API file: {destination}")

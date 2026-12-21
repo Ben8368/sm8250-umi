@@ -5,6 +5,13 @@
 	mode-bootloader = <0x2>;
 };
 
+/* The secondary PM8009 PON has no key children and competes for the
+ * global qcom-pon reboot-mode name. Keep the primary PM8150 PON active.
+ */
+&{/soc@0/spmi@c440000/pmic@a/pon@800} {
+	status = "disabled";
+};
+
 /* The donor disables the ADSP that provides LPASS clocks. Keep its
  * dependent sound card, VA macro and RX/TX SoundWire controllers offline
  * until the Umi audio chain is supported.
@@ -52,6 +59,11 @@
  * taking the PMU's GPIO pinctrl state a second time.
  */
 &{/soc@0/geniqup@9c0000/serial@998000/bluetooth} {
+	/* Fixed Umi controller address, stored least significant byte first.
+	 * All native images deliberately share this address.
+	 */
+	local-bd-address = [ad e1 fb 59 87 48];
+
 	/delete-property/ pinctrl-names;
 	/delete-property/ pinctrl-0;
 	/delete-property/ enable-gpios;

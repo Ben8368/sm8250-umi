@@ -109,29 +109,61 @@ DTBO 的保护检查依赖内核包，Boot 与 RootFS 绑定同一个生成的 U
 转换。RootFS 校验通过后才能转换，全部完成后生成校验清单并通知刷写。
 并行任务应限制磁盘与内存占用，避免同时写入同一输出目录或复用未完成文件。
 
-原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。先从 ISO 提取该归档，再用[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验。Rockchip 磁盘镜像不作为构建输入。
+原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。各来源均按[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验长度和 SHA-256。Rockchip 磁盘镜像不作为构建输入。
 
-可用 Python 3.11+ 从官网页面发现当前 UEFI ARM ISO，调用官网的下载签名接口并提取归档。临时签名地址仅在内存中使用。
+构建时可直接传本地归档路径。在线原生入口的第一个参数填 `-` 时自动选择锁定版本。先复用本地归档或已下载的匹配 ISO，再通过已登录的 GitHub CLI 从 `Ben8368/sm8250-umi` 的草稿 `fnos-userland-1.2.1011-iso-11b5fb19` 下载 `trimfs.tgz`。草稿不可用时才回退到官方 ISO。文件校验失败会停止。离线构建须显式提供本地归档。
 
 ```bash
 python3 -B tools/source/stage_fnos_userland.py
-# 仅使用项目锁定版本
+# 等价于默认选择
 python3 -B tools/source/stage_fnos_userland.py --locked
+# 单独查询官网当前 UEFI ARM ISO
+python3 -B tools/source/stage_fnos_userland.py --latest
 # 已有官方 ISO 时可离线提取
 python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
 ```
 
-默认输出到 Git 忽略的 `out/fnos-userland/`，也可通过 `--output-dir` 指定仓库外目录。脚本记录官方 MD5 与实测 SHA-256 至 `source.json`；`--locked` 与 `--iso` 也会写入该记录。遇到新版本时先按 ISO 文件名分目录，再按已验证 ISO SHA-256 发布不可变候选目录，避免并发运行混用 ISO 与归档；项目来源锁不会自动更新。原生镜像仍要求锁定摘要，新版本需审阅后更新来源锁。固件须单独提供，ISO 提取不生成 Umi 固件归档。用户态和镜像不得提交或分发。
+默认输出到 Git 忽略的 `out/fnos-userland/`，也可通过 `--output-dir` 指定仓库外目录。脚本记录官方 MD5 与实测 SHA-256 至 `source.json`；`--locked` 与 `--iso` 也会写入该记录。遇到新版本时先按 ISO 文件名分目录，再按已验证 ISO SHA-256 保存不可变候选目录，避免并发运行混用 ISO 与归档；项目来源锁不会自动更新。原生镜像仍要求锁定摘要，新版本需审阅后更新来源锁。
+
+固件归档与 ISO 用户态分开准备。复用用户态时先用 `sha256sum -c SHA256SUMS` 校验版本目录，再由构建入口比对来源锁。
 
 安装依赖：
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-guestfs libguestfs-tools btrfs-progs rsync \
-  mkbootimg cpio kmod initramfs-tools-core uuid-runtime android-sdk-libsparse-utils
+  mkbootimg cpio kmod initramfs-tools-core uuid-runtime android-sdk-libsparse-utils libdeflate-tools
 ```
 
 构建机还需可用的 libguestfs appliance 内核。工作目录使用原生 Linux 文件系统，不要放在 WSL 的 `/mnt/c`、`/mnt/d` 等挂载点。
+
+Windows 与 WSL 若使用独立检出，在实际构建目录核对 `git rev-parse HEAD`、`git status --short` 和改动脚本的 SHA-256。Ubuntu 24.04 x86_64 的 Iris 构建需启用 arm64 multiarch，让 arm64 软件源指向 Ubuntu Ports，主机源限定 amd64。
+
+原生入口在下载 DTBO 和解包用户态前检查 donor 模块、Iris 构建依赖和 ABL 内核加载空间。单独复查可运行 `bash distributions/fnos/scripts/preflight-initramfs.sh "$DONOR_BOOT" "$KERNEL_DIR"`，内核目录使用已校验并完整解包的内核包。若 libdeflate 压缩后仍超限，先对照可启动构建的链接器版本、`CONFIG_RELR` 和编译选项。保留原加载地址及重叠检查。不要仅凭 `KCFLAGS=-Os` 缩小后的尺寸判定可启动。工具链变更后在新目录重编内核与模块，记录包摘要，按[诊断流程](ram-probe.md)单独验证启动。
+
+7.3.10 CSOT 的缩小方案可用 GCC 13.3 默认优化、LLD 19.1.1 和 `CONFIG_RELR=y`，在合并配置时加入 `# CONFIG_DEBUG_INFO_BTF is not set`，核对最终 `.config` 与工具链记录。关闭 BTF 会影响部分 eBPF 和跟踪功能。切换 `CONFIG_DEBUG_INFO_BTF_MODULES` 会改变模块结构布局，即使 `uname -r` 相同也要配套更新 initramfs 和根卷模块。
+
+原生组装要求 `mkfs.btrfs --help` 列出 `--subvol`。Ubuntu 24.04 x86_64 自带版本缺少该选项时，可与 CI 一样预先校验并解包 Debian btrfs-progs 6.14-1。以下命令只需联网准备一次，工具目录须位于可信的 Linux 文件系统，后续在镜像命令的 `sudo` 后加 `env PATH="$tools/usr/sbin:$tools/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"`。
+
+```bash
+tools=/opt/umi-btrfs-6.14
+sudo bash tools/build/stage-btrfs-progs.sh "$tools"
+```
+
+### 原生镜像缓存与校验
+
+QCA6390 Wi-Fi 使用 linux-firmware 提交 `99d64b4f788c16e81b6550ef94f43c6b91cfad2d` 的
+`amss.bin`、`m3.bin` 和 `board-2.bin`。组装时校验各文件摘要并保留上游 Notice，
+来源记录写入 `qca6390-wifi.json`。成品校验检查实际文件。真机连接和扫描仍需验收。
+离线构建设置 `UMI_QCA6390_FIRMWARE_DIR` 为包含上述三个文件及 `Notice.txt` 的本地目录。
+
+各原生入口自动共用 `/var/cache/sm8250-umi/fnos`。可通过 `FNOS_CACHE_DIR` 指定 root 独占的绝对路径（权限 0700，不能含符号链接）。基础层含私有用户态和固件，勿上传或分发。建议与输出目录放在支持 reflink 的同一文件系统。普通 ext4 会复制数据，需为缓存、暂存和镜像各留空间。停止所有构建后可清理缓存，下一次按需重建。
+
+- 每次校验锁定的用户态、固件及显式提供的依赖归档。基础层按来源、固件、音频与调制解调器要求、依赖摘要、工具版本和处理脚本分开保存。命中后校验目录内容与元数据，再复制到独立暂存目录。
+- Iris 的 qcom-va-driver 单独缓存，核对源码、补丁、构建逻辑、工具链与开发库版本，复用前检查产物清单、ARM64 ELF 和文件摘要。离线输入要求不变。
+- 每次重新应用设备 overlay 与服务策略，生成根 UUID，安装本次内核包的模块。创建 Btrfs 时一并建立两个可写子卷，随后执行一次只读完整性检查和一次只读 guestfs 审计。默认由 libguestfs 选择加速方式，仍可显式设置 `LIBGUESTFS_BACKEND_SETTINGS`。
+
+构建日志中的 `cache hit` 和 `cache miss` 带各层的 SHA-256 键。验收和发布使用同一次组装输出及其 `SHA256SUMS`，重新组装会生成新的 UUID 和摘要。
 
 校验 ISO 用户态归档并组装：
 

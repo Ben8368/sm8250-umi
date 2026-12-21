@@ -37,7 +37,10 @@ shift 5
 [[ ! -e $output && -f $boot && -f $firmware && $firmware_sha =~ ^[0-9a-f]{64}$ ]] || exit 2
 export FNOS_PYTHON=${FNOS_PYTHON:-/usr/bin/python3}
 export LIBGUESTFS_BACKEND=${LIBGUESTFS_BACKEND:-direct}
-export LIBGUESTFS_BACKEND_SETTINGS=${LIBGUESTFS_BACKEND_SETTINGS:-force_tcg}
+if [[ $(LC_ALL=C mkfs.btrfs --help 2>&1) != *--subvol* ]]; then
+    echo 'Native fnOS requires mkfs.btrfs with --rootdir and --subvol support.' >&2
+    exit 1
+fi
 lineage=1
 # The optional positional pair is kept for the historical readback workflow.
 if (( debug )) && [[ $# -gt 0 && $1 != --* ]]; then
@@ -60,8 +63,8 @@ case ${FNOS_OFFLINE:-0} in
     0) ;;
     1)
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
-            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} ]]; then
-            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ and wireless-regdb inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
+            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} || ! -d ${UMI_QCA6390_FIRMWARE_DIR:-} ]]; then
+            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ, wireless-regdb and QCA6390 firmware inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
@@ -74,7 +77,6 @@ parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
 scratch=$(mktemp -d -- "$parent/.umi-native.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-mkdir -- "$scratch/staged"
 kernel=$scratch/kernel
 if (( ! lineage )); then
     cp -- "$dtbo" "$scratch/dtbo.img"
@@ -103,6 +105,8 @@ if (( local_debug )); then
         sha256sum -- "$path"
     done
 fi
+export UMI_PREFLIGHT_KERNEL_GZ="$scratch/Image.gz"
+bash "$scripts/preflight-initramfs.sh" "$boot" "$kernel" "$UMI_PREFLIGHT_KERNEL_GZ"
 if (( lineage )); then
     dtbo_index=all
     "$FNOS_PYTHON" -B "$repo/tools/device/lineage-dtbo.py" "$scratch"
@@ -110,15 +114,12 @@ fi
 # build-boot.sh also compares this kernel DTB byte-for-byte with the packed DTB.
 "$FNOS_PYTHON" -B "$repo/devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py" \
     "$scratch/dtbo.img" "$dtbo_index" "$kernel/boot-csot.dtb" --protect-live
+if [[ $base == - ]]; then
+    base=$("$FNOS_PYTHON" -B "$repo/tools/source/stage_fnos_userland.py" --locked)
+fi
 base=$(realpath -e -- "$base")
 staged=$scratch/staged
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify-source "$base"
-# Build directly from the pinned ISO userland. Keep /dev as a mountpoint; the
-# initramfs supplies the live devtmpfs before switching root.
-tar --numeric-owner --xattrs --xattrs-include='*' --acls --selinux \
-    --exclude='./dev/*' --exclude='dev/*' -xzpf "$base" -C "$staged"
 uuid=$(uuidgen -r | tr '[:upper:]' '[:lower:]')
-bash "$scripts/apply-files.sh" "$staged"
 native_packages=()
 if (( local_debug )); then
     local_profile=$("$FNOS_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["profile"])' "$kernel/$package_record")
@@ -139,16 +140,7 @@ if [[ -n ${UMI_REGDB_DEB:-} ]]; then
     native_packages+=(--regdb-deb "$(realpath -e -- "$UMI_REGDB_DEB")")
 fi
 if grep -Eq '^CONFIG_VIDEO_QCOM_IRIS=[ym]$' "$kernel/.config"; then
-    if [[ -n ${UMI_QCOM_VA_SOURCE:-} ]]; then
-        qcom_va_source=$(realpath -e -- "$UMI_QCOM_VA_SOURCE")
-    else
-        [[ ${FNOS_OFFLINE:-0} != 1 ]] || { echo 'Offline Iris builds require UMI_QCOM_VA_SOURCE.' >&2; exit 2; }
-        qcom_va_source=$scratch/qcom-va-source.tar.gz
-        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry 3 --max-time 120 --output "$qcom_va_source" \
-            'https://deb.debian.org/debian/pool/main/q/qcom-va-driver/qcom-va-driver_1.1.0.orig.tar.gz'
-    fi
-    bash "$repo/devices/xiaomi/umi/userspace/qcom-va/build.sh" "$qcom_va_source" "$scratch/qcom-va" \
+    "$FNOS_PYTHON" -B "$scripts/native_qcom_va_cache.py" "$scratch/qcom-va" \
         | tee "$scratch/qcom-va-build.log"
     native_packages+=(--qcom-va-dir "$scratch/qcom-va")
 fi
@@ -188,9 +180,7 @@ if [[ -f $modules/extra/openzfs/zfs.ko ]]; then
     printf 'zfs\n' > "$staged/etc/modules-load.d/90-umi-openzfs.conf"
 fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
-bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" seed-subvolumes "$result/rootfs.img" "$uuid"
-btrfs check --readonly "$result/rootfs.img"
+UMI_NATIVE_BTRFS=1 bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
 UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
 "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
 bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
@@ -209,6 +199,7 @@ install -m644 "$repo/tools/verify/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
 checksum_files=(boot.img rootfs.img rootfs.simg FLASH.md collect-boot-evidence.sh check-umi-usb.py
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
+if [[ -d $scratch/qcom-va ]]; then checksum_files+=(qcom-va-build.json qcom-va-build.log); fi
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     cp -- "$scratch/ffmpeg-venus-build.log" "$result/"
     checksum_files+=(ffmpeg-venus-build.log ffmpeg-venus.json)
