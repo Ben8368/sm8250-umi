@@ -137,10 +137,15 @@ class NativeRootfsTests(unittest.TestCase):
             legacy_rule.parent.mkdir(parents=True, exist_ok=True)
             legacy_rule.write_bytes((overlay / native.LEGACY_USB_GETTY_RULE).read_bytes())
             for tool in ("usr/sbin/dnsmasq", "usr/sbin/NetworkManager", "usr/bin/nmcli",
-                         "usr/bin/docker", "usr/bin/dockerd", "usr/bin/docker-proxy", "usr/bin/python3.11"):
+                         "usr/bin/docker", "usr/bin/dockerd", "usr/bin/docker-proxy", "usr/bin/python3.11",
+                         "usr/bin/python3", "usr/bin/sudo", "usr/sbin/wpa_supplicant"):
                 executable = root / tool
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.touch(mode=0o755)
+            (root / "usr/bin/sudo").chmod(0o4755)
+            ca = root / "etc/ssl/certs/ca-certificates.crt"
+            ca.parent.mkdir(parents=True, exist_ok=True)
+            ca.write_text("test CA bundle")
             donor_getty_want = root / services.DONOR_GETTY_WANT
             donor_getty_want.parent.mkdir(parents=True, exist_ok=True)
             donor_getty_want.symlink_to("/lib/systemd/system/serial-getty@.service")

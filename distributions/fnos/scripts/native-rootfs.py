@@ -20,6 +20,7 @@ from native_rootfs_base import (
 )
 from native_rootfs_btrfs import verify_layout
 from native_rootfs_ffmpeg import verify_ffmpeg
+from native_rootfs_network import check_tree as check_network_tree, verify_image as verify_network_image
 from native_rootfs_firmware import (
     AUDIO_UCM_FILES, REQUIRED_FIRMWARE, UMI_ADSP, UMI_MODEM_EXES,
     UMI_MODEM_LIBEXEC, UMI_MODEM_LICENSES, UMI_MODEM_UNITS, ZAP_RUNTIME, ZAP_UMI,
@@ -243,6 +244,7 @@ def configure(root, userland_source, record, uuid, audio=False, modem_bin=None, 
         path = inside(root, name)
         if not path.is_file() or not path.stat().st_mode & 0o111:
             raise ValueError(f"Missing executable Umi userspace dependency: {name}")
+    check_network_tree(root)
     if modem_bin is not None:
         install_modem(root, modem_bin)
     if audio:
@@ -274,6 +276,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
             if guest.blkid(disk).get("UUID") != uuid:
                 raise ValueError("RootFS filesystem UUID mismatch")
             with mounted(guest, part):
+                verify_network_image(guest)
                 verify_ffmpeg(guest, required=ffmpeg_required)
                 verify_layout(guest)
                 for name in EARLY_API_MOUNTPOINTS:

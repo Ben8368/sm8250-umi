@@ -31,6 +31,12 @@ python tools/device/capture-usb-console.py umi-console.log
 
 首次打开 <http://172.16.42.1:5666> 创建管理员。后续通过 WebUI 管理存储、用户、共享和应用。
 
+## 企业 Wi-Fi 与离线校时
+
+原生镜像包含 Python 3、NetworkManager、`nmcli`、`wpa_supplicant`、`sudo` 和系统 CA 证书包。构建时检查这些依赖及 sudo 的 setuid 权限。
+
+设备时钟可能在联网前失准，导致 PEAP 报证书尚未生效。SSH 自动化可在连接 Wi-Fi 前，将已校准电脑的 Unix UTC 时间传给设备，由管理员通过 `sudo` 校准系统时钟。联网后确认 NTP 已同步。保留系统 CA 和服务器名称校验。飞连登录凭据及 Windows 端的飞连辅助程序由使用者在电脑上维护。
+
 在有 root 权限的管理会话中使用板级电源工具：
 
 ```bash
