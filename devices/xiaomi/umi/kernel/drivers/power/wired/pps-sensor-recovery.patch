@@ -1,0 +1,72 @@
+--- a/kernel/power/umi_pps_internal.h
++++ b/kernel/power/umi_pps_internal.h
+@@ -73,7 +73,7 @@
+ 	/* Only a failed thermal IIO conversion may enter sensor recovery. */
+ 	bool thermal_read_timeout;
+ 	unsigned int sensor_restarts, sensor_good_samples;
+-	u64 sensor_next_sample_ms;
++	u64 sensor_next_sample_ms, sensor_healthy_since_ms;
+ 	struct umi_pps_report reported;
+ 	bool reported_valid;
+ };
+--- a/kernel/power/umi_pps.c
++++ b/kernel/power/umi_pps.c
+@@ -11,13 +11,14 @@
+ #include "umi_pps_internal.h"
+ 
+ /* A missing thermal reading stops the pump immediately. Recovery requires
+- * fresh complete samples, a cooldown and a bounded number of restarts per
+- * physical attachment. Hardware/protection faults never use this path.
++ * fresh complete samples, a cooldown and a bounded number of restarts
++ * without a sustained healthy run. Hardware/protection faults never use this path.
+  */
+ #define UMI_PPS_SENSOR_COOLDOWN_MS 5000
+ #define UMI_PPS_SENSOR_SAMPLE_MS 1000
+ #define UMI_PPS_SENSOR_GOOD_SAMPLES 3
+ #define UMI_PPS_SENSOR_MAX_RESTARTS 3
++#define UMI_PPS_SENSOR_HEALTHY_RESET_MS 60000
+ 
+ /* Keep one 100 mV margin above the absolute 3.5 V cutoff while
+  * transferring load from the buck. Never relax the live pump limits.
+@@ -74,6 +75,7 @@
+ 	c->last_error = ret ? ret : reason;
+ 	c->configured = false;
+ 	c->fixed_ready_ms = 0;
++	c->sensor_healthy_since_ms = 0;
+ 	c->taper_start = 0;
+ 	c->last_raise_ms = 0;
+ 	dev_info(c->dev, "umi-pps state=%u reason=%d stop=%d pd_stop=%d owned=%u\n",
+@@ -725,6 +727,19 @@
+ 	ret = umi_pps_validate_cycle(c);
+ 	if (ret)
+ 		goto fail;
++	/* Forget isolated sensor interruptions only after a continuous,
++	 * fully validated running interval. Stops reset the interval.
++	 */
++	if (c->state == PPS_RUN && c->sensor_restarts) {
++		u64 healthy_now = umi_pps_now();
++
++		if (!c->sensor_healthy_since_ms)
++			c->sensor_healthy_since_ms = healthy_now;
++		else if (healthy_now - c->sensor_healthy_since_ms >= UMI_PPS_SENSOR_HEALTHY_RESET_MS) {
++			c->sensor_restarts = 0;
++			c->sensor_healthy_since_ms = 0;
++		}
++	}
+ 	dev_info(c->dev, "umi-pps state=%u vbus_mv=%d ibus_ma=%d vbat_mv=%d pump_vbat_mv=%d ibat_ma=%d request_mv=%d request_ma=%d thermal_mc=%d thermal_level=%d thermal_bat_ma=%d target_mw=%d filtered_mw=%d steady=%d decision_vbat_mv=%d previous_mv=%d backoff=%d\n",
+ 		 c->state, s.vbus_mv, s.ibus_ma, s.vbat_mv, s.pump_vbat_mv, s.ibat_ma,
+ 		 c->request_mv, c->request_ma,
+--- a/tests/pps_harness.c
++++ b/tests/pps_harness.c
+@@ -745,6 +745,11 @@
+ 	reset();run();clock_ms+=600000;tick();assert(c.state==PPS_RUN);
+ 	bms.prop[POWER_SUPPLY_PROP_CAPACITY]=95;clock_ms+=200;tick();
+ 	assert(c.state==PPS_WAIT_PLUG && release_count==1 && !claim_owned);
++ /* Isolated sensor timeouts must not accumulate across healthy runs. */
++ reset();run();c.sensor_restarts=1;clock_ms+=200;tick();
++ assert(c.state==PPS_RUN && c.sensor_healthy_since_ms);
++ clock_ms+=UMI_PPS_SENSOR_HEALTHY_RESET_MS;tick();
++ assert(c.state==PPS_RUN && c.sensor_restarts==0);
+  test_fault_paths();
+  puts("PPS real-driver fault injection passed");return 0;
+ }
