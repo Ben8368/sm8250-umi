@@ -28,6 +28,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-21 | [原生镜像无线与启动验收](../xiaomi-umi/evidence/native-radio-20261221.md) | 配对、校时后 Wi-Fi 与充电状态的限定观察 |
 | 2026-12-21 | [Umi 蓝牙配对与启动检查](../xiaomi-umi/evidence/radio-pairing-20261221.md) | 私有地址 Boot 的配对绑定与启动观察 |
 | 2026-12-15 | [Umi 固定 PD 充电长测](../xiaomi-umi/evidence/charging-fixed-long-20261215/README.md) | Linux 6.18.68 上固定 5 V / 3 A 合约持续 3320.188 秒，PPS 与充电阈值未验证 |
 | 2026-12-14 | [Umi 原生有线充电短测](../xiaomi-umi/evidence/charging-fixed-short-20261214/README.md) | 有线输入与电池净充电的 180 秒限定 L3 观察；PD 合约、充电阈值和 OTG 仍未验证 |
