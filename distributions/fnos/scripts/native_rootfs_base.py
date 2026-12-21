@@ -13,6 +13,7 @@ from native_cache import check_input, file_hashes, tool_versions
 from native_rootfs_firmware import install_firmware
 from native_rootfs_paths import inside, remove_path, replace_file
 from native_rootfs_regdb import SHA256 as REGDB_SHA256, install_regdb
+from native_rootfs_wifi import COMMIT as WIFI_COMMIT, install_wifi, read_inputs as read_wifi_inputs
 from native_rootfs_services import RAID_GLIBC_DIR
 from native_rootfs_startup import configure_bluez
 
@@ -114,6 +115,8 @@ def install_bluez(root, archive):
 
 def base_inputs(source, firmware, firmware_sha256, audio, modem, raid_glibc, bluez_deb, regdb_deb):
     check_input(firmware, firmware_sha256)
+    if os.environ.get("UMI_QCA6390_FIRMWARE_DIR") or os.environ.get("FNOS_OFFLINE") == "1":
+        read_wifi_inputs()
     for archive, expected in ((raid_glibc, RAID_GLIBC_DEB_SHA256), (bluez_deb, BLUEZ_SHA256),
                               (regdb_deb, REGDB_SHA256)):
         if archive is not None:
@@ -122,10 +125,10 @@ def base_inputs(source, firmware, firmware_sha256, audio, modem, raid_glibc, blu
     return {
         "source": source, "firmware": firmware_sha256, "audio": audio, "modem": modem,
         "raid_glibc": RAID_GLIBC_DEB_SHA256, "raid_dir": RAID_GLIBC_DIR,
-        "bluez": BLUEZ_SHA256, "wireless_regdb": REGDB_SHA256,
+        "bluez": BLUEZ_SHA256, "wireless_regdb": REGDB_SHA256, "qca6390": WIFI_COMMIT,
         "tools": tool_versions(["tar", "dpkg-deb", "chroot", "gzip"]),
         "scripts": file_hashes(scripts, ["native_rootfs_base.py", "native_rootfs_firmware.py",
-                                         "native_rootfs_paths.py", "native_rootfs_regdb.py",
+                                         "native_rootfs_paths.py", "native_rootfs_regdb.py", "native_rootfs_wifi.py",
                                          "native_rootfs_startup.py", "native_cache.py",
                                          "../sources/fnos-arm64-uefi-iso.lock"]),
     }
@@ -171,10 +174,11 @@ def prepare_base(root, firmware, firmware_sha256, audio, modem, raid_glibc, blue
             raise ValueError("Donor update-initramfs policy changed")
         replace_file(config, new)
     install_firmware(root, firmware, firmware_sha256, audio, modem)
+    wifi = install_wifi(root)
     install_raid_glibc(root, raid_glibc)
     bluez = install_bluez(root, bluez_deb)
     regdb = install_regdb(root, regdb_deb)
     return {"removed_donor_module_versions": module_versions, "disabled_donor_hooks": disabled_hooks,
             "raid_glibc": {"deb": RAID_GLIBC_DEB, "sha256": RAID_GLIBC_DEB_SHA256,
                            "source": f"https://sources.debian.org/src/glibc/{RAID_GLIBC_VERSION}/"},
-            "bluez": bluez, "wireless_regdb": regdb}
+            "bluez": bluez, "wireless_regdb": regdb, "qca6390_wifi": wifi}

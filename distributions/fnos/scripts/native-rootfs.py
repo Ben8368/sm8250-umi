@@ -27,6 +27,7 @@ from native_rootfs_firmware import (
 )
 from native_rootfs_paths import inside, replace_file
 from native_rootfs_regdb import FILES as REGDB_FILES
+from native_rootfs_wifi import verify_wifi
 from native_rootfs_qcom_va import install_qcom_va, iris_enabled, verify_qcom_va
 from native_rootfs_startup import BLUEZ_DROPIN, BLUEZ_POLICY
 from native_rootfs_services import (
@@ -412,6 +413,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 if policy.get("root_uuid") != uuid:
                     raise ValueError("RootFS policy UUID does not match the image")
                 firmware = json.loads(guest.cat("/etc/umi-build/firmware.json"))
+                verify_wifi(guest)
                 source = ZAP_UMI if ZAP_UMI in firmware["files"] else ZAP_RUNTIME
                 if (firmware.get("zap_source") != source or
                         firmware["files"].get(ZAP_RUNTIME) != firmware["files"].get(source)):

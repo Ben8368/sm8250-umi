@@ -152,6 +152,11 @@ sudo bash tools/build/stage-btrfs-progs.sh "$tools"
 
 ### 原生镜像缓存与校验
 
+QCA6390 Wi-Fi 使用 linux-firmware 提交 `99d64b4f788c16e81b6550ef94f43c6b91cfad2d` 的
+`amss.bin`、`m3.bin` 和 `board-2.bin`。组装时校验各文件摘要并保留上游 Notice，
+来源记录写入 `qca6390-wifi.json`。成品校验检查实际文件。真机连接和扫描仍需验收。
+离线构建设置 `UMI_QCA6390_FIRMWARE_DIR` 为包含上述三个文件及 `Notice.txt` 的本地目录。
+
 各原生入口自动共用 `/var/cache/sm8250-umi/fnos`。可通过 `FNOS_CACHE_DIR` 指定 root 独占的绝对路径（权限 0700，不能含符号链接）。基础层含私有用户态和固件，勿上传或分发。建议与输出目录放在支持 reflink 的同一文件系统。普通 ext4 会复制数据，需为缓存、暂存和镜像各留空间。停止所有构建后可清理缓存，下一次按需重建。
 
 - 每次校验锁定的用户态、固件及显式提供的依赖归档。基础层按来源、固件、音频与调制解调器要求、依赖摘要、工具版本和处理脚本分开保存。命中后校验目录内容与元数据，再复制到独立暂存目录。

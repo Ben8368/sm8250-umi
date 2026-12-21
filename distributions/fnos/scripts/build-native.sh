@@ -63,8 +63,8 @@ case ${FNOS_OFFLINE:-0} in
     0) ;;
     1)
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
-            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} ]]; then
-            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ and wireless-regdb inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
+            || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} || ! -d ${UMI_QCA6390_FIRMWARE_DIR:-} ]]; then
+            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ, wireless-regdb and QCA6390 firmware inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
