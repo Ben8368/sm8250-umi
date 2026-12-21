@@ -59,6 +59,11 @@
  * taking the PMU's GPIO pinctrl state a second time.
  */
 &{/soc@0/geniqup@9c0000/serial@998000/bluetooth} {
+	/* Fixed Umi controller address, stored least significant byte first.
+	 * All native images deliberately share this address.
+	 */
+	local-bd-address = [ad e1 fb 59 87 48];
+
 	/delete-property/ pinctrl-names;
 	/delete-property/ pinctrl-0;
 	/delete-property/ enable-gpios;

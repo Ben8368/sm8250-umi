@@ -92,6 +92,8 @@ if not lab:
             and 'xiaomi,umi-reserved-luns' in properties(ufs), 'reserved UFS LUN policy')
     pmu = '/qca6390-pmu'
     require(get(bluetooth, 'compatible') == 'qcom,qca6390-bt', 'Bluetooth remains enabled')
+    require(get(bluetooth, 'local-bd-address', 'bx') == 'ad e1 fb 59 87 48',
+            'fixed Bluetooth controller address')
     require(not {'pinctrl-0', 'pinctrl-names', 'enable-gpios', 'swctrl-gpios'} & set(properties(bluetooth)),
             'Bluetooth must not claim the PMU pins')
     require(get(pmu, 'bt-enable-gpios', 'u').split()[-2:] == ['21', '0'], 'PMU must retain BT_EN')
