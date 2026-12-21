@@ -23,6 +23,16 @@ native Btrfs. x86-only features, desktop firmware quirks and wired Ethernet
 drivers for hardware outside Umi scope are listed as reviewed omissions.
 The Umi display staging uses the native DRM fbdev lifetime implementation.
 
+Linux 7.3 also puts kernel threads in a private nullfs. Volume recognition
+uses the kernel's pinned `userspace_init_fs` root and its sequence lock, so
+the initramfs handoff does not leave `/volN` mounts unregistered. The original
+volume traversal and ACL checks continue to decide application access.
+The guest regression probe in `distributions/fnos/scripts/tests/probe_umi_trim_volume.py`
+requires two separate, empty Btrfs `trimacl` mounts after the real root has
+been entered. Mount one at `/vol1` and one outside `/volN`, then run the probe
+as root with both mount paths. It checks application script execution,
+restricted read/write access and traversal rejection on the unregistered mount.
+
 ## Maintaining the series
 
 `series` lists SHA-256 digests and patch names in application order. The
