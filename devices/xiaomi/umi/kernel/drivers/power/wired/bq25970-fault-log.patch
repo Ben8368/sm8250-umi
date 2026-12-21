@@ -6,7 +6,7 @@ Log fault transitions from the existing sample without extra register reads.
 @@ -63,4 +63,9 @@
  	bq->sample_valid = !ret;
  	mutex_unlock(&bq->lock);
-+	if (changed && (sample->hardware_fault || ret))
++	if (bq->psy && changed && (sample->hardware_fault || ret))
 +		dev_warn_ratelimited(bq->dev,
 +			"BQ25970 sample rc=%d fault=%02x latched=%02x status=%02x alarm=%02x watchdog=%02x enabled=%d\n",
 +			ret, sample->fault, sample->latched, sample->status,

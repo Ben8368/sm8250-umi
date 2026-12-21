@@ -16,6 +16,7 @@
 devices/xiaomi/umi/kernel/drivers/power/wireless/rx1619-telemetry-epoch.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0076-dma-qcom-gpi-add-sm8250-wrap1.patch whitespace=-space-before-tab
 devices/xiaomi/umi/kernel/drivers/power/wired/bq25970-fault-log.patch whitespace=-space-before-tab
+devices/xiaomi/umi/kernel/drivers/power/wired/bq25970-boot-watchdog.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pdphy-rx.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pps-stability.patch whitespace=-space-before-tab,-blank-at-eol
 devices/xiaomi/umi/kernel/drivers/power/wired/pps-stability-tests.patch whitespace=-space-before-tab,-blank-at-eol
