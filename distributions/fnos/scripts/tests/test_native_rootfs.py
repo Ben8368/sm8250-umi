@@ -337,7 +337,7 @@ class NativeRootfsTests(unittest.TestCase):
                 base.configure_bluez(root)
             unit.write_text("ExecStart=/usr/libexec/bluetooth/bluetoothd\n")
             base.configure_bluez(root)
-            self.assertIn("--noplugin=vcp,mcp,bap", (root / native.BLUEZ_DROPIN).read_text())
+            self.assertIn("--noplugin=sap,vcp,mcp,bap", (root / native.BLUEZ_DROPIN).read_text())
 
     def test_docker_socket_enablement_rejects_an_unreviewed_target(self):
         with tempfile.TemporaryDirectory() as directory:

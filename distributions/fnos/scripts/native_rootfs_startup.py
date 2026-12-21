@@ -7,7 +7,7 @@ from native_rootfs_paths import inside
 
 BLUEZ_DROPIN = "etc/systemd/system/bluetooth.service.d/90-umi-compat.conf"
 BLUEZ_START = "/usr/libexec/bluetooth/bluetoothd"
-BLUEZ_POLICY = f"[Service]\nExecStart=\nExecStart={BLUEZ_START} --noplugin=vcp,mcp,bap\n"
+BLUEZ_POLICY = f"[Service]\nExecStart=\nExecStart={BLUEZ_START} --noplugin=sap,vcp,mcp,bap\n"
 
 
 def configure_bluez(root):
