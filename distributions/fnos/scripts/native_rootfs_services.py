@@ -42,8 +42,8 @@ NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/dsmgr.service": (
         "/usr/trim/bin/dsmgr", DSMGR_RPC_STARTUP +
         "[Unit]\nAfter=docker.service\nPartOf=docker.service\n"
-        "ConditionPathIsSocket=/run/docker.sock\n"
-        "[Service]\nExecCondition=/usr/bin/systemctl is-active --quiet docker.service\n"),
+        "[Service]\nExecCondition=/usr/bin/systemctl is-active --quiet docker.service\n"
+        "ExecCondition=/usr/bin/test -S /run/docker.sock\n"),
     "etc/systemd/system/ai_manager.service": (
         "/usr/trim/bin/ai_manager", AI_MANAGER_RPC_STARTUP),
     "etc/systemd/system/trim_sac.service": (
