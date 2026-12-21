@@ -20,9 +20,11 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-guestfs linux-image-virtual btrfs-progs
+          bash tools/build/stage-btrfs-progs.sh "$RUNNER_TEMP/btrfs-tools"
       - name: Audit disposable generated Btrfs RootFS (no vendor payload)
         run: |
           tools/build/image.sh native --help
-          sudo env LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
+          sudo env PATH="$RUNNER_TEMP/btrfs-tools/usr/sbin:$RUNNER_TEMP/btrfs-tools/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            LIBGUESTFS_BACKEND=direct \
             FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v \
             -s distributions/fnos/scripts/tests -p test_native_rootfs_btrfs.py

@@ -30,10 +30,8 @@ for f in modules.order modules.builtin modules.builtin.modinfo; do
 done
 # Resolve dependencies against the entire new module tree, including prerequisites
 # that weren't modules in the older release (or newly became built-ins).
-while IFS= read -r module; do
-    modprobe --dirname "$module_root" --set-version "$krel" --ignore-install \
-        --show-depends "${module%.ko}"
-done < "$staging.modules-main" > "$staging.module-dependencies"
+bash "$repo/distributions/fnos/scripts/resolve-initramfs-modules.sh" "$module_root" "$krel" \
+    < "$staging.modules-main" > "$staging.module-dependencies"
 # Optional out-of-tree modules needed by another rootfs profile. Built-in
 # filesystems and their selected crypto dependencies do not belong here.
 read -r -a extra_modules <<< "${UMI_INITRAMFS_EXTRA_MODULES:-}"

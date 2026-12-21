@@ -29,7 +29,12 @@ case $fs in
         e2fsck -fn "$image"
         ;;
     btrfs)
-        mkfs.btrfs --quiet --uuid "$uuid" --rootdir "$root" "$image"
+        if [[ ${UMI_NATIVE_BTRFS:-0} == 1 ]]; then
+            scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+            "${FNOS_PYTHON:-python3}" -B "$scripts/native_rootfs_btrfs.py" "$root" "$uuid" "$image"
+        else
+            mkfs.btrfs --quiet --uuid "$uuid" --rootdir "$root" "$image"
+        fi
         btrfs check --readonly "$image"
         ;;
 esac

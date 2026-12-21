@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 scripts = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(scripts))
+import native_rootfs_base as base
 import native_rootfs_firmware as firmware_policy
 import native_rootfs_rpc as rpc
 import native_rootfs_services as services
@@ -98,8 +99,7 @@ class NativeRootfsTests(unittest.TestCase):
                         address.unlink()
                         address.symlink_to("missing")
                     with self.assertRaisesRegex(ValueError, "Bluetooth address file.*staging image"):
-                        with patch.object(native, "verify_iso_rootfs_archive", return_value={}):
-                            native.prepare(root, root, None, "", "")
+                        native.configure(root, {}, {}, "")
 
     def test_bluez_archive_digest_fails_before_staging_or_running_package(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -111,7 +111,7 @@ class NativeRootfsTests(unittest.TestCase):
             archive.write_bytes(b"not the pinned Debian package")
             with patch.object(native.subprocess, "run") as run:
                 with self.assertRaisesRegex(ValueError, "BlueZ ARM64 archive SHA-256 mismatch"):
-                    native.install_bluez(root, archive)
+                    base.install_bluez(root, archive)
             run.assert_not_called()
             self.assertTrue((root / "tmp").is_dir())
             self.assertTrue((root / "run").is_dir())
@@ -205,11 +205,12 @@ class NativeRootfsTests(unittest.TestCase):
                 path.touch()
                 path.chmod(0o755)
             userland_source = {"kind": "fnos-uefi-iso-trimfs", "version": "1.2.1011"}
-            with patch.object(native, "verify_iso_rootfs_archive", return_value=userland_source), \
-                    patch.object(native, "install_bluez", return_value={}), \
-                    patch.object(native, "install_regdb", return_value={}), \
-                    patch.object(native, "install_raid_glibc") as glibc:
-                native.prepare(root, work, firmware, native.digest(firmware, "sha256"), uuid)
+            with patch.object(base, "install_bluez", return_value={}), \
+                    patch.object(base, "install_regdb", return_value={}), \
+                    patch.object(base, "install_raid_glibc") as glibc:
+                record = base.prepare_base(root, firmware, native.digest(firmware, "sha256"),
+                                           False, False, None, None, None)
+                native.configure(root, userland_source, record, uuid)
             glibc.assert_called_once_with(root, None)
             for name in native.EARLY_API_MOUNTPOINTS:
                 self.assertEqual((root / name).stat().st_mode & 0o777, 0o555)
@@ -332,9 +333,9 @@ class NativeRootfsTests(unittest.TestCase):
             unit.parent.mkdir(parents=True)
             unit.write_text("ExecStart=/custom\n")
             with self.assertRaisesRegex(ValueError, "BlueZ"):
-                native.configure_bluez(root)
+                base.configure_bluez(root)
             unit.write_text("ExecStart=/usr/libexec/bluetooth/bluetoothd\n")
-            native.configure_bluez(root)
+            base.configure_bluez(root)
             self.assertIn("--noplugin=vcp,mcp,bap", (root / native.BLUEZ_DROPIN).read_text())
 
     def test_docker_socket_enablement_rejects_an_unreviewed_target(self):
