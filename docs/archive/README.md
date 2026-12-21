@@ -28,6 +28,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-21 | [TRIM 卷登记与应用安装回归](../xiaomi-umi/evidence/trim-volume-20261221.md) | Boot 局部更新，CoreMark 安装与启动的限定 L3 结果，隔离 QEMU 权限回归 |
 | 2026-12-21 | [原生镜像无线与启动验收](../xiaomi-umi/evidence/native-radio-20261221.md) | 配对、校时后 Wi-Fi 与充电状态的限定观察 |
 | 2026-12-21 | [Umi 蓝牙配对与启动检查](../xiaomi-umi/evidence/radio-pairing-20261221.md) | 私有地址 Boot 的配对绑定与启动观察 |
 | 2026-12-15 | [Umi 固定 PD 充电长测](../xiaomi-umi/evidence/charging-fixed-long-20261215/README.md) | Linux 6.18.68 上固定 5 V / 3 A 合约持续 3320.188 秒，PPS 与充电阈值未验证 |
