@@ -5,6 +5,13 @@
 	mode-bootloader = <0x2>;
 };
 
+/* The secondary PM8009 PON has no key children and competes for the
+ * global qcom-pon reboot-mode name. Keep the primary PM8150 PON active.
+ */
+&{/soc@0/spmi@c440000/pmic@a/pon@800} {
+	status = "disabled";
+};
+
 /* The donor disables the ADSP that provides LPASS clocks. Keep its
  * dependent sound card, VA macro and RX/TX SoundWire controllers offline
  * until the Umi audio chain is supported.

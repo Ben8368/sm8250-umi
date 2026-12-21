@@ -190,6 +190,10 @@ else:
     pon = '/soc@0/spmi@c440000/pmic@0/pon@800'
     require(get(pon, 'compatible') == 'qcom,pm8998-pon'
             and get(pon, 'mode-bootloader', 'u') == '2', 'PM8150 Fastboot reboot mode')
+    if not lab:
+        secondary_pon = '/soc@0/spmi@c440000/pmic@a/pon@800'
+        require(get(secondary_pon, 'compatible') == 'qcom,pm8916-pon'
+                and get(secondary_pon, 'status') == 'disabled', 'secondary PON reboot-mode collision')
     ramoops = '/reserved-memory/ramoops@b0000000'
     require(get(ramoops, 'compatible') == 'ramoops'
             and get(ramoops, 'console-size', 'x') == '200000', 'ramoops console log')
