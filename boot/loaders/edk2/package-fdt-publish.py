@@ -14,7 +14,7 @@ import tempfile
 CONTROL_SHA = '6727cae1f9a4b6490cd01d41f96c9ca071d8adf3121e538d0c2ab6cdda8df532'
 
 
-def package(control, build, output):
+def package(control, build, output, relay=False):
     tools = runpy.run_path(str(Path(__file__).with_name('package-ram-experiment.py')))
     layout = tools['ABL_CONTROL']
     page = layout.page
@@ -36,7 +36,7 @@ def package(control, build, output):
         raise ValueError('expected a replacement 3 MiB Umi FD')
     payload = payload[:-len(fd)] + fd
     kernel = gzip.compress(payload, mtime=0)
-    app = build / 'AARCH64/LinuxFdtDiag.efi'
+    app = build / ('AARCH64/UmiFdtRelay.efi' if relay else 'AARCH64/LinuxFdtDiag.efi')
     dest = '::/EFI/BOOT/BOOTAA64.EFI'
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / 'diag.fat'
@@ -62,5 +62,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('control', 'build', 'output'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--relay', action='store_true', help='use the USB relay diagnostic instead of the read-only app')
     args = parser.parse_args()
-    package(args.control, args.build, args.output)
+    package(args.control, args.build, args.output, args.relay)

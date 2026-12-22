@@ -34,6 +34,10 @@ typedef struct {
   UINTN       Banks;
   COVERAGE    Cover[2];
   BOOLEAN     ValidRanges;
+  UINT32      Fixed;
+  UINT32      Dynamic;
+  UINT32      MemRsv;
+  UINT32      Errors;
 } TREE;
 
 STATIC CONST struct {
@@ -65,7 +69,7 @@ ReadMap (OUT MAP *Map)
 
   Status = gBS->GetMemoryMap (&Map->Size, Map->Map, &Key, &Map->Stride, &Version);
   return !EFI_ERROR (Status) && (Map->Stride >= sizeof (EFI_MEMORY_DESCRIPTOR)) &&
-         (Map->Size % Map->Stride == 0);
+         (Map->Stride % sizeof (UINT64) == 0) && (Map->Size % Map->Stride == 0);
 }
 
 STATIC BOOLEAN
@@ -97,40 +101,56 @@ Readable (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 Size)
   return FALSE;
 }
 
-// Each page must belong to exactly one descriptor of the expected type.
+// Walk descriptor boundaries rather than iterating over an untrusted page count.
+// Any byte in a page requires the entire page. Do not assume a sorted map.
 STATIC BOOLEAN
-ReservedPages (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 End, OUT RELAY_CHECK *Check OPTIONAL)
+CheckPages (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 End, IN EFI_MEMORY_TYPE Expected,
+            OUT RELAY_CHECK *Check)
 {
   CONST EFI_MEMORY_DESCRIPTOR  *Desc;
   UINTN                        Offset;
-  BOOLEAN                      Found;
+  UINT64                       Next, Limit;
+  UINT32                       Matches;
 
-  for (; Start < End; Start += EFI_PAGE_SIZE) {
-    Found = FALSE;
+  if (Start >= End) {
+    Check->MapError = L"M4-invalid";
+    return FALSE;
+  }
+
+  Check->MapError = NULL;
+  Start &= ~(UINT64)EFI_PAGE_MASK;
+  while (Start < End) {
+    Next = End;
+    Matches = 0;
+    Check->MapPage = Start;
+    Check->MapType = 0;
     for (Offset = 0; Offset < Map->Size; Offset += Map->Stride) {
       Desc = (CONST VOID *)((CONST UINT8 *)Map->Map + Offset);
-      if ((Start >= Desc->PhysicalStart) &&
-          (((Start - Desc->PhysicalStart) >> EFI_PAGE_SHIFT) < Desc->NumberOfPages)) {
-        if (Found || (Desc->Type != EfiReservedMemoryType)) {
-          if (Check != NULL) {
-            Check->MapError = Found ? L"M2-overlap" : L"M3-type";
-            Check->MapPage = Start;
-            Check->MapType = Desc->Type;
-          }
-          return FALSE;
-        }
+      if (((Desc->PhysicalStart & EFI_PAGE_MASK) != 0) || (Desc->NumberOfPages == 0) ||
+          (Desc->NumberOfPages > ((MAX_UINT64 - Desc->PhysicalStart) >> EFI_PAGE_SHIFT))) {
+        Check->MapError = L"M4-invalid";
+        return FALSE;
+      }
 
-        Found = TRUE;
+      if (Desc->PhysicalStart > Start) {
+        Next = MIN (Next, Desc->PhysicalStart);
+        continue;
+      }
+
+      Limit = Desc->PhysicalStart + (Desc->NumberOfPages << EFI_PAGE_SHIFT);
+      if (Start < Limit) {
+        ++Matches;
+        Check->MapType = Desc->Type;
+        Next = MIN (Next, Limit);
       }
     }
 
-    if (!Found) {
-      if (Check != NULL) {
-        Check->MapError = L"M1-gap";
-        Check->MapPage = Start;
-      }
+    if ((Matches != 1) || (Check->MapType != Expected)) {
+      Check->MapError = (Matches == 0) ? L"M1-gap" : (Matches > 1) ? L"M2-overlap" : L"M3-type";
       return FALSE;
     }
+
+    Start = Next;
   }
 
   return TRUE;
@@ -230,7 +250,7 @@ ObserveReserved (IN OUT TREE *Tree, IN UINT64 Start, IN UINT64 End,
 
 STATIC BOOLEAN
 ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name,
-           IN UINT64 Start, IN UINT64 End)
+           IN UINT64 Start, IN UINT64 End, IN CONST RELAY_CHECK *Check)
 {
   if (!gDiagQuiet && (*Lines != 0) && (*Lines % PAGE_RANGES == 0)) {
     DiagPrint (L"Press any key for more ranges.\r\n");
@@ -243,19 +263,44 @@ ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN
   }
 
   ++*Lines;
-  DiagPrint (L"%a %016lx..%016lx %.32a\r\n", Kind, Start, End, Name);
+  if (Check == NULL) {
+    DiagPrint (L"DYNAMIC %a size=%lx %.32a\r\n", Kind, End, Name);
+  } else if (Check->MapError != NULL) {
+    DiagPrint (L"%a %016lx..%016lx %.22a %s@%lx t=%u\r\n",
+               Kind, Start, End, Name, Check->MapError, Check->MapPage, Check->MapType);
+  } else {
+    DiagPrint (L"%a %016lx..%016lx %.32a %s\r\n", Kind, Start, End, Name,
+               (Check->MapType == EfiMaxMemoryType) ? L"" : L"OK");
+  }
   return TRUE;
 }
 
 STATIC BOOLEAN
-ScanTree (IN OUT TREE *Tree, IN CONST CHAR16 *Label)
+AuditRange (IN CONST MAP *Map, IN OUT TREE *Tree, IN OUT UINTN *Lines,
+            IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name,
+            IN UINT64 Start, IN UINT64 End, IN EFI_MEMORY_TYPE Expected)
+{
+  RELAY_CHECK  Check = { 0 };
+
+  if (Expected == EfiMaxMemoryType) {
+    Check.MapType = EfiMaxMemoryType; // RAM bank, no fixed EFI type.
+  } else if (!CheckPages (Map, Start, End, Expected, &Check) && (Label == NULL)) {
+    ++Tree->Errors;
+  }
+
+  return (Label == NULL) || ShowRange (Lines, Label, Kind, Name, Start, End, &Check);
+}
+
+STATIC BOOLEAN
+ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
 {
   CONST VOID   *Fdt;
   CONST UINT8  *Reg;
   CONST CHAR8  *Kind;
   INT32        AddressCells, SizeCells, TupleBytes, Parent, Node, Length, Pass, Count, I;
   UINT64       Start, Size;
-  BOOLEAN      Reserved;
+  BOOLEAN      Reserved, Reuse, Cma, Unmapped;
+  EFI_MEMORY_TYPE Expected;
   COVERAGE     Match;
   UINTN        Lines;
 
@@ -276,7 +321,7 @@ ScanTree (IN OUT TREE *Tree, IN CONST CHAR16 *Label)
     }
 
     if ((Parent < 0) || (Reserved &&
-        ((FdtGetProp (Fdt, Parent, "#address-cells", NULL) == NULL) ||
+        (!Enabled (Fdt, Parent) || (FdtGetProp (Fdt, Parent, "#address-cells", NULL) == NULL) ||
          (FdtGetProp (Fdt, Parent, "#size-cells", NULL) == NULL) ||
          (FdtAddressCells (Fdt, Parent) != AddressCells) || (FdtSizeCells (Fdt, Parent) != SizeCells) ||
          !PropertyEquals (Fdt, Parent, "ranges", "", 0)))) {
@@ -290,48 +335,69 @@ ScanTree (IN OUT TREE *Tree, IN CONST CHAR16 *Label)
 
       Match = NoMatch;
       Kind = "RAM";
+      Expected = EfiMaxMemoryType;
       if (Reserved) {
-        if (FdtGetProp (Fdt, Node, "reusable", NULL) != NULL) {
-          Kind = "REUSE";
-        } else if (FdtGetProp (Fdt, Node, "linux,cma-default", NULL) != NULL) {
-          Kind = "CMA";
-        } else if (FdtGetProp (Fdt, Node, "no-map", NULL) != NULL) {
-          Kind = "NOMAP";
-          Match = NoMap;
-        } else {
-          Kind = "RESV";
-          Match = Static;
+        Reuse = FdtGetProp (Fdt, Node, "reusable", NULL) != NULL;
+        Cma = FdtGetProp (Fdt, Node, "linux,cma-default", NULL) != NULL;
+        Unmapped = FdtGetProp (Fdt, Node, "no-map", NULL) != NULL;
+        if ((Unmapped && (Reuse || Cma)) ||
+            (Reuse && !PropertyEquals (Fdt, Node, "reusable", "", 0)) ||
+            (Cma && !PropertyEquals (Fdt, Node, "linux,cma-default", "", 0)) ||
+            (Unmapped && !PropertyEquals (Fdt, Node, "no-map", "", 0))) {
+          return FALSE;
+        }
+
+        Kind = Cma ? (Reuse ? "CMA+REUSE" : "CMA") : Reuse ? "REUSE" : Unmapped ? "NOMAP" : "RESV";
+        Expected = Unmapped ? EfiReservedMemoryType : EfiBootServicesData;
+        if (!Reuse && !Cma) {
+          Match = Unmapped ? NoMap : Static;
         }
       }
 
       Reg = FdtGetProp (Fdt, Node, "reg", &Length);
       if ((Reg == NULL) && Reserved && (Length == -FDT_ERR_NOTFOUND)) {
-        continue; // Dynamic reservations have no fixed interval to compare.
+        Reg = FdtGetProp (Fdt, Node, "size", &Length);
+        if ((Reg == NULL) || (Length != SizeCells * 4)) {
+          return FALSE;
+        }
+
+        Size = ReadCells (Reg, SizeCells);
+        if (Size == 0) {
+          return FALSE;
+        }
+
+        if (Label == NULL) {
+          ++Tree->Dynamic;
+        } else if (!ShowRange (&Lines, Label, Kind, FdtGetName (Fdt, Node, NULL), 0, Size, NULL)) {
+          return FALSE;
+        }
+
+        continue;
       }
 
-      if ((Reg == NULL) || (Length < 0) || (Length % TupleBytes != 0)) {
+      if ((Reg == NULL) || (Length <= 0) || (Length % TupleBytes != 0)) {
         return FALSE;
       }
 
       for (; Length >= TupleBytes; Length -= TupleBytes, Reg += TupleBytes) {
         Start = ReadCells (Reg, AddressCells);
         Size = ReadCells (Reg + AddressCells * 4, SizeCells);
-        if (Size == 0) {
-          continue;
-        }
-
-        if (Size > MAX_UINT64 - Start) {
+        if ((Size == 0) || (Size > MAX_UINT64 - Start)) {
           return FALSE;
         }
 
-        if (Label != NULL) {
-          if (!ShowRange (&Lines, Label, Kind, FdtGetName (Fdt, Node, NULL), Start, Start + Size)) {
-            return FALSE;
+        if (Label == NULL) {
+          if (Reserved) {
+            ++Tree->Fixed;
+            ObserveReserved (Tree, Start, Start + Size, Match);
+          } else {
+            ++Tree->Banks;
           }
-        } else if (Reserved) {
-          ObserveReserved (Tree, Start, Start + Size, Match);
-        } else {
-          ++Tree->Banks;
+        }
+
+        if (!AuditRange (Map, Tree, &Lines, Label, Kind, FdtGetName (Fdt, Node, NULL),
+                         Start, Start + Size, Expected)) {
+          return FALSE;
         }
       }
     }
@@ -352,7 +418,14 @@ ScanTree (IN OUT TREE *Tree, IN CONST CHAR16 *Label)
       return FALSE;
     }
 
-    if ((Label != NULL) && !ShowRange (&Lines, Label, "MEMRSV", "(stub removes)", Start, Start + Size)) {
+    // The historical stub removes MEMRSV. Require independent persistent
+    // protection in the EFI map. Boot Services data alone would be reclaimed.
+    if (Label == NULL) {
+      ++Tree->MemRsv;
+    }
+
+    if ((Size == 0) || !AuditRange (Map, Tree, &Lines, Label, "MEMRSV", "(stub removes)",
+                                   Start, Start + Size, EfiReservedMemoryType)) {
       return FALSE;
     }
   }
@@ -371,7 +444,9 @@ Summary (IN CONST CHAR16 *Label, IN CONST TREE *Tree)
   }
 
   DiagPrint (L"%s RAM tuples=%u IPC SHM=%s BOOT INFO=%s\r\n", Label, (UINT32)Tree->Banks,
-         Names[Tree->Cover[0]], Names[Tree->Cover[1]]);
+             Names[Tree->Cover[0]], Names[Tree->Cover[1]]);
+  DiagPrint (L"%s fixed=%u dynamic=%u MEMRSV=%u map errors=%u\r\n",
+             Label, Tree->Fixed, Tree->Dynamic, Tree->MemRsv, Tree->Errors);
 }
 
 // Match the Linux reader's DT layout before using the pinned Umi ramoops lib.
@@ -432,11 +507,11 @@ RelayTreeError (CONST TREE *Abl)
 }
 
 STATIC BOOLEAN
-ListRanges (TREE *Abl, TREE *Efi, BOOLEAN SameBytes)
+ListRanges (IN CONST MAP *Map, TREE *Abl, TREE *Efi, BOOLEAN SameBytes)
 {
   if (Abl->ValidRanges) {
     DiagPrint (L"ABL ranges [start,end):\r\n");
-    if (!ScanTree (Abl, L"ABL")) {
+    if (!ScanTree (Map, Abl, L"ABL")) {
       return FALSE;
     }
   }
@@ -455,7 +530,7 @@ ListRanges (TREE *Abl, TREE *Efi, BOOLEAN SameBytes)
       }
 
       DiagPrint (L"EFI ranges [start,end):\r\n");
-      if (!ScanTree (Efi, L"EFI")) {
+      if (!ScanTree (Map, Efi, L"EFI")) {
         return FALSE;
       }
     }
@@ -469,6 +544,7 @@ EFIAPI
 UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
   MAP                Map = { 0 };
+  RELAY_CHECK        Ipc = { 0 }, Boot = { 0 };
   TREE               Abl = { 0 }, Efi = { 0 };
   EFI_INPUT_KEY      Key;
   EFI_HOB_GUID_TYPE  *Hob;
@@ -480,7 +556,7 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   (VOID)ImageHandle;
   DiagConsoleStart ();
-  DiagPrint (L"UMI_FDT_AUDIT v2 - read only, no Linux launch\r\n");
+  DiagPrint (L"UMI_FDT_AUDIT v3 - read only, no Linux launch\r\n");
   if (!ReadMap (&Map)) {
     DiagPrint (L"Cannot bound FDT reads: EFI memory map unavailable.\r\n");
     if (Map.Map != NULL) {
@@ -515,12 +591,12 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DiagPrint (L"EFI table  %016lx: %s\r\n", EfiAddress, EfiState);
   if (Abl.Data != NULL) {
     DiagPrint (L"ABL bytes=%u crc32=%08x\r\n", Abl.Size, Abl.Crc);
-    Abl.ValidRanges = ScanTree (&Abl, NULL);
+    Abl.ValidRanges = ScanTree (&Map, &Abl, NULL);
   }
 
   if (Efi.Data != NULL) {
     DiagPrint (L"EFI bytes=%u crc32=%08x\r\n", Efi.Size, Efi.Crc);
-    Efi.ValidRanges = ScanTree (&Efi, NULL);
+    Efi.ValidRanges = ScanTree (&Map, &Efi, NULL);
   }
 
   SameBytes = FALSE;
@@ -534,9 +610,10 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   Summary (L"ABL", &Abl);
   Summary (L"EFI", &Efi);
-  IpcReserved = ReservedPages (&Map, mTargets[0].Start, mTargets[0].End, NULL);
-  BootReserved = ReservedPages (&Map, mTargets[1].Start, mTargets[1].End, NULL);
+  IpcReserved = CheckPages (&Map, mTargets[0].Start, mTargets[0].End, EfiReservedMemoryType, &Ipc);
+  BootReserved = CheckPages (&Map, mTargets[1].Start, mTargets[1].End, EfiReservedMemoryType, &Boot);
   Passed = (Matches == 1) && SameBytes && (Abl.Data != Efi.Data) && Abl.ValidRanges && Efi.ValidRanges &&
+           (Abl.Errors == 0) && (Efi.Errors == 0) &&
            (Abl.Banks > 0) && (Efi.Cover[0] == NoMap) && (Efi.Cover[1] == NoMap) && IpcReserved && BootReserved;
   DiagPrint (L"EFI reserved pages: IPC SHM=%s BOOT INFO=%s\r\n",
              IpcReserved ? L"yes" : L"no", BootReserved ? L"yes" : L"no");
@@ -545,15 +622,14 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     DiagPrint (L"Duplicate EFI entries: comparison is only for the first.\r\n");
   }
 
-  DiagPrint (L"Coverage: one fixed tuple; REUSE/CMA/MEMRSV excluded.\r\n");
   if (gDiagSeal != NULL) {
     BOOLEAN Complete;
     RELAY_CHECK Check = { 0 };
     // Use the pinned board library only for its known, fully reserved console.
     Check.TreeError = RelayTreeError (&Abl);
-    ReservedPages (&Map, 0xB0000000ULL, 0xB0400000ULL, &Check);
+    CheckPages (&Map, 0xB0000000ULL, 0xB0400000ULL, EfiReservedMemoryType, &Check);
     gDiagQuiet = TRUE;
-    Complete = ListRanges (&Abl, &Efi, SameBytes);
+    Complete = ListRanges (&Map, &Abl, &Efi, SameBytes);
     gDiagQuiet = FALSE;
     RelayReady = gDiagSeal (&Check, Complete);
   } else {
@@ -562,7 +638,7 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DiagPrint (L"Press any key for ranges.\r\n");
   if (NextPage ()) {
     DiagConsolePage ();
-    if (ListRanges (&Abl, &Efi, SameBytes)) {
+    if (ListRanges (&Map, &Abl, &Efi, SameBytes)) {
       if (RelayReady) {
         DiagPrint (L"End of read-only audit. Hold Volume Down to warm-reset to ABL Fastboot.\r\n");
         if (NextPageKey (&Key) && (Key.ScanCode == SCAN_DOWN)) {

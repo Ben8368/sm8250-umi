@@ -31,12 +31,15 @@ def prepare(app, work, extra_ranges=0):
         ranges;
         ipc@805d0000 { reg = <0 0x805d0000 0 0x20000>; no-map; };
         boot-info@80700000 { reg = <0 0x80700000 0 0x100000>; reusable; };
+        buffer@81001000 { reg = <0 0x81001000 0 0x1000>; };
+        cma@81100000 { reg = <0 0x81100000 0 0x100000>; linux,cma-default; reusable; };
+        fastrpc { size = <0 0x2000000>; reusable; };
         disabled@80700000 { reg = <0 0x80700000 0 0x100000>; no-map; status = "disabled"; };
     };
 '''
     extra = '\n'.join(
-        f'        page-test@{0x81000000 + i * 4096:x} '
-        f'{{ reg = <0 0x{0x81000000 + i * 4096:x} 0 0x1000>; }};'
+        f'        page-test@{0x82000000 + i * 4096:x} '
+        f'{{ reg = <0 0x{0x82000000 + i * 4096:x} 0 0x1000>; }};'
         for i in range(extra_ranges)
     )
     if extra:
@@ -89,11 +92,14 @@ def run(app, firmware, evidence, *, relay=False):
 
         text = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', log)
         for expected in (
-            b'UMI_FDT_AUDIT v2', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
+            b'UMI_FDT_AUDIT v3', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
             b'Comparison: unavailable', b'Umi FDT handoff audit: INCOMPLETE', b'IPC SHM=no-map BOOT INFO=none',
             b'NOMAP 00000000805D0000..00000000805F0000',
             b'REUSE 0000000080700000..0000000080800000', b'(stub removes)',
-            b'End of read-only audit.',
+            b'EFI fixed=4 dynamic=1 MEMRSV=1 map errors=5',
+            b'M1-gap@805D0000', b'M1-gap@80700000', b'M1-gap@81001000',
+            b'CMA+REUSE 0000000081100000', b'M1-gap@81100000',
+            b'DYNAMIC REUSE size=2000000', b'End of read-only audit.',
         ):
             if expected.lower() not in text.lower():
                 raise SystemExit(f'missing {expected!r}; see {evidence}')
@@ -182,7 +188,7 @@ def run_landscape(app, firmware, evidence):
                         stream.readline()  # QMP greeting
                         qmp(stream, 'qmp_capabilities')
                         title = None
-                        for name, count in (('summary', 13), ('ranges-1', 10), ('ranges-2', 6)):
+                        for name, count in (('summary', 13), ('ranges-1', 10), ('ranges-2', 9)):
                             header = capture_page(stream, work / 'current.ppm', evidence / f'{name}.ppm', count)
                             if title is not None and ((header == title) != (name == 'ranges-2')):
                                 raise RuntimeError('range title did not change on entry or persist on pagination')
