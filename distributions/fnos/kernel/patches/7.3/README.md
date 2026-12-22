@@ -64,3 +64,27 @@ Their original source entries and omission reasons remain in `sources.tsv`.
 The prior patch versions remain in Git history and the earlier validation
 record. Generic ATA, ACPI, PCI and bonding support remains available through
 the native Linux implementations and configuration.
+
+## Linux 7.4 Btrfs backports
+
+After the fnOS compatibility series, `apply-upstream-backports.sh` checks
+`upstream-7.4.series` and applies the two independent upstream changes in
+`upstream-7.4/`. Their exact bytes and dispositions are recorded in
+`trim-patches.tsv`. A reverse check recognizes changes already present in a
+later Stable release. An unknown context conflict stops the build.
+Upstream patch digests are checked before the fnOS tree is modified. Context
+checks run after the fnOS stage. If a context check or application fails,
+start the build in a fresh work directory with a clean Linux tree. The partial
+manifest is diagnostic and cannot be used to resume the build.
+
+| Upstream commit | Scope |
+| --- | --- |
+| [1ffc274692e4](https://github.com/torvalds/linux/commit/1ffc274692e4bd2cd085e6e6b4a710c5644e12c9) | Limit the data copied by the logical-to-inode ioctl to the returned entries. |
+| [aec8248642ce](https://github.com/torvalds/linux/commit/aec8248642ce734dcc2991c069e8edfcf90770c8) | Require full fsync after encoded writes to protect data and checksum ordering. |
+
+The first change benefits callers using large ioctl buffers with few results.
+The second is a correctness fix relevant to encoded writes, including
+`btrfs receive`. Umi throughput, latency and runtime behavior remain unmeasured.
+Several other candidates, including the small-LLC scheduler scan change and
+UFS clock-gating fixes, were already present in the reviewed v7.3.10 baseline.
+Recheck the complete fnOS series when selecting a newer Stable tag.

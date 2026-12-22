@@ -12,6 +12,8 @@ manifest="$work/trim-patches.tsv"
 cd "$work"
 read -r version revision < kernel-source.tsv
 [[ $version == 7.3.* && $(git -C linux rev-parse HEAD) == "$revision" ]]
+# Validate upstream inputs before changing the tree or replacing its manifest.
+bash "$here/apply-upstream-backports.sh" --validate
 : > "$manifest"
 
 # Validate the entire immutable source inventory before changing the tree.
@@ -81,3 +83,5 @@ for patch in "${patches[@]}"; do
     printf '%s\t%s\tapplied\tNative 7.3 rebase; base v7.3.10 ea5adf2e9e933a41805de530979d773340ee0cc0\n' \
         "$name" "${digests[$name]}" >> "$manifest"
 done
+
+bash "$here/apply-upstream-backports.sh" "$work/linux" "$manifest"
