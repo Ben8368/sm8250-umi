@@ -217,7 +217,7 @@ fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
 timed_stage release_verify env UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
 timed_stage rootfs_verify "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
-timed_stage sparse bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
+timed_stage sparse env UMI_SPARSE_SKIP_HASH=1 bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else

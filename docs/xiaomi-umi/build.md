@@ -110,6 +110,8 @@ ZAP 固件，RootFS 读取已完成的目录树。两者均成功后执行布局
 sparse。全部完成后生成校验清单并通知刷写。磁盘或内存紧张时可设置
 `UMI_PARALLEL_ASSEMBLY=0` 使用串行组装。成品的 `build-timings.tsv` 记录各阶段秒数与
 退出码，包含在校验清单中。并行阶段耗时不可直接相加作为总耗时。
+组装入口将 sparse 的摘要计算留给最终 `SHA256SUMS`，避免重复读取大镜像。单独运行
+`make-sparse-image.sh` 时仍输出摘要。
 并行任务应限制磁盘与内存占用，避免同时写入同一输出目录或复用未完成文件。
 可用 `UMI_LINEAGE_DTBO_CACHE=/path/to/dtbo.img` 提供预下载的 DTBO；入口仍查询官方
 最新元数据，仅在长度和摘要一致时复用。可在内核编译期间用 `lineage-dtbo.py` 在独立
