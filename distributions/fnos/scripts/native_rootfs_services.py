@@ -6,6 +6,7 @@ from native_rootfs_paths import inside, replace_file
 from native_rootfs_rpc import (
     AI_MANAGER_RPC_STARTUP, DSMGR_RPC_STARTUP, MULTIPLE_DOWNLOADS_RPC_STARTUP, TRIM_HTTP_CGI_RPC_STARTUP,
     TRIM_SAC_RPC_STARTUP, TRIM_TFA_RPC_STARTUP, WEB_DAV_RPC_STARTUP,
+    WEB_DAV_RPC_READY_SERVICE, WEB_DAV_RPC_READY_UNIT,
 )
 from native_rootfs_startup import prepare_nfs
 from native_rootfs_webdav import initialize_webdav_config
@@ -84,7 +85,7 @@ NATIVE_SERVICE_POLICY = {
     "etc/systemd/system/smbftpd.service": (
         "/usr/trim/bin/smbftpd -D", SHARE_TLS_REQUIRED + "[Service]\nType=forking\nPIDFile=/run/smbftpd.pid\n"),
     "etc/systemd/system/share_service.service": (
-        "/usr/trim/bin/share_service", f"[Unit]\nWants={SHARE_TLS}\nAfter={SHARE_TLS}\n"),
+        "/usr/trim/bin/share_service", f"[Unit]\nWants={SHARE_TLS} {WEB_DAV_RPC_READY_UNIT}\nAfter={SHARE_TLS}\n"),
     "etc/systemd/system/led-set.service": (
         "/usr/trim/bin/system_setled.sh", "[Unit]\nConditionPathExists=/boot/board.json\n"),
     "etc/systemd/system/set_gpio-init.service": (
@@ -185,6 +186,11 @@ def remove_donor_module_requests(root):
 
 
 def apply_native_service_policy(root):
+    # Warm the registration gate at boot without delaying share_service.
+    ready = inside(root, f"etc/systemd/system/{WEB_DAV_RPC_READY_UNIT}")
+    with ready.open("x", encoding="utf-8") as stream:
+        stream.write(WEB_DAV_RPC_READY_SERVICE)
+    ready.chmod(0o644)
     for path, (command, dropin) in NATIVE_SERVICE_POLICY.items():
         unit = inside(root, path)
         if (unit.is_symlink() or not unit.is_file() or

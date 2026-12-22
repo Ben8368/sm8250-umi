@@ -2,6 +2,24 @@
 
 本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源码修复只在对应新镜像完成全量刷写并按明确范围复验后，计入该范围的真机结果，不外推到未测试功能。原始设备日志留在本地，不随本文件提交。
 
+## 2026-12-22 WebDAV 首次开启报错与无监听
+
+Umi CSOT 上，关闭后首次开启时，WebUI 开关回到关闭，后台仍在 15 秒后启动
+`webdav.service`。journal 显示这段时间 `share_service` 报 `Not found service`，
+随后 systemd 才报告启动完成。固定的 `ExecStartPre` 等待与界面请求超时的现象一致。
+原生镜像生成的配置还将 HTTP、HTTPS 均设为 false，且 `share_service` 在启停时可
+重新写回这两个值，导致进程启动后没有监听端口。
+
+源码现通过开机并行启动的 `umi-webdav-rpc-ready.service` 保留 TrimRPC 注册缓冲。
+WebDAV 依赖该服务，注册完成后再次开启无需重复等待。RPC 服务重启时 readiness
+服务随之重启或停止。新镜像默认启用 HTTPS 5006，HTTP 5005 保持关闭。启动前
+若两个传输均关闭，辅助程序启用 HTTPS；已有任一传输开启时保留配置。
+
+在已初始化的测试机安装等效持久 drop-in、readiness unit 和传输辅助程序。
+WebUI 关闭后单击一次显示“开启成功”，HTTPS 5006 返回 401
+认证挑战，TLS 证书验证通过。此复验覆盖运行时适配。新镜像冷启动、认证文件操作与
+客户端证书信任仍待验证。原始日志保存在本地忽略目录 `out/private-webdav-20261222/`。
+
 ## 2026-12-15 WebDAV 配置文件缺失（源码修复待复验）
 
 本次设备日志显示，WebUI 开启 WebDAV 时，`share_service` 的

@@ -266,11 +266,17 @@ class NativeRootfsTests(unittest.TestCase):
                 self.assertEqual(unit.stat().st_mode & 0o111, 0)
                 self.assertEqual((root / services.service_dropin(path)).read_text(), dropin)
             webdav = (root / services.service_dropin("etc/systemd/system/webdav.service")).read_text()
-            self.assertIn("Wants=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
-            self.assertIn("After=rpc_broker.service trim_main.service usersrv.service sysinfo_service.service\n", webdav)
+            self.assertIn(f"Requires={rpc.WEB_DAV_RPC_READY_UNIT}\n", webdav)
+            self.assertIn(f"After={rpc.WEB_DAV_RPC_READY_UNIT}\n", webdav)
+            self.assertIn("ExecStartPre=/usr/local/libexec/umi-webdav-transports\n", webdav)
+            ready = root / f"etc/systemd/system/{rpc.WEB_DAV_RPC_READY_UNIT}"
+            self.assertEqual(ready.read_text(), rpc.WEB_DAV_RPC_READY_SERVICE)
+            self.assertIn("Type=oneshot\nRemainAfterExit=yes\n", ready.read_text())
+            share = root / services.service_dropin("etc/systemd/system/share_service.service")
+            self.assertIn(rpc.WEB_DAV_RPC_READY_UNIT, share.read_text())
             for socket in rpc.WEB_DAV_RPC_SOCKETS:
-                self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", webdav)
-            self.assertIn(f"done; sleep {rpc.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", webdav)
+                self.assertIn(f"[ -S /run/trim_app_cgi/{socket} ]", ready.read_text())
+            self.assertIn(f"done; sleep {rpc.WEB_DAV_RPC_STARTUP_GRACE_SECONDS}'\n", ready.read_text())
             pam_session = (root / services.PAM_COMMON_SESSION).read_text()
             self.assertIn(services.PAM_MKHOMEDIR_LINE, pam_session)
             self.assertLess(pam_session.index(services.PAM_MKHOMEDIR_LINE),

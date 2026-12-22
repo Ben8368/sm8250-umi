@@ -4,6 +4,13 @@
 WEB_DAV_RPC_UNITS = ("rpc_broker.service", "trim_main.service", "usersrv.service", "sysinfo_service.service")
 WEB_DAV_RPC_SOCKETS = ("rpcbroker", "trim", "usersrv", "sysinfo")
 WEB_DAV_RPC_STARTUP_GRACE_SECONDS = 15
+WEB_DAV_RPC_READY_UNIT = "umi-webdav-rpc-ready.service"
+
+
+def rpc_wait_command(sockets, grace):
+    return ("/usr/bin/timeout 60 /bin/sh -c 'until " + " && ".join(
+        f"[ -S /run/trim_app_cgi/{socket} ]" for socket in sockets
+    ) + f"; do sleep 0.2; done; sleep {grace}'")
 
 
 def rpc_startup_policy(units, sockets, *, grace=WEB_DAV_RPC_STARTUP_GRACE_SECONDS):
@@ -11,16 +18,24 @@ def rpc_startup_policy(units, sockets, *, grace=WEB_DAV_RPC_STARTUP_GRACE_SECOND
     return (
         "[Unit]\nWants=" + " ".join(units) + "\n"
         "After=" + " ".join(units) + "\n"
-        "[Service]\nExecStartPre=/usr/bin/timeout 60 /bin/sh -c "
-        "'until " + " && ".join(
-            f"[ -S /run/trim_app_cgi/{socket} ]" for socket in sockets
-        ) + f"; do sleep 0.2; done; sleep {grace}'\n"
+        "[Service]\nExecStartPre=" + rpc_wait_command(sockets, grace) + "\n"
     )
 
 
 # Socket creation precedes TrimRPC registration. Cold boot logs showed
 # registration panics up to 0.6 seconds after the last socket appeared.
-WEB_DAV_RPC_STARTUP = rpc_startup_policy(WEB_DAV_RPC_UNITS, WEB_DAV_RPC_SOCKETS)
+WEB_DAV_RPC_READY_SERVICE = (
+    "[Unit]\nDescription=Wait for WebDAV TrimRPC registration\n"
+    "Wants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "PartOf=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart="
+    + rpc_wait_command(WEB_DAV_RPC_SOCKETS, WEB_DAV_RPC_STARTUP_GRACE_SECONDS) + "\n"
+)
+WEB_DAV_RPC_STARTUP = (
+    f"[Unit]\nRequires={WEB_DAV_RPC_READY_UNIT}\nAfter={WEB_DAV_RPC_READY_UNIT}\n"
+    "[Service]\nExecStartPre=/usr/local/libexec/umi-webdav-transports\n"
+)
 DSMGR_RPC_STARTUP = rpc_startup_policy(
     ("rpc_broker.service", "trim_main.service"), ("rpcbroker", "trim"), grace=1,
 )

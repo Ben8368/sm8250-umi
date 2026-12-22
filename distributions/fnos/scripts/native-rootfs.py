@@ -19,6 +19,7 @@ from native_rootfs_base import (
     base_inputs, build_base,
 )
 from native_rootfs_btrfs import verify_layout
+from native_rootfs_rpc import WEB_DAV_RPC_READY_SERVICE, WEB_DAV_RPC_READY_UNIT
 from native_rootfs_ffmpeg import verify_ffmpeg
 from native_rootfs_network import check_tree as check_network_tree, verify_image as verify_network_image
 from native_rootfs_firmware import (
@@ -80,6 +81,7 @@ NATIVE_SUPPORT_FILES = {
     "usr/local/libexec/umi-charge-recorder": 0o755,
     "usr/local/libexec/umi-grow-rootfs": 0o755,
     "usr/local/libexec/umi-nfs-stop": 0o755,
+    "usr/local/libexec/umi-webdav-transports": 0o755,
     "etc/udev/rules.d/85-umi-bluetooth-address.rules": 0o644,
     "usr/local/libexec/umi-bluetooth-address": 0o755,
     "usr/lib/systemd/system/umi-bluetooth-address@.service": 0o644,
@@ -362,6 +364,9 @@ def verify(image, kernel, uuid):
                 webdav_want = f"/{WEB_DAV_AUTOSTART}"
                 if guest.is_symlink(webdav_want) or guest.exists(webdav_want):
                     raise ValueError("fnOS share_service must control WebDAV activation")
+                ready_unit = f"/etc/systemd/system/{WEB_DAV_RPC_READY_UNIT}"
+                if not guest.is_file(ready_unit) or guest.cat(ready_unit) != WEB_DAV_RPC_READY_SERVICE:
+                    raise ValueError("WebDAV TrimRPC readiness gate is missing or changed")
                 webdav_config = f"/{WEB_DAV_CONFIG}"
                 if (guest.is_symlink(webdav_config) or not guest.is_file(webdav_config)
                         or not guest.statns(webdav_config)["st_mode"] & 0o200):

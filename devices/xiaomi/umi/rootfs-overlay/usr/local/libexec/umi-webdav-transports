@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Ensure WebDAV has a secure transport when fnOS starts the service."""
+import os
+from pathlib import Path
+import re
+import tempfile
+
+
+def ensure_transport(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Invalid WebDAV configuration: {path}")
+    text = path.read_text(encoding="utf-8")
+    patterns = {name: re.compile(rf"^([ \t]*{name}[ \t]*=[ \t]*)(true|false)([ \t]*)$", re.M)
+                for name in ("http", "https")}
+    matches = {name: list(pattern.finditer(text)) for name, pattern in patterns.items()}
+    if "[server]" not in text.splitlines() or any(len(items) != 1 for items in matches.values()):
+        raise ValueError(f"Unexpected WebDAV transport settings: {path}")
+    if any(items[0].group(2) == "true" for items in matches.values()):
+        return
+    # share_service can save both flags as false when toggling the unit.
+    updated = patterns["https"].sub(r"\g<1>true\g<3>", text)
+    info = path.stat()
+    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(updated)
+            stream.flush()
+            if (info.st_uid, info.st_gid) != (os.geteuid(), os.getegid()):
+                os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+            os.fchmod(stream.fileno(), info.st_mode & 0o777)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    ensure_transport(Path("/usr/trim/etc/webdav.conf"))
