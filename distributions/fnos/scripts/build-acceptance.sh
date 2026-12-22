@@ -14,6 +14,12 @@ if [[ ${FNOS_OFFLINE:-0} != 0 ]]; then
     exit 2
 fi
 
+assembly=${UMI_PARALLEL_ASSEMBLY:-1}
+case $assembly in
+    0|1) ;;
+    *) echo 'UMI_PARALLEL_ASSEMBLY must be 0 or 1.' >&2; exit 2 ;;
+esac
+
 [[ $(uname -s) == Linux ]] || { echo 'Assemble native fnOS on Linux.' >&2; exit 1; }
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$scripts/../../.." && pwd)
@@ -64,8 +70,9 @@ args=(--debug "$base" "$boot" "$inputs/firmware.tar" "$firmware_sha" "$output"
     lineage-latest all --source "$source_sha" --source-repo "$source_repo" --source-branch "$source_branch" --profile "$profile"
     --run-id "$run_id" --run-attempt "$attempt" --package-sha256 "$package_sha")
 if (( EUID == 0 )); then
-    bash "$scripts/build-native.sh" "${args[@]}"
+    UMI_PARALLEL_ASSEMBLY=$assembly bash "$scripts/build-native.sh" "${args[@]}"
 else
     token=${GH_TOKEN:-$(gh auth token --hostname github.com)}
-    GH_TOKEN="$token" sudo --preserve-env=GH_TOKEN -- bash "$scripts/build-native.sh" "${args[@]}"
+    GH_TOKEN="$token" sudo --preserve-env=GH_TOKEN -- env "UMI_PARALLEL_ASSEMBLY=$assembly" \
+        bash "$scripts/build-native.sh" "${args[@]}"
 fi
