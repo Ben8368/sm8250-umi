@@ -28,6 +28,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-22 | [Umi 7.3 CSOT OTA 实测](../xiaomi-umi/evidence/ota-20261222-1011-1202/README.md) | 1.2.1011 升级至 1.2.1202 的分区、硬件与耗时记录 |
 | 2026-12-21 | [TRIM 卷登记与应用安装回归](../xiaomi-umi/evidence/trim-volume-20261221.md) | Boot 局部更新，CoreMark 安装与启动的限定 L3 结果，隔离 QEMU 权限回归 |
 | 2026-12-21 | [原生镜像无线与启动验收](../xiaomi-umi/evidence/native-radio-20261221.md) | 配对、校时后 Wi-Fi 与充电状态的限定观察 |
 | 2026-12-21 | [Umi 蓝牙配对与启动检查](../xiaomi-umi/evidence/radio-pairing-20261221.md) | 私有地址 Boot 的配对绑定与启动观察 |

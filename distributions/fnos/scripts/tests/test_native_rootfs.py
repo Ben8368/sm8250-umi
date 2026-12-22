@@ -296,6 +296,8 @@ class NativeRootfsTests(unittest.TestCase):
             nfs_tracker = root / services.service_dropin("usr/lib/systemd/system/nfsdcld.service")
             self.assertIn("[Unit]\nPartOf=nfs-server.service\n", nfs_tracker.read_text())
             self.assertIn("LogRateLimitBurst=200\n", nfs_tracker.read_text())
+            nfs_server = root / services.service_dropin("usr/lib/systemd/system/nfs-server.service")
+            self.assertEqual(nfs_server.read_text(), "[Service]\nExecStop=\nExecStop=/usr/local/libexec/umi-nfs-stop\n")
             self.assertEqual((root / services.EXIM_TMPFILES).read_text(), services.EXIM_LOG_POLICY)
             self.assertEqual((root / services.FILE_MONITOR_DBUS).read_text(), services.FILE_MONITOR_POLICY)
             self.assertEqual(zram.read_text(), "zram\n")

@@ -19,6 +19,7 @@ MIB = 1024 * 1024
 BUILD = Path("/etc/umi-build")
 KERNEL_RECORDS = ("kernel-local-build.json", "kernel-candidate.json", "kernel-promotion.json")
 RESIZE_GUARD = Path("/etc/systemd/system/resize-rootfs.service.d/90-umi-layout.conf")
+RESIZE_MASK = "/etc/systemd/system/resize-rootfs.service"
 ROOTFS_POLICY = "/etc/umi-build/rootfs-policy.json"
 RESIZE_CONDITION = f"ConditionPathExists=!{ROOTFS_POLICY}"
 PROTECTED = (
@@ -199,11 +200,13 @@ def resize_is_protected():
     service = "org.freedesktop.systemd1"
     show = run("systemctl", "show", "-p", "LoadState", "-p", "ActiveState", "-p", "NeedDaemonReload", unit)
     properties = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
-    if properties.get("ActiveState") != "inactive" or properties.get("NeedDaemonReload") != "no":
+    if properties.get("ActiveState") != "inactive":
         return False
     if properties.get("LoadState") == "masked":
-        return True
-    if properties.get("LoadState") != "loaded":
+        # systemd can report NeedDaemonReload for drop-ins on a masked unit
+        # even after daemon-reload. Verify the persistent mask itself.
+        return os.path.islink(RESIZE_MASK) and os.path.realpath(RESIZE_MASK) == "/dev/null"
+    if properties.get("LoadState") != "loaded" or properties.get("NeedDaemonReload") != "no":
         return False
     unit_path = json.loads(run("busctl", "--json=short", "call", service, "/org/freedesktop/systemd1",
                                service + ".Manager", "GetUnit", "s", unit))["data"][0]

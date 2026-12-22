@@ -106,6 +106,10 @@ NATIVE_SERVICE_POLICY = {
     "usr/lib/systemd/system/nfsdcld.service": (
         "/usr/sbin/nfsdcld", "[Unit]\nPartOf=nfs-server.service\n"
         "[Service]\nLogRateLimitIntervalSec=15s\nLogRateLimitBurst=200\n"),
+    # Stop the client tracker before rpc.nfsd closes its pipe. The reverse
+    # order produces a burst of broken-pipe errors during normal shutdown.
+    "usr/lib/systemd/system/nfs-server.service": (
+        "/usr/sbin/rpc.nfsd", "[Service]\nExecStop=\nExecStop=/usr/local/libexec/umi-nfs-stop\n"),
     # No supported SMART devices is normal on the internal UFS. Leave the
     # scan and actionable errors enabled, including those on external disks.
     "usr/lib/systemd/system/smartmontools.service": (
