@@ -7,16 +7,17 @@ export LC_ALL=C
 archive=$(realpath -e -- "$1")
 output=$(realpath -m -- "$2")
 [[ ! -e $output ]] || { echo 'Output must be new.' >&2; exit 2; }
-sha=92b3bc6e53a91735484770db77654c90d5f4506f2c194723e1fd7ce74ba65992
+sha=4d41db75958ef89bec9ecad6e75f6934d36936d78d813879d0d273e0e4c5c8ce
 printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status || {
     echo 'qcom-va-driver source SHA-256 mismatch.' >&2; exit 1;
 }
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-tar -xzf "$archive" -C "$work"
-source=$work/qcom-va-driver-1.1.0
+mkdir "$work/source"
+tar -xzf "$archive" -C "$work/source" --strip-components=1
+source=$work/source
 patch_file=$(dirname -- "${BASH_SOURCE[0]}")/0001-allow-display-order-with-older-iris.patch
-printf '%s  %s\n' 351eea711e5e026538d6f334cb357dcc7669de89a1de43868bddf2fd21911164 "$patch_file" |
+printf '%s  %s\n' a29faa971942d712ffbb0e8310bee6c83c89d130cc9213c386559587673a404a "$patch_file" |
     sha256sum --check --status || { echo 'qcom-va-driver patch SHA-256 mismatch.' >&2; exit 1; }
 patch --directory "$source" --strip 1 --fuzz 0 --batch --forward < "$patch_file"
 cross=()
@@ -52,7 +53,7 @@ meson setup "$work/build" "$source" "${cross[@]}" --prefix /usr \
     -Dgpu_copy=enabled -Dvulkan_vpp=enabled -Dcdsp_vpp=disabled
 meson compile -C "$work/build"
 install -d -m755 -- "$output"
-install -m644 -- "$work/build/v4l2_drv_video.so" "$output/qcom_drv_video.so"
+install -m644 -- "$work/build/qcom_drv_video.so" "$output/qcom_drv_video.so"
 install -m644 -- "$source/LICENSE" "$output/LICENSE"
 python3 - "$output" "$sha" "$work/build" "$compiler" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
@@ -68,8 +69,8 @@ for name in abi:
     family, number = name.split("_", 1)
     if not re.fullmatch(r"\d+(?:\.\d+)*", number) or tuple(map(int, number.split("."))) > limits[family]:
         raise SystemExit(f"qcom-va-driver requires unsupported fnOS ABI: {name}")
-data = {"version": "1.1.0", "source_sha256": sys.argv[2],
-        "patch_sha256": "351eea711e5e026538d6f334cb357dcc7669de89a1de43868bddf2fd21911164",
+data = {"version": "1.2.0", "source_sha256": sys.argv[2],
+        "patch_sha256": "a29faa971942d712ffbb0e8310bee6c83c89d130cc9213c386559587673a404a",
         "gpu_copy": True, "vulkan_vpp": True, "cdsp_vpp": False,
         "compiler": subprocess.check_output([sys.argv[4], "--version"], text=True).splitlines()[0],
         "meson": subprocess.check_output(["meson", "--version"], text=True).strip(),

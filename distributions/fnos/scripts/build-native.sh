@@ -66,9 +66,12 @@ fi
 case ${FNOS_OFFLINE:-0} in
     0) ;;
     1)
+        if [[ ! -f ${UMI_FFMPEG_ARCHIVE:-} ]]; then
+            echo 'FNOS_OFFLINE requires UMI_FFMPEG_ARCHIVE.' >&2; exit 2
+        fi
         if (( ! local_debug || lineage )) || [[ $base == - || ! -f $base ]] \
             || [[ ! -f ${UMI_RAID_GLIBC_DEB:-} || ! -f ${UMI_BLUEZ_DEB:-} || ! -f ${UMI_REGDB_DEB:-} || ! -d ${UMI_QCA6390_FIRMWARE_DIR:-} ]]; then
-            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ, wireless-regdb and QCA6390 firmware inputs, plus UMI_QCOM_VA_SOURCE for Iris.' >&2
+            echo 'FNOS_OFFLINE requires local kernel, ISO, DTBO, RAID glibc, BlueZ, wireless-regdb and QCA6390 firmware inputs, plus UMI_QCOM_VA_SOURCE for Iris and UMI_FFMPEG_ARCHIVE.' >&2
             exit 2
         fi ;;
     *) echo 'FNOS_OFFLINE must be 0 or 1.' >&2; exit 2 ;;
@@ -175,15 +178,16 @@ if grep -Eq '^CONFIG_VIDEO_QCOM_IRIS=[ym]$' "$kernel/.config"; then
     native_packages+=(--qcom-va-dir "$scratch/qcom-va")
 fi
 timed_stage rootfs_prepare "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
-ffmpeg_verify=()
-if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
-    ffmpeg_verify=(--require-ffmpeg)
-    ffmpeg_dir=$staged/usr/local/libexec/umi-ffmpeg
-    install -d -m755 -- "$(dirname -- "$ffmpeg_dir")"
-    bash "$repo/devices/xiaomi/umi/userspace/ffmpeg/build-venus-tools.sh" \
-        "$(realpath -e -- "$UMI_FFMPEG_ARCHIVE")" "$ffmpeg_dir" | tee "$scratch/ffmpeg-venus-build.log"
-    install -m644 "$ffmpeg_dir/ffmpeg-venus.json" "$staged/etc/umi-build/ffmpeg-venus.json"
+ffmpeg_archive=${UMI_FFMPEG_ARCHIVE:-$scratch/ffmpeg-source.tar.gz}
+if [[ -z ${UMI_FFMPEG_ARCHIVE:-} ]]; then
+    bash "$repo/tools/source/fetch.sh" ffmpeg "$ffmpeg_archive"
 fi
+ffmpeg_dir=$staged/usr/local/libexec/umi-ffmpeg
+install -d -m755 -- "$(dirname -- "$ffmpeg_dir")"
+timed_stage ffmpeg bash "$repo/devices/xiaomi/umi/userspace/ffmpeg/build-ffmpeg.sh" \
+    "$(realpath -e -- "$ffmpeg_archive")" "$ffmpeg_dir" | tee "$scratch/ffmpeg-build.log"
+install -m644 "$ffmpeg_dir/ffmpeg-build.json" "$staged/etc/umi-build/ffmpeg-build.json"
+timed_stage ffmpeg_runtime bash "$scripts/verify-ffmpeg-runtime.sh" "$staged" | tee -a "$scratch/ffmpeg-build.log"
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
 fi
@@ -221,7 +225,7 @@ if [[ -n $boot_pid ]]; then
 fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
 timed_stage release_verify env UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
-timed_stage rootfs_verify "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
+timed_stage rootfs_verify "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" | tee "$result/rootfs-verify.log"
 if [[ ${UMI_PARALLEL_ASSEMBLY:-1} == 1 ]]; then
     # Both operations only read the completed raw image.
     timed_stage raw_hash hash_rootfs &
@@ -250,10 +254,9 @@ cp -- "$staged/etc/umi-build/"*.json "$result/"
 checksum_files=(boot.img rootfs.img rootfs.simg FLASH.md collect-boot-evidence.sh check-umi-usb.py build-timings.tsv
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if [[ -d $scratch/qcom-va ]]; then checksum_files+=(qcom-va-build.json qcom-va-build.log); fi
-if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
-    cp -- "$scratch/ffmpeg-venus-build.log" "$result/"
-    checksum_files+=(ffmpeg-venus-build.log ffmpeg-venus.json)
-fi
+cp -- "$scratch/ffmpeg-build.log" "$result/"
+cp -- "$ffmpeg_dir/ffmpeg-build.json" "$result/"
+checksum_files+=(ffmpeg-build.log ffmpeg-build.json)
 if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(dtbo.img stock-dtbo.txt); fi
 # Keep the published manifest order stable and include the finalized timings.
 checksum_start=$SECONDS

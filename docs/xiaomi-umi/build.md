@@ -34,13 +34,15 @@
 
 ### Qualcomm VA-API
 
-启用 Iris 的原生 fnOS 镜像默认构建并安装 [qcom-va-driver 1.1.0](https://github.com/radxa-pkg/qcom-va-driver)，提供 `qcom` 驱动和 libva 的 `msm` 自动发现别名。源码归档及本地补丁的 SHA-256 由构建脚本校验，文件摘要写入 `/etc/umi-build/rootfs-policy.json`。Venus 镜像保持原有 VA-API 配置。
+启用 Iris 的原生 fnOS 镜像默认构建并安装 [qcom-va-driver 1.2.0](https://github.com/radxa-pkg/qcom-va-driver)，提供 `qcom` 驱动和 libva 的 `msm` 自动发现别名。源码归档及本地补丁的 SHA-256 由构建脚本校验，文件摘要写入 `/etc/umi-build/rootfs-policy.json`。Venus 镜像保持原有 VA-API 配置。
 
-Linux 构建机需安装 Meson、Ninja、pkg-config、patch、C/C++ 编译器、ARM64 的 libva、libdrm、EGL、GLES、GBM、Vulkan 开发库及 `glslangValidator`。x86_64 构建机还需 `aarch64-linux-gnu-gcc/g++`。Debian 12 可通过启用 arm64 multiarch 安装相应的 `:arm64` 开发包。驱动启用 GPU 复制和 Vulkan 后处理，CDSP 后处理未启用。离线构建设置 `UMI_QCOM_VA_SOURCE` 指向已锁定的 `qcom-va-driver_1.1.0.orig.tar.gz`。
+Linux 构建机需安装 Meson、Ninja、pkg-config、patch、C/C++ 编译器、ARM64 的 libva、libdrm、EGL、GLES、GBM、Vulkan 开发库及 `glslangValidator`。x86_64 构建机还需 `aarch64-linux-gnu-gcc/g++`。Debian 12 可通过启用 arm64 multiarch 安装相应的 `:arm64` 开发包。驱动启用 GPU 复制和 Vulkan 后处理，CDSP 后处理未启用。离线构建设置 `UMI_QCOM_VA_SOURCE` 指向已锁定的 1.2.0 提交归档。
 
-SM8250 的 Iris 在当前 7.3 内核中仅公布解码格式，尚无编码队列。上游驱动的解码顺序控制也尚未由该平台内核提供。本地补丁在控制不受支持时尝试显示顺序，含重排序的视频仍可能超时。Vulkan 后处理依赖目标机可用的 Vulkan 驱动和设备访问权限。SM8250 的 VA-API 和 fnOS 影视实际转码均待真机验证。
+SM8250 的 Iris 在当前 7.3 内核中仅公布解码格式，尚无编码队列。上游驱动的解码顺序控制也尚未由该平台内核提供。本地补丁在控制不受支持时尝试显示顺序，含重排序的视频仍可能超时。Vulkan 后处理依赖目标机可用的 Vulkan 驱动和设备访问权限。1.2.0 包含 H.264 初始帧、DMA-BUF 复制与 Vulkan 色度修复。[Linux 7.4-rc4 的 SM8250 配置](https://github.com/torvalds/linux/blob/v7.4-rc4/drivers/media/platform/qcom/iris/iris_platform_vpu2.c)仍只公布解码队列，[HFI gen2 解码顺序补丁](https://patchew.org/linux/20261029-iris-va-fixes-v1-0-44a2783f782b@radxa.com/)不适用于其 gen1 路径。更新后的驱动、后处理和 fnOS 影视实际转码仍待真机验证。
 
-安装后可在设备上运行 `sudo bash tools/verify/check-media-vaapi.sh h264`，或使用 `hevc` 参数。脚本分别报告编码、解码和缩放结果，任一失败返回非零。可用 `UMI_VAAPI_DEVICE` 指定 DRM render 节点。
+原生镜像默认构建来源锁中的独立 FFmpeg，启用 VA-API，链接目标 libva。构建机还需 GNU Make、pkg-config、目标 libva 开发文件；离线使用 `UMI_FFMPEG_ARCHIVE`。制镜像前在暂存 RootFS 内运行两个工具的 `-version`，验证该用户态的动态加载与符号解析。x86_64 构建机需安装 `qemu-user-static`。
+
+工具位于 `/usr/local/libexec/umi-ffmpeg/`。安装后运行 `sudo bash tools/verify/check-media-vaapi.sh h264` 或传入 `hevc`。脚本用厂商工具生成测试流，使用项目工具比较解码帧摘要并检查编码和缩放。可设置 `UMI_VAAPI_BFRAMES=2` 测试重排序，或用 `UMI_VAAPI_DEVICE` 指定 render 节点。任一检查失败返回非零。
 
 ```bash
 ./tools/build/kernel.sh query auto
