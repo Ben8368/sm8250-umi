@@ -85,3 +85,5 @@
 正式兼容记录由维护者在完成数据卷、ACL 和恢复演练后签发。`preflight` 接受 `snapshot directory record signature public_key boot_backup --channel CHANNEL --target VERSION`。机外传回的 `boot_backup` 必须和 `before.json` 中的实际分区匹配。使用从可信渠道取得的维护者公钥，签名格式为 `openssl dgst -sha256 -sign PRIVATE_KEY -out RECORD.sig RECORD.json`。记录包含 `schema: 1`、`board: xiaomi-umi`、`status: supported`、`mode: retain-umi-kernel`、`source_version`、`target_version`、`channel`、`kernel`（与快照中的对象一致）、`dtbo_sha256`、`ota_files`（`inventory` 输出）和 `evidence_sha256`（验收材料摘要）。飞牛更新器仍负责验证厂商签名、安装和重启。`compare` 的通过范围限于它输出的检查项，存储读写、普通用户权限、回收站和恢复流程由实机验收单独记录。
 
 12 月 2 日第二轮将 OTA 后 Boot 分区的前 28,766,208 字节与刷入镜像对照，摘要一致。DTBO 与刷入前读取的摘要匹配，厂商 `resize-rootfs.service` 在 Umi 条件控制下跳过。该轮缺少升级前完整 Boot 分区摘要。原始 OTA 字节、非空数据卷恢复演练与受支持签名记录仍待补齐。[第二轮现场记录](evidence/ota-20261202/README.md)
+
+7.3 CSOT 的 1.2.1011 → 1.2.1202 实测已比较完整 Boot、DTBO 和受保护文件，并验证数据卷临时文件。升级耗时与硬件复测见[本次记录](evidence/ota-20261222-1011-1202/README.md)。

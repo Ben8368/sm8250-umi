@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -euo pipefail
 (( EUID == 0 )) || { echo 'Run as root on the installed Umi fnOS system.' >&2; exit 1; }
-grep -zFxq 'xiaomi,umi' /proc/device-tree/compatible || {
+if ! grep -zFxq 'xiaomi,umi' /proc/device-tree/compatible &&
+   ! grep -zFxq 'Qualcomm Technologies, Inc. xiaomi umi' /proc/device-tree/model; then
     echo 'This test requires an installed Xiaomi Umi.' >&2; exit 1;
-}
+fi
 codec=${1:-h264}
 [[ $codec == h264 || $codec == hevc ]] || { echo "Usage: $0 [h264|hevc]" >&2; exit 2; }
 node=${UMI_VAAPI_DEVICE:-/dev/dri/renderD128}

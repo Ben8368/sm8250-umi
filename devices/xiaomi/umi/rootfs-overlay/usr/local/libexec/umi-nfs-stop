@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Stop the tracker while its kernel pipe is still open.
+pid=$(systemctl show -p MainPID --value nfsdcld.service 2>/dev/null) || pid=0
+case $pid in
+    ''|*[!0-9]*) pid=0 ;;
+esac
+if [ "$pid" -gt 0 ]; then
+    systemctl kill --kill-who=main --signal=SIGTERM nfsdcld.service 2>/dev/null || :
+    for attempt in $(seq 1 50); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+fi
+exec /usr/sbin/rpc.nfsd 0

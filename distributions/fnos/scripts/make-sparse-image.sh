@@ -41,6 +41,11 @@ if magic != bytes.fromhex("3aff26ed"):
 PY
 trap - ERR
 
+if [[ ${UMI_SPARSE_SKIP_HASH:-0} == 1 ]]; then
+    # The native image publisher hashes this file in its final SHA256SUMS.
+    printf 'sparse=%s bytes=%s\n' "$out" "$(wc -c < "$out")"
+    exit 0
+fi
 if command -v sha256sum >/dev/null 2>&1; then
     digest=$(sha256sum "$out" | awk '{print $1}')
 else

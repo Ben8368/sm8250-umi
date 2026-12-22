@@ -144,8 +144,14 @@ class UmiOtaTests(unittest.TestCase):
                     self.assertEqual(ota.resize_is_protected(), accepted)
             with patch.object(ota, "run", return_value=show.replace("Reload=no", "Reload=yes")):
                 self.assertFalse(ota.resize_is_protected())
-            with patch.object(ota, "run", return_value=show.replace("State=loaded", "State=masked")):
+            masked = show.replace("State=loaded", "State=masked").replace("Reload=no", "Reload=yes")
+            with patch.object(ota, "run", return_value=masked), \
+                 patch.object(ota.os.path, "islink", return_value=True), \
+                 patch.object(ota.os.path, "realpath", return_value="/dev/null"):
                 self.assertTrue(ota.resize_is_protected())
+            with patch.object(ota, "run", return_value=masked), \
+                 patch.object(ota.os.path, "islink", return_value=False):
+                self.assertFalse(ota.resize_is_protected())
 
     @unittest.skipUnless(shutil.which("openssl"), "OpenSSL required")
     def test_detached_signature_rejects_tampered_record(self):

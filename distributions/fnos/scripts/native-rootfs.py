@@ -79,6 +79,7 @@ NATIVE_SUPPORT_FILES = {
     f"usr/lib/systemd/system/{RECORDER_UNIT}": 0o644,
     "usr/local/libexec/umi-charge-recorder": 0o755,
     "usr/local/libexec/umi-grow-rootfs": 0o755,
+    "usr/local/libexec/umi-nfs-stop": 0o755,
     "etc/udev/rules.d/85-umi-bluetooth-address.rules": 0o644,
     "usr/local/libexec/umi-bluetooth-address": 0o755,
     "usr/lib/systemd/system/umi-bluetooth-address@.service": 0o644,
