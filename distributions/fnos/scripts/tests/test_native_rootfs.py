@@ -272,6 +272,7 @@ class NativeRootfsTests(unittest.TestCase):
             ready = root / f"etc/systemd/system/{rpc.WEB_DAV_RPC_READY_UNIT}"
             self.assertEqual(ready.read_text(), rpc.WEB_DAV_RPC_READY_SERVICE)
             self.assertIn("Type=oneshot\nRemainAfterExit=yes\n", ready.read_text())
+            self.assertIn("BindsTo=" + " ".join(rpc.WEB_DAV_RPC_UNITS) + "\n", ready.read_text())
             share = root / services.service_dropin("etc/systemd/system/share_service.service")
             self.assertIn(rpc.WEB_DAV_RPC_READY_UNIT, share.read_text())
             for socket in rpc.WEB_DAV_RPC_SOCKETS:

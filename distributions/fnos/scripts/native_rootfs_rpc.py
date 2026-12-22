@@ -24,10 +24,11 @@ def rpc_startup_policy(units, sockets, *, grace=WEB_DAV_RPC_STARTUP_GRACE_SECOND
 
 # Socket creation precedes TrimRPC registration. Cold boot logs showed
 # registration panics up to 0.6 seconds after the last socket appeared.
+# Bind the cached result to the providers' active states.
 WEB_DAV_RPC_READY_SERVICE = (
     "[Unit]\nDescription=Wait for WebDAV TrimRPC registration\n"
-    "Wants=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
     "After=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
+    "BindsTo=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
     "PartOf=" + " ".join(WEB_DAV_RPC_UNITS) + "\n"
     "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart="
     + rpc_wait_command(WEB_DAV_RPC_SOCKETS, WEB_DAV_RPC_STARTUP_GRACE_SECONDS) + "\n"
