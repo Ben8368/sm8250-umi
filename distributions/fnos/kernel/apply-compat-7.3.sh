@@ -81,3 +81,5 @@ for patch in "${patches[@]}"; do
     printf '%s\t%s\tapplied\tNative 7.3 rebase; base v7.3.10 ea5adf2e9e933a41805de530979d773340ee0cc0\n' \
         "$name" "${digests[$name]}" >> "$manifest"
 done
+
+bash "$here/apply-upstream-backports.sh" "$work/linux" "$manifest"

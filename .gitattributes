@@ -26,6 +26,7 @@ devices/xiaomi/umi/kernel/drivers/storage/umi-ufs-exfat.patch whitespace=-space-
 devices/xiaomi/umi/kernel/drivers/display/csot/csot-panel-brightness.patch whitespace=-space-before-tab
 distributions/fnos/kernel/0078-btrfs-restore-abort-on-inode-update-failure.patch whitespace=-space-before-tab,-blank-at-eol
 distributions/fnos/kernel/patches/7.3/*.patch whitespace=-space-before-tab,-blank-at-eol
+distributions/fnos/kernel/patches/7.3/upstream-7.4/*.patch whitespace=-space-before-tab,-blank-at-eol
 # The PCI hunk ends with an unchanged blank context line.
 distributions/fnos/kernel/patches/7.3/0015-acpi-pci-logging.patch whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0077-scsi-ufs-qcom-fix-sequential-read-variance.patch whitespace=-space-before-tab,-blank-at-eol

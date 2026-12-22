@@ -69,6 +69,10 @@ compat="$work/compat"
 port="$compat/patches/7.3"
 mkdir -p "$port"
 cp "$repo/distributions/fnos/kernel/"{apply-compat-7.3.sh,0075-*.patch,0078-*.patch} "$compat/"
+cp "$repo/distributions/fnos/kernel/apply-upstream-backports.sh" "$compat/"
+mkdir "$port/upstream-7.4"
+cp "$work/driver-patches/9998-driver.patch" "$port/upstream-7.4/fixture.patch"
+(cd "$port/upstream-7.4"; sha256sum --text fixture.patch) > "$port/upstream-7.4.series"
 cp "$repo/distributions/fnos/kernel/patches/7.3/sources.tsv" "$port/"
 cp "$work/driver-patches/9998-driver.patch" "$port/0001-driver.patch"
 cp "$work/board-patches/9999-board.patch" "$port/0002-board.patch"
@@ -107,6 +111,31 @@ bash "$compat/apply-compat-7.3.sh" "$work" "$platform"
 grep -Fxq 'downstream driver' "$linux/drivers/example.c"
 grep -Fxq 'downstream board' "$linux/$board"
 [[ $(grep -c $'\tapplied\t' "$work/trim-patches.tsv") == 2 ]]
+grep -Eq '^fixture\.patch[[:space:]][0-9a-f]{64}[[:space:]]already-present' "$work/trim-patches.tsv"
 grep -Eq '^0001-driver\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
 grep -Eq '^0002-board\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
 echo 'PASS: 7.3 ordered application and atomic conflict/digest rejection'
+
+# Test the upstream stage independently, including repeat application and
+# rejection before mutation when a later patch has a bad digest or context.
+git -C "$linux" restore .
+upstream="$compat/apply-upstream-backports.sh"
+cp "$work/board-patches/9999-board.patch" "$port/upstream-7.4/second.patch"
+(cd "$port/upstream-7.4"; sha256sum --text fixture.patch second.patch) > "$port/upstream-7.4.series"
+printf 'unexpected board\n' > "$linux/$board"
+if bash "$upstream" "$linux" "$work/upstream.tsv"; then
+    echo 'Unexpected success for upstream context conflict' >&2; exit 1
+fi
+grep -Fxq 'original driver' "$linux/drivers/example.c"
+git -C "$linux" restore -- "$board"
+printf '\n' >> "$port/upstream-7.4/second.patch"
+if bash "$upstream" "$linux" "$work/upstream.tsv"; then
+    echo 'Unexpected success for upstream digest mismatch' >&2; exit 1
+fi
+grep -Fxq 'original driver' "$linux/drivers/example.c"
+cp "$work/board-patches/9999-board.patch" "$port/upstream-7.4/second.patch"
+bash "$upstream" "$linux" "$work/upstream.tsv"
+[[ $(grep -c $'\tapplied\t' "$work/upstream.tsv") == 2 ]]
+bash "$upstream" "$linux" "$work/upstream.tsv"
+[[ $(grep -c $'\talready-present\t' "$work/upstream.tsv") == 2 ]]
+echo 'PASS: upstream backport preflight, application and repeat detection'

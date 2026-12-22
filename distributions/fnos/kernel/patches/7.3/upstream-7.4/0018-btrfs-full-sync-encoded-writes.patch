@@ -1,0 +1,82 @@
+From aec8248642ce734dcc2991c069e8edfcf90770c8 Mon Sep 17 00:00:00 2001
+From: Qu Wenruo <wqu@suse.com>
+Date: Thu, 5 Nov 2026 14:51:16 +1030
+Subject: [PATCH] btrfs: skip fast sync for inodes with encoded writes
+
+[BUG REPORT]
+Sashiko reported a bug that encoded writes can have its file extents
+recorded before their data reach disks.
+
+[CAUSE]
+An encoded write returns to the caller as soon as its bio is submitted,
+and its folios are not in the inode's page cache:
+
+  btrfs_ioctl_encoded_write()
+   \- btrfs_do_encoded_write()
+       |- btrfs_alloc_ordered_extent()
+       \- btrfs_submit_compressed_write()   <- returns before the bio ends
+
+A fast fsync only waits for writeback of the folios in the page cache,
+so it has nothing to wait for on such an ordered extent:
+
+  btrfs_sync_file()
+   |- btrfs_get_ordered_extents_for_logging()
+   |- filemap_fdatawait_range()             <- no folio under writeback
+   \- btrfs_log_dentry_safe()
+       \- ...
+           \- log_extent_csums()
+               \- log_csums()               <- csum_list may be in flight
+
+This has two problems:
+
+- fsync can return before the data of the encoded write is on disk, while
+  the log tree describing it is already persisted.
+
+- With async data checksum generation, the sums are attached to
+  ordered->csum_list by btrfs_csum_one_bio() before the checksums are
+  calculated.  log_extent_csums() can then log zeroed or partially
+  calculated checksums.
+
+For buffered writes this is not a problem, as writeback of a folio ends
+after the bio endio, which in turn runs after the checksums are
+generated.
+
+[FIX]
+Fix it by requiring full sync for the inode which went through encoded
+writes.
+
+Encoded writes are mostly utilized by btrfs-receive, so it's never on
+the hot path.
+And received subvolumes are set read-only, so normally no one should
+even call fsync() on those inodes. Thus the cost of full fsync on encoded
+writes should be very acceptable.
+
+Link: https://sashiko.dev/#/patchset/8eb322321cac98013cc46dfe8d89fa58c1ad3dee.1793766229.git.wqu%40suse.com
+Reviewed-by: Filipe Manana <fdmanana@suse.com>
+Signed-off-by: Qu Wenruo <wqu@suse.com>
+Signed-off-by: David Sterba <dsterba@suse.com>
+---
+ fs/btrfs/inode.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/fs/btrfs/inode.c b/fs/btrfs/inode.c
+index f602c550b5e647..a4acb457fc8e22 100644
+--- a/fs/btrfs/inode.c
++++ b/fs/btrfs/inode.c
+@@ -10147,6 +10147,16 @@ ssize_t btrfs_do_encoded_write(struct kiocb *iocb, struct iov_iter *from,
+ 		ret = PTR_ERR(ordered);
+ 		goto out_free_reserved;
+ 	}
++	/*
++	 * A fast fsync can't deal with encoded writes because it neither
++	 * dirties folios nor it waits for ordered extent completion (or finish
++	 * its IO only) before unlocking the inode.
++	 * The consequence is that it results in a race that can make the fast
++	 * fsync log file extent items with the incorrect csum items,
++	 * as the data may not reach disks, or the csum is not properly
++	 * generated yet.
++	 */
++	btrfs_set_inode_full_sync(inode);
+ 	btrfs_dec_block_group_reservations(fs_info, ins.objectid);
+ 
+ 	if (start + encoded->len > inode->vfs_inode.i_size)
