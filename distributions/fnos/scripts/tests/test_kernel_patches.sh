@@ -88,6 +88,16 @@ for source in 0001-event_report 0002-ata-ACPI 0007-PCI-quirk 0008-ACPICA 0013-ev
         "$repo/distributions/fnos/kernel/patches/7.3/sources.tsv"
 done
 
+# Upstream input validation must precede fnOS changes and manifest replacement.
+printf 'previous manifest\n' > "$work/trim-patches.tsv"
+printf '\n' >> "$port/upstream-7.4/fixture.patch"
+if bash "$compat/apply-compat-7.3.sh" "$work" "$platform"; then
+    echo 'Unexpected success for an upstream digest mismatch in the full entry' >&2; exit 1
+fi
+git -C "$linux" diff --exit-code
+grep -Fxq 'previous manifest' "$work/trim-patches.tsv"
+cp "$work/driver-patches/9998-driver.patch" "$port/upstream-7.4/fixture.patch"
+
 # A late content conflict must leave the earlier applicable patch untouched.
 printf 'changed board context\n' > "$linux/$board"
 if bash "$compat/apply-compat-7.3.sh" "$work" "$platform" 2> "$work/trim-conflict.log"; then
@@ -115,6 +125,20 @@ grep -Eq '^fixture\.patch[[:space:]][0-9a-f]{64}[[:space:]]already-present' "$wo
 grep -Eq '^0001-driver\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
 grep -Eq '^0002-board\.patch[[:space:]][0-9a-f]{64}[[:space:]]applied' "$work/trim-patches.tsv"
 echo 'PASS: 7.3 ordered application and atomic conflict/digest rejection'
+
+# Upstream context depends on the fnOS stage. A conflict there leaves that
+# stage applied, so a retry must start with a fresh Linux tree.
+git -C "$linux" restore .
+printf 'unexpected board\n' > "$linux/$board"
+git -C "$linux" diff -- "$board" > "$port/upstream-7.4/conflict.patch"
+git -C "$linux" restore -- "$board"
+(cd "$port/upstream-7.4"; sha256sum --text fixture.patch conflict.patch) > "$port/upstream-7.4.series"
+if bash "$compat/apply-compat-7.3.sh" "$work" "$platform"; then
+    echo 'Unexpected success for upstream context conflict in the full entry' >&2; exit 1
+fi
+grep -Fxq 'downstream board' "$linux/$board"
+grep -Eq '^conflict\.patch[[:space:]][0-9a-f]{64}[[:space:]]conflict' "$work/trim-patches.tsv"
+echo 'PASS: upstream context failure preserves fnOS stage and records conflict'
 
 # Test the upstream stage independently, including repeat application and
 # rejection before mutation when a later patch has a bad digest or context.

@@ -72,6 +72,10 @@ After the fnOS compatibility series, `apply-upstream-backports.sh` checks
 `upstream-7.4/`. Their exact bytes and dispositions are recorded in
 `trim-patches.tsv`. A reverse check recognizes changes already present in a
 later Stable release. An unknown context conflict stops the build.
+Upstream patch digests are checked before the fnOS tree is modified. Context
+checks run after the fnOS stage. If a context check or application fails,
+start the build in a fresh work directory with a clean Linux tree. The partial
+manifest is diagnostic and cannot be used to resume the build.
 
 | Upstream commit | Scope |
 | --- | --- |

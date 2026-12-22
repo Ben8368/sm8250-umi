@@ -2,9 +2,17 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Apply reviewed upstream fixes after the fnOS compatibility series.
 set -euo pipefail
-[[ $# == 2 ]] || { echo "Usage: $0 LINUX_DIR MANIFEST" >&2; exit 2; }
-linux=$(realpath -e -- "$1")
-manifest=$2
+if [[ $# == 1 && $1 == --validate ]]; then
+    validate_only=1
+    manifest=
+elif [[ $# == 2 ]]; then
+    validate_only=0
+    linux=$(realpath -e -- "$1")
+    manifest=$2
+else
+    echo "Usage: $0 --validate | LINUX_DIR MANIFEST" >&2
+    exit 2
+fi
 port=$(cd -- "$(dirname -- "$0")/patches/7.3" && pwd)
 declare -a patches=()
 declare -A digests=()
@@ -20,13 +28,17 @@ while IFS= read -r line || [[ -n $line ]]; do
     }
     actual=$(sha256sum < "$patch")
     if [[ ${actual%% *} != "$digest" ]]; then
-        printf '%s\t%s\tconflict\tUpstream backport digest mismatch\n' "$name" "${actual%% *}" >> "$manifest"
+        echo "Upstream backport digest mismatch: $name" >&2
+        if [[ -n $manifest ]]; then
+            printf '%s\t%s\tconflict\tUpstream backport digest mismatch\n' "$name" "${actual%% *}" >> "$manifest"
+        fi
         exit 1
     fi
     patches+=("$patch")
     digests[$name]=$digest
 done < "$port/upstream-7.4.series"
 (("${#patches[@]}" > 0)) || { echo 'Empty upstream backport series' >&2; exit 1; }
+((validate_only == 0)) || exit 0
 
 # These patches touch independent files, so check the entire series first.
 declare -a statuses=()
