@@ -40,9 +40,12 @@ patch --batch --forward --fuzz=0 -p1 < "$patch_file"
 # libav* is linked into the tools; libva and libva-drm use the target ABI.
 # Explicit checks prevent configure from silently dropping VA-API.
 pkg-config --exists 'libva >= 0.35.0' libva-drm
-./configure --arch=aarch64 --target-os=linux --enable-cross-compile --cross-prefix="$compiler" \
+if ! ./configure --pkg-config=pkg-config --arch=aarch64 --target-os=linux --enable-cross-compile --cross-prefix="$compiler" \
     --disable-autodetect --disable-doc --disable-debug --disable-network --disable-ffplay \
-    --enable-v4l2-m2m --enable-vaapi --extra-cflags="$target_cflags" --extra-ldflags="$target_ldflags"
+    --enable-v4l2-m2m --enable-vaapi --extra-cflags="$target_cflags" --extra-ldflags="$target_ldflags"; then
+    tail -n 100 ffbuild/config.log >&2
+    exit 1
+fi
 grep -Fx '#define CONFIG_VAAPI 1' config.h
 grep -Fx '#define CONFIG_VAAPI_DRM 1' config.h
 grep -Fx '#define CONFIG_H264_V4L2M2M_ENCODER 1' config_components.h
