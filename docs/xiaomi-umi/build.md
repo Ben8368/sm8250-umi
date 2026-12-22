@@ -105,9 +105,20 @@ Windows 主机应先确认实际 Linux 环境及其原生文件系统位置。�
 
 组装前需汇合内核包及来源记录、用户态、donor、固件和 DTBO。最终 DTB 与
 DTBO 的保护检查依赖内核包，Boot 与 RootFS 绑定同一个生成的 UUID。
-当前 `build-native.sh` 按顺序完成暂存、Boot、RootFS、布局校验和 sparse
-转换。RootFS 校验通过后才能转换，全部完成后生成校验清单并通知刷写。
+`build-native.sh` 完成暂存和模块安装后，并行构建 Boot 与 RootFS。Boot 只读取暂存的
+ZAP 固件，RootFS 读取已完成的目录树。两者均成功后执行布局和 RootFS 校验，再转换
+sparse。全部完成后生成校验清单并通知刷写。磁盘或内存紧张时可设置
+`UMI_PARALLEL_ASSEMBLY=0` 使用串行组装。成品的 `build-timings.tsv` 记录各阶段秒数与
+退出码，包含在校验清单中。并行阶段耗时不可直接相加作为总耗时。
 并行任务应限制磁盘与内存占用，避免同时写入同一输出目录或复用未完成文件。
+可用 `UMI_LINEAGE_DTBO_CACHE=/path/to/dtbo.img` 提供预下载的 DTBO；入口仍查询官方
+最新元数据，仅在长度和摘要一致时复用。可在内核编译期间用 `lineage-dtbo.py` 在独立
+目录准备该文件。
+
+内核与 OpenZFS 使用 `JOBS` 指定 make 并发数，默认取 `nproc`。可先比较相同来源、
+工具链与缓存条件下的 `JOBS=8` 和 `JOBS=16`，同时记录总耗时、峰值内存与交换空间。
+例如使用 `/usr/bin/time -v` 包裹 `tools/build/ci-build.sh`。内存不足或磁盘繁忙时降低
+并发数。不同并行度可能改变 BTF 编码字节，需逐次保留产物摘要。
 
 原生镜像只使用官方 fnOS ARM64 UEFI ISO 1.2.1011 内的 `trimfs.tgz` 用户态。各来源均按[来源锁](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)校验长度和 SHA-256。Rockchip 磁盘镜像不作为构建输入。
 

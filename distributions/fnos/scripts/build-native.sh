@@ -25,6 +25,10 @@ if [[ ${1:-} == --help || ${1:-} == -h || $# -lt 5 ]]; then
     exit 2
 fi
 (( EUID == 0 )) || { echo 'Use root on Linux (numeric owners, ACLs, xattrs).' >&2; exit 1; }
+case ${UMI_PARALLEL_ASSEMBLY:-1} in
+    0|1) ;;
+    *) echo 'UMI_PARALLEL_ASSEMBLY must be 0 or 1.' >&2; exit 2 ;;
+esac
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$scripts/../../.." && pwd)
 base=$1
@@ -76,7 +80,13 @@ fi
 parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
 scratch=$(mktemp -d -- "$parent/.umi-native.XXXXXX")
-trap 'rm -rf -- "$scratch"' EXIT
+boot_pid=
+cleanup() {
+    # Keep the shared staging directory alive until the background reader exits.
+    if [[ -n $boot_pid ]]; then wait "$boot_pid" || :; fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
 kernel=$scratch/kernel
 if (( ! lineage )); then
     cp -- "$dtbo" "$scratch/dtbo.img"
@@ -109,7 +119,11 @@ export UMI_PREFLIGHT_KERNEL_GZ="$scratch/Image.gz"
 bash "$scripts/preflight-initramfs.sh" "$boot" "$kernel" "$UMI_PREFLIGHT_KERNEL_GZ"
 if (( lineage )); then
     dtbo_index=all
-    "$FNOS_PYTHON" -B "$repo/tools/device/lineage-dtbo.py" "$scratch"
+    dtbo_cache=()
+    if [[ -n ${UMI_LINEAGE_DTBO_CACHE:-} ]]; then
+        dtbo_cache+=(--cache "$UMI_LINEAGE_DTBO_CACHE")
+    fi
+    "$FNOS_PYTHON" -B "$repo/tools/device/lineage-dtbo.py" "$scratch" "${dtbo_cache[@]}"
 fi
 # build-boot.sh also compares this kernel DTB byte-for-byte with the packed DTB.
 "$FNOS_PYTHON" -B "$repo/devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py" \
@@ -166,11 +180,19 @@ else
 fi
 result=$scratch/output
 mkdir -- "$result"
+timed_stage() {
+    local name=$1 start=$SECONDS status=0
+    shift
+    "$@" || status=$?
+    printf '%s\t%s\t%s\n' "$name" "$((SECONDS - start))" "$status" >> "$result/build-timings.tsv"
+    printf 'Stage %s: %ss (exit %s)\n' "$name" "$((SECONDS - start))" "$status"
+    return "$status"
+}
+printf 'stage\tseconds\texit_code\n' > "$result/build-timings.tsv"
 if [[ -d $scratch/qcom-va ]]; then
     install -m644 -- "$scratch/qcom-va/build.json" "$result/qcom-va-build.json"
     install -m644 -- "$scratch/qcom-va-build.log" "$result/qcom-va-build.log"
 fi
-UMI_NATIVE_BTRFS=1 bash "$scripts/build-boot-pair.sh" "$boot" "$staged" "$uuid" "$scratch/boot-work" "$scratch/kernel"
 release=$(< "$kernel/include/config/kernel.release")
 modules=$(realpath -m -- "$staged/lib/modules/$release")
 [[ $modules == "$staged/"* && ! -e $modules && ! -L $modules ]]
@@ -179,11 +201,23 @@ rsync -a --chown=0:0 -- "$kernel/lib/modules/$release/" "$modules/"
 if [[ -f $modules/extra/openzfs/zfs.ko ]]; then
     printf 'zfs\n' > "$staged/etc/modules-load.d/90-umi-openzfs.conf"
 fi
+boot_command=(env UMI_NATIVE_BTRFS=1 bash "$scripts/build-boot-pair.sh" "$boot" "$staged" "$uuid" "$scratch/boot-work" "$scratch/kernel")
+if [[ ${UMI_PARALLEL_ASSEMBLY:-1} == 1 ]]; then
+    # Boot reads the staged ZAP firmware; rootfs assembly reads the completed tree.
+    timed_stage boot "${boot_command[@]}" &
+    boot_pid=$!
+else
+    timed_stage boot "${boot_command[@]}"
+fi
+timed_stage rootfs env UMI_NATIVE_BTRFS=1 bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
+if [[ -n $boot_pid ]]; then
+    wait "$boot_pid"
+    boot_pid=
+fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
-UMI_NATIVE_BTRFS=1 bash "$scripts/assemble-rootfs.sh" "$staged" btrfs "$uuid" "$result/rootfs.img"
-UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
-bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
+timed_stage release_verify env UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
+timed_stage rootfs_verify "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
+timed_stage sparse bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else
@@ -197,7 +231,7 @@ install -m644 "$repo/docs/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$repo/tools/verify/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
 install -m644 "$repo/tools/verify/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"
-checksum_files=(boot.img rootfs.img rootfs.simg FLASH.md collect-boot-evidence.sh check-umi-usb.py
+checksum_files=(boot.img rootfs.img rootfs.simg FLASH.md collect-boot-evidence.sh check-umi-usb.py build-timings.tsv
     "$provenance" firmware.json rootfs-policy.json rootfs-verify.log)
 if [[ -d $scratch/qcom-va ]]; then checksum_files+=(qcom-va-build.json qcom-va-build.log); fi
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
