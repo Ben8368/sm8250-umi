@@ -262,7 +262,7 @@ def configure(root, userland_source, record, uuid, audio=False, modem_bin=None, 
     replace_file(inside(root, "etc/umi-build") / "rootfs-policy.json", json.dumps(policy, indent=2) + "\n")
 
 
-def verify(image, kernel, uuid, *, ffmpeg_required=False):
+def verify(image, kernel, uuid):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     local_build = kernel / "local-build.json"
     profile = json.loads(local_build.read_text())["profile"] if local_build.is_file() else None
@@ -278,7 +278,7 @@ def verify(image, kernel, uuid, *, ffmpeg_required=False):
                 raise ValueError("RootFS filesystem UUID mismatch")
             with mounted(guest, part):
                 verify_network_image(guest)
-                verify_ffmpeg(guest, required=ffmpeg_required)
+                verify_ffmpeg(guest)
                 verify_layout(guest)
                 for name in EARLY_API_MOUNTPOINTS:
                     path = f"/{name}"
@@ -466,7 +466,6 @@ if __name__ == "__main__":
     check.add_argument("image", type=Path)
     check.add_argument("kernel", type=Path)
     check.add_argument("uuid")
-    check.add_argument("--require-ffmpeg", action="store_true")
     args = parser.parse_args()
     if args.command != "verify-source" and not re.fullmatch(
             r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.uuid):
@@ -481,6 +480,6 @@ if __name__ == "__main__":
             prepare(root, args.source_archive, args.firmware, args.firmware_sha256, args.uuid,
                     args.raid_glibc, args.bluez_deb, args.audio, args.modem_bin, args.regdb_deb, args.qcom_va_dir)
         else:
-            verify(args.image, args.kernel, args.uuid, ffmpeg_required=args.require_ffmpeg)
+            verify(args.image, args.kernel, args.uuid)
     except (OSError, KeyError, ValueError, RuntimeError, StopIteration, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.exit(1, f"Native fnOS RootFS: {error}\n")

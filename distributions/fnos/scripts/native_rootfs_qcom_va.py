@@ -7,10 +7,10 @@ from pathlib import Path
 from base_image import digest
 from native_rootfs_paths import inside
 
-VERSION = "1.1.0"
-SOURCE_SHA256 = "92b3bc6e53a91735484770db77654c90d5f4506f2c194723e1fd7ce74ba65992"
-PATCH_SHA256 = "351eea711e5e026538d6f334cb357dcc7669de89a1de43868bddf2fd21911164"
-SOURCE = "https://deb.debian.org/debian/pool/main/q/qcom-va-driver/qcom-va-driver_1.1.0.orig.tar.gz"
+VERSION = "1.2.0"
+SOURCE_SHA256 = "4d41db75958ef89bec9ecad6e75f6934d36936d78d813879d0d273e0e4c5c8ce"
+PATCH_SHA256 = "a29faa971942d712ffbb0e8310bee6c83c89d130cc9213c386559587673a404a"
+SOURCE = "https://codeload.github.com/radxa-pkg/qcom-va-driver/tar.gz/38b59e5ed90dc64520ac550f05f6230e48d9f441"
 LICENSE_SHA256 = "340020170f52ef5be2fcc0adad6a68839ba769ef044a3f6ecfdcdc4210db52c1"
 DRIVER = "usr/lib/aarch64-linux-gnu/dri/qcom_drv_video.so"
 LICENSE = "usr/share/doc/umi-qcom-va-driver/LICENSE"

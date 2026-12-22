@@ -44,21 +44,21 @@ def fixture():
         "version": lock["version"], "ffmpeg_revision": lock["revision"],
         "source_archive_sha256": lock["sha256"],
         "venus_patch_sha256": hashlib.sha256(media.PATCH.read_bytes()).hexdigest(),
+        "vaapi": True, "linkage": "target-libva",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     }).encode()
     return FakeGuest({
         **{f"{media.TOOL_DIR}/{name}": (data, media.FILES[name]) for name, data in files.items()},
         media.MANIFEST: (manifest, 0o644),
-        f"{media.TOOL_DIR}/ffmpeg-venus.json": (manifest, 0o644),
+        f"{media.TOOL_DIR}/ffmpeg-build.json": (manifest, 0o644),
     })
 
 
 class VerifyFfmpegTests(unittest.TestCase):
-    def test_optional_and_required(self):
-        media.verify_ffmpeg(FakeGuest({}))
+    def test_required(self):
         with self.assertRaisesRegex(ValueError, "Missing FFmpeg tool manifest"):
-            media.verify_ffmpeg(FakeGuest({}), required=True)
-        media.verify_ffmpeg(fixture(), required=True)
+            media.verify_ffmpeg(FakeGuest({}))
+        media.verify_ffmpeg(fixture())
 
     def test_rejects_legacy_preload(self):
         guest = fixture()
@@ -79,7 +79,7 @@ class VerifyFfmpegTests(unittest.TestCase):
         guest = fixture()
         manifest = json.loads(guest.cat(media.MANIFEST))
         manifest["venus_patch_sha256"] = "a" * 64
-        for path in (media.MANIFEST, f"{media.TOOL_DIR}/ffmpeg-venus.json"):
+        for path in (media.MANIFEST, f"{media.TOOL_DIR}/ffmpeg-build.json"):
             guest.files[path] = (json.dumps(manifest).encode(), 0o644)
         with self.assertRaisesRegex(ValueError, "does not match the reviewed inputs"):
             media.verify_ffmpeg(guest)

@@ -91,3 +91,30 @@ jobs:
           sudo env PATH="$RUNNER_TEMP/btrfs-tools/usr/sbin:$RUNNER_TEMP/btrfs-tools/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             LIBGUESTFS_BACKEND=direct \
             FNOS_PYTHON=/usr/bin/python3 /usr/bin/python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests
+
+  media-cross-build:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 45
+    steps:
+      - name: Install ARM64 cross-build dependencies
+        run: |
+          dpkg --add-architecture arm64
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl git python3 \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            make patch pkg-config meson ninja-build glslang-tools \
+            libva-dev:arm64 libdrm-dev:arm64 libegl-dev:arm64 \
+            libgles-dev:arm64 libgbm-dev:arm64 libvulkan-dev:arm64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build FFmpeg and Qualcomm driver
+        env:
+          FFMPEG_JOBS: '4'
+        run: |
+          bash tools/source/fetch.sh ffmpeg "$RUNNER_TEMP/ffmpeg.tar.gz"
+          bash devices/xiaomi/umi/userspace/ffmpeg/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg.tar.gz" "$RUNNER_TEMP/ffmpeg"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/qcom-va.tar.gz" \
+            https://codeload.github.com/radxa-pkg/qcom-va-driver/tar.gz/38b59e5ed90dc64520ac550f05f6230e48d9f441
+          bash devices/xiaomi/umi/userspace/qcom-va/build.sh "$RUNNER_TEMP/qcom-va.tar.gz" "$RUNNER_TEMP/qcom-va"

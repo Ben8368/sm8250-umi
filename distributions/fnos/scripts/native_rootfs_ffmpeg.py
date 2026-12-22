@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Read-only verification of the optional independent FFmpeg image tools."""
+"""Read-only verification of the required independent FFmpeg image tools."""
 import hashlib
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ sys.path.insert(0, str(REPO / "tools/source"))
 from archive_lock import read_lock
 
 TOOL_DIR = "/usr/local/libexec/umi-ffmpeg"
-MANIFEST = "/etc/umi-build/ffmpeg-venus.json"
+MANIFEST = "/etc/umi-build/ffmpeg-build.json"
 FILES = {"ffmpeg": 0o755, "ffprobe": 0o755, "COPYING.LGPLv2.1": 0o644}
 PATCH = REPO / "devices/xiaomi/umi/userspace/ffmpeg/0001-v4l2-m2m-join-venus-h264-headers.patch"
 LEGACY_FILES = (
@@ -19,25 +19,25 @@ LEGACY_FILES = (
 )
 
 
-def verify_ffmpeg(guest, required=False):
+def verify_ffmpeg(guest):
     if any(guest.is_symlink(path) or guest.exists(path) for path in LEGACY_FILES):
         raise ValueError("Incompatible legacy media preload exists in the image")
-    copy = f"{TOOL_DIR}/ffmpeg-venus.json"
+    copy = f"{TOOL_DIR}/ffmpeg-build.json"
     if guest.is_symlink(TOOL_DIR) or guest.is_symlink(MANIFEST) or guest.is_symlink(copy):
         raise ValueError("Unexpected FFmpeg tool directory or manifest symlink")
     if not guest.exists(MANIFEST):
-        if required or guest.exists(TOOL_DIR):
-            raise ValueError("Missing FFmpeg tool manifest")
-        return
+        raise ValueError("Missing FFmpeg tool manifest")
     manifest_text = guest.cat(MANIFEST)
-    if guest.cat(copy) != manifest_text or set(guest.ls(TOOL_DIR)) != FILES.keys() | {"ffmpeg-venus.json"}:
+    if guest.cat(copy) != manifest_text or set(guest.ls(TOOL_DIR)) != FILES.keys() | {"ffmpeg-build.json"}:
         raise ValueError("FFmpeg tool inventory or manifest copies disagree")
     manifest = json.loads(manifest_text)
     lock = read_lock("ffmpeg")
     expected = {"version": lock["version"], "ffmpeg_revision": lock["revision"],
                 "source_archive_sha256": lock["sha256"],
-                "venus_patch_sha256": hashlib.sha256(PATCH.read_bytes()).hexdigest()}
+                "venus_patch_sha256": hashlib.sha256(PATCH.read_bytes()).hexdigest(),
+                "vaapi": True, "linkage": "target-libva"}
     if (any(manifest.get(key) != value for key, value in expected.items()) or
+            manifest.get("vaapi") is not True or
             set(manifest.get("files", {})) != FILES.keys()):
         raise ValueError("FFmpeg tool manifest does not match the reviewed inputs")
     for name, mode in FILES.items():
