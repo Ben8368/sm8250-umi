@@ -187,6 +187,7 @@ install -d -m755 -- "$(dirname -- "$ffmpeg_dir")"
 timed_stage ffmpeg bash "$repo/devices/xiaomi/umi/userspace/ffmpeg/build-ffmpeg.sh" \
     "$(realpath -e -- "$ffmpeg_archive")" "$ffmpeg_dir" | tee "$scratch/ffmpeg-build.log"
 install -m644 "$ffmpeg_dir/ffmpeg-build.json" "$staged/etc/umi-build/ffmpeg-build.json"
+timed_stage ffmpeg_runtime bash "$scripts/verify-ffmpeg-runtime.sh" "$staged" | tee -a "$scratch/ffmpeg-build.log"
 if (( debug )); then
     install -m644 /dev/null "$staged/etc/umi-build/usb-full-journal"
 fi

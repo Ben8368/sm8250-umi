@@ -17,6 +17,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$script_dir/../../../../.." && pwd)
 case $(uname -m) in
     x86_64) compiler=${CROSS_COMPILE:-aarch64-linux-gnu-}
+        unset PKG_CONFIG_PATH
         export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
         target_cflags="-isystem /usr/include/aarch64-linux-gnu -isystem /usr/include"
         target_ldflags="-Wl,-rpath-link,/usr/lib/aarch64-linux-gnu" ;;
