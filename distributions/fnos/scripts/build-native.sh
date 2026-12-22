@@ -92,10 +92,15 @@ timed_stage() {
     return "$status"
 }
 boot_pid=
+hash_pid=
 cleanup() {
     # Keep the shared staging directory alive until the background reader exits.
     if [[ -n $boot_pid ]]; then wait "$boot_pid" || :; fi
+    if [[ -n $hash_pid ]]; then wait "$hash_pid" || :; fi
     rm -rf -- "$scratch"
+}
+hash_rootfs() {
+    (cd "$result"; sha256sum rootfs.img > "$scratch/rootfs.sha256")
 }
 trap cleanup EXIT
 kernel=$scratch/kernel
@@ -217,7 +222,18 @@ fi
 mv -- "$scratch/boot-work/boot/"boot-umi-*.img "$result/boot.img"
 timed_stage release_verify env UMI_NATIVE_BTRFS=1 bash "$scripts/verify-release.sh" "$result/boot.img" "$result/rootfs.img" "$kernel"
 timed_stage rootfs_verify "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" verify "$result/rootfs.img" "$kernel" "$uuid" "${ffmpeg_verify[@]}" | tee "$result/rootfs-verify.log"
+if [[ ${UMI_PARALLEL_ASSEMBLY:-1} == 1 ]]; then
+    # Both operations only read the completed raw image.
+    timed_stage raw_hash hash_rootfs &
+    hash_pid=$!
+fi
 timed_stage sparse env UMI_SPARSE_SKIP_HASH=1 bash "$scripts/make-sparse-image.sh" "$result/rootfs.img" "$result/rootfs.simg"
+if [[ -n $hash_pid ]]; then
+    wait "$hash_pid"
+    hash_pid=
+else
+    timed_stage raw_hash hash_rootfs
+fi
 if (( lineage )); then
     cp -- "$scratch/dtbo.img" "$result/"
 else
@@ -239,7 +255,10 @@ if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     checksum_files+=(ffmpeg-venus-build.log ffmpeg-venus.json)
 fi
 if (( lineage )); then checksum_files+=(dtbo.img lineage-dtbo.json); else checksum_files+=(dtbo.img stock-dtbo.txt); fi
-(cd "$result"; sha256sum "${checksum_files[@]}" > SHA256SUMS)
+# Keep the published manifest order stable and include the finalized timings.
+checksum_start=$SECONDS
+(cd "$result"; sha256sum boot.img; cat "$scratch/rootfs.sha256"; sha256sum "${checksum_files[@]:2}") > "$result/SHA256SUMS"
+printf 'Final checksum manifest: %ss\n' "$((SECONDS - checksum_start))"
 mv -Tn -- "$result" "$output"
 [[ ! -e $result ]] || { echo "Output already exists: $output" >&2; exit 1; }
 if (( local_debug )); then

@@ -110,6 +110,8 @@ ZAP 固件，RootFS 读取已完成的目录树。两者均成功后执行布局
 sparse。全部完成后生成校验清单并通知刷写。磁盘或内存紧张时可设置
 `UMI_PARALLEL_ASSEMBLY=0` 使用串行组装。成品的 `build-timings.tsv` 记录各阶段秒数与
 退出码，包含在校验清单中。并行阶段耗时不可直接相加作为总耗时。
+并行模式下，原始 RootFS 的 SHA-256 与 sparse 转换同时读取已完成的镜像。两者均成功后
+才生成最终校验清单。`raw_hash` 记录原始镜像摘要耗时，日志另记录最终清单耗时。
 `native-acceptance` 在提权前校验该参数，并将其显式传给组装进程。
 组装入口将 sparse 的摘要计算留给最终 `SHA256SUMS`，避免重复读取大镜像。单独运行
 `make-sparse-image.sh` 时仍输出摘要。
