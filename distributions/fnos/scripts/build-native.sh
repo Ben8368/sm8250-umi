@@ -80,6 +80,17 @@ fi
 parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
 scratch=$(mktemp -d -- "$parent/.umi-native.XXXXXX")
+result=$scratch/output
+mkdir -- "$result"
+printf 'stage\tseconds\texit_code\n' > "$result/build-timings.tsv"
+timed_stage() {
+    local name=$1 start=$SECONDS status=0
+    shift
+    "$@" || status=$?
+    printf '%s\t%s\t%s\n' "$name" "$((SECONDS - start))" "$status" >> "$result/build-timings.tsv"
+    printf 'Stage %s: %ss (exit %s)\n' "$name" "$((SECONDS - start))" "$status"
+    return "$status"
+}
 boot_pid=
 cleanup() {
     # Keep the shared staging directory alive until the background reader exits.
@@ -116,7 +127,7 @@ if (( local_debug )); then
     done
 fi
 export UMI_PREFLIGHT_KERNEL_GZ="$scratch/Image.gz"
-bash "$scripts/preflight-initramfs.sh" "$boot" "$kernel" "$UMI_PREFLIGHT_KERNEL_GZ"
+timed_stage preflight bash "$scripts/preflight-initramfs.sh" "$boot" "$kernel" "$UMI_PREFLIGHT_KERNEL_GZ"
 if (( lineage )); then
     dtbo_index=all
     dtbo_cache=()
@@ -154,11 +165,11 @@ if [[ -n ${UMI_REGDB_DEB:-} ]]; then
     native_packages+=(--regdb-deb "$(realpath -e -- "$UMI_REGDB_DEB")")
 fi
 if grep -Eq '^CONFIG_VIDEO_QCOM_IRIS=[ym]$' "$kernel/.config"; then
-    "$FNOS_PYTHON" -B "$scripts/native_qcom_va_cache.py" "$scratch/qcom-va" \
+    timed_stage qcom_va "$FNOS_PYTHON" -B "$scripts/native_qcom_va_cache.py" "$scratch/qcom-va" \
         | tee "$scratch/qcom-va-build.log"
     native_packages+=(--qcom-va-dir "$scratch/qcom-va")
 fi
-"$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
+timed_stage rootfs_prepare "$FNOS_PYTHON" -B "$scripts/native-rootfs.py" prepare "$staged" "$base" "$firmware" "$firmware_sha" "$uuid" "${native_packages[@]}"
 ffmpeg_verify=()
 if [[ -n ${UMI_FFMPEG_ARCHIVE:-} ]]; then
     ffmpeg_verify=(--require-ffmpeg)
@@ -178,17 +189,6 @@ else
     dtbo_sha=$(sha256sum < "$scratch/dtbo.img")
     printf 'dtbo_index=%s\ndtbo_sha256=%s\n' "$dtbo_index" "${dtbo_sha%% *}" > "$staged/etc/umi-build/stock-dtbo.txt"
 fi
-result=$scratch/output
-mkdir -- "$result"
-timed_stage() {
-    local name=$1 start=$SECONDS status=0
-    shift
-    "$@" || status=$?
-    printf '%s\t%s\t%s\n' "$name" "$((SECONDS - start))" "$status" >> "$result/build-timings.tsv"
-    printf 'Stage %s: %ss (exit %s)\n' "$name" "$((SECONDS - start))" "$status"
-    return "$status"
-}
-printf 'stage\tseconds\texit_code\n' > "$result/build-timings.tsv"
 if [[ -d $scratch/qcom-va ]]; then
     install -m644 -- "$scratch/qcom-va/build.json" "$result/qcom-va-build.json"
     install -m644 -- "$scratch/qcom-va-build.log" "$result/qcom-va-build.log"
