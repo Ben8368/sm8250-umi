@@ -47,7 +47,7 @@ if ! ./configure --pkg-config=pkg-config --arch=aarch64 --target-os=linux --enab
     exit 1
 fi
 grep -Fx '#define CONFIG_VAAPI 1' config.h
-grep -Fx '#define CONFIG_VAAPI_DRM 1' config.h
+grep -Fx '#define HAVE_VAAPI_DRM 1' config.h
 grep -Fx '#define CONFIG_H264_V4L2M2M_ENCODER 1' config_components.h
 grep -Fx '#define CONFIG_H264_VAAPI_HWACCEL 1' config_components.h
 make -j"${FFMPEG_JOBS:-$(nproc)}" ffmpeg ffprobe
