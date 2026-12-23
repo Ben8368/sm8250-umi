@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [linux-next 驱动审计与 7.3.10 回移](research/2026-12-23-linux-next-umi.md) | 上游提交、Umi 适用性、首批回移与构建范围 |
 | 2026-12-23 | [R-003 关闭：EFI Runtime 冷重启复验](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) | Umi CSOT 的 7.3.10 候选以 EFI 完成冷重启，覆盖恒等映射路径；虚址转换有主机夹具覆盖 |
 | 2026-12-23 | [EFI Runtime 复位首轮](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/first-attempt.md) | Umi 运行时 MMIO 七页与保留区验证通过，EFI 返回后经 Linux 后备路径重启 |
 | 2026-12-23 | [RAM2 7.3.10 真机](../xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) | Umi CSOT 临时启动至 PID 1，USB 捕获最终 EFI 表并核对保留区 |

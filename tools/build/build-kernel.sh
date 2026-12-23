@@ -124,9 +124,6 @@ for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
     fi
     printf '%s\t%s\t%s\t%s\n' "$name" "$patch_sha" "$status" "$reason" >> "$patch_manifest"
 done
-if [[ $patch_manifest != "$work/armbian-patches.tsv" ]]; then
-    cp -- "$patch_manifest" "$work/armbian-patches.tsv"
-fi
 board="$repo/devices/xiaomi/umi/kernel"
 cp "$board"/dts/* linux/arch/arm64/boot/dts/qcom/
 cat >> linux/arch/arm64/boot/dts/qcom/Makefile <<'MAKEFILE'

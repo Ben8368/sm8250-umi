@@ -91,6 +91,14 @@ fi
 printf '%s\n' "$linux_rev" > linux/.display-source-revision
 export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 python3 "$here/stage.py" "$work" "$out"
+patch_manifest=${UMI_PATCH_MANIFEST:-$work/armbian-patches.tsv}
+if [[ $linux_version == 7.3.* ]]; then
+    # The display stager verifies the original Linux DSI host before adapting it.
+    bash "$platform/kernel/apply-upstream-drivers-7.3.sh" "$work/linux" "$patch_manifest"
+fi
+if [[ $patch_manifest != "$work/armbian-patches.tsv" ]]; then
+    cp -- "$patch_manifest" "$work/armbian-patches.tsv"
+fi
 if [[ $out == kernel-out ]]; then
     bash "$fnos_kernel/apply-compat.sh" "$work" "$platform"
 fi
