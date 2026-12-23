@@ -1,0 +1,38 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = VirtLinuxBoot
+  FILE_GUID = 8A49BB13-4AE0-446A-A68D-C4851C8B94B6
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT = VirtBootMain
+
+[Sources]
+  VirtLinuxBoot.c
+  LinuxBoot.h
+  LinuxBoot.c
+  LinuxTree.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DevicePathLib
+  FdtLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gFdtTableGuid
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiLoadFile2ProtocolGuid
+  gEfiLoadedImageProtocolGuid

@@ -13,6 +13,22 @@ HERE = Path(__file__).resolve().parent
 ABL = HERE.parents[2] / 'devices/xiaomi/umi/boot/abl/tools'
 
 
+def probe_script(initrd):
+    # The pinned control has multiple gzip/newc members. Recover the exact
+    # final PID 1 (including the original kernel package identity), not HEAD's.
+    archive = gzip.decompress(initrd)
+    name = b'umi-probe\0'
+    pos = archive.rfind(name)
+    header = archive[pos - 110:pos]
+    if not header.startswith(b'070701') or int(header[94:102], 16) != len(name):
+        raise ValueError('missing archived PID 1 newc entry')
+    start = (pos + len(name) + 3) & ~3
+    script = archive[start:start + int(header[54:62], 16)]
+    if hashlib.sha256(script).hexdigest() != '37020ce0b5d10cf5dcf7a3f056a1ce7affb2a5bc01f61ebadcee05a27df80804':
+        raise ValueError('unexpected archived PID 1')
+    return script
+
+
 def build(control, output):
     data = control.read_bytes()
     if hashlib.sha256(data).hexdigest() != runpy.run_path(str(HERE / 'package-dtb-control.py'))['LINUX_CONTROL']:
@@ -25,18 +41,7 @@ def build(control, output):
         raise ValueError('not the expected RAM PID 1')
     # Keep the original initrd, kernel, command line and DTB. Substitute only
     # this optional reader PID 1 in the last newc member; no rootfs is mounted.
-    # This pinned control has multiple gzip/newc members. Recover the exact
-    # final PID 1 (including the original kernel package identity), not HEAD's.
-    archive = gzip.decompress(initrd)
-    name = b'umi-probe\0'
-    pos = archive.rfind(name)
-    header = archive[pos - 110:pos]
-    if not header.startswith(b'070701') or int(header[94:102], 16) != len(name):
-        raise ValueError('missing archived PID 1 newc entry')
-    start = (pos + len(name) + 3) & ~3
-    script = archive[start:start + int(header[54:62], 16)]
-    if hashlib.sha256(script).hexdigest() != '37020ce0b5d10cf5dcf7a3f056a1ce7affb2a5bc01f61ebadcee05a27df80804':
-        raise ValueError('unexpected archived PID 1')
+    script = probe_script(initrd)
     marker = b'                cat "$report"'
     if script.count(marker) != 1:
         raise ValueError('unexpected ACM writer')

@@ -15,14 +15,24 @@ FD_SHA = '09877e0ba7084f4594211e981104964401520ad81c15e303674ff2290d0e950d'
 RAMDIAG_SHA = 'dd4aebb145caf09a5d0a3fd921180d62763fc0c1f2466a31517bbc117934856d'
 MAP_APP_SHA = '31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964'
 
-PUBLISHED_SHA = 'b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760'
+# Physically observed wrapper -> original fallback app. The second pair
+# preserves the corrected v3 FD while swapping just the RAM FAT application.
+RELAY_BASES = {
+    'b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760':
+        'f263938ad0dc6cd13b8e49f201b92e812707ce627f281cf33445a456331795ea',
+    '25d3aea09ad89a6355571d988dbb493b67d26489b26ee6028462c323c0ed4981':
+        '3e01922f58cc7e5f3d881eb4684a5c39e1505c4e62d50f7d1571b46c3185210a',
+}
 
 
 def package(source_image, build_dir, output, *, fdt_audit=False, relay=False):
     original = source_image.read_bytes()
     image = bytearray(original)
-    expected = PUBLISHED_SHA if relay else RAMDIAG_SHA if fdt_audit else FULL_SHA
-    if hashlib.sha256(image).hexdigest() != expected:
+    actual = hashlib.sha256(image).hexdigest()
+    if relay and actual not in RELAY_BASES:
+        raise ValueError('expected a pinned publication or corrected v3 relay wrapper')
+    expected = RAMDIAG_SHA if fdt_audit else FULL_SHA
+    if not relay and actual != expected:
         raise ValueError(f'expected the physically observed wrapper sha256={expected}')
     kernel_size, = struct.unpack_from('<I', image, 8)
     fat_size, = struct.unpack_from('<I', image, 16)
@@ -52,7 +62,7 @@ def package(source_image, build_dir, output, *, fdt_audit=False, relay=False):
         readme = subprocess.check_output(['mtype', '-i', fat, '::/README.TXT'])
         if fdt_audit or relay:
             old = subprocess.check_output(['mtype', '-i', fat, dest])
-            expected_app = 'f263938ad0dc6cd13b8e49f201b92e812707ce627f281cf33445a456331795ea' if relay else MAP_APP_SHA
+            expected_app = RELAY_BASES[actual] if relay else MAP_APP_SHA
             if hashlib.sha256(old).hexdigest() != expected_app or old == data:
                 raise ValueError('expected to replace the pinned fallback application with a different app')
         else:
@@ -78,7 +88,7 @@ def package(source_image, build_dir, output, *, fdt_audit=False, relay=False):
         raise ValueError('unexpected change outside the Android image ID and RAM FAT')
     with output.open('xb') as stream:
         stream.write(image)
-    print(f'base sha256={expected}; only Android image ID and RAM FAT can differ')
+    print(f'base sha256={actual}; only Android image ID and RAM FAT can differ')
     print(f'BOOTAA64.EFI sha256={hashlib.sha256(data).hexdigest()}')
     print(f'{output.name} sha256={hashlib.sha256(image).hexdigest()}')
 
@@ -88,7 +98,7 @@ if __name__ == '__main__':
     for name in ('source_image', 'build_dir', 'output'):
         parser.add_argument(name, type=Path)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--relay', action='store_true', help='install only the relay app on the audited publication wrapper')
+    mode.add_argument('--relay', action='store_true', help='update only the relay app on a pinned publication or v3 wrapper')
     mode.add_argument('--fdt-audit', action='store_true',
                         help='replace the fallback app on the physically observed RAM diagnostic image')
     args = parser.parse_args()

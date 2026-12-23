@@ -274,10 +274,11 @@ def main() -> int:
         stream.write("  umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
         # The board's default DebugLib constructs a ramoops-backed serial port.
         # Do not let the standalone read-only audit initialize or write it.
-        stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/LinuxFdtDiag.inf {\n"
-                     "    <LibraryClasses>\n"
-                     "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
-                     "  }\n")
+        for app in ("LinuxFdtDiag", "UmiLinuxBoot", "VirtLinuxBoot"):
+            stream.write(f"  umiLinuxPkg/Application/LinuxFdtDiag/{app}.inf {{\n"
+                         "    <LibraryClasses>\n"
+                         "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
+                         "  }\n")
 
         stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/UmiFdtRelay.inf {\n"
                      "    <LibraryClasses>\n"

@@ -27,6 +27,21 @@ typedef enum {
   NoMatch, Partial, Static, NoMap
 } COVERAGE;
 
+// Pinned Umi shared-dma-pool contract. The limit is exclusive, not 4 GiB.
+#define RPC_BYTES  SIZE_32MB
+#define RPC_ALIGN  SIZE_4MB
+#define RPC_LIMIT  0xFFFFFFFFULL
+
+typedef struct {
+  UINT64   Alignment;
+  UINT64   Base;
+  UINT64   Span;
+  UINT64   Candidate;
+  BOOLEAN  Parsed;
+  BOOLEAN  Matches;
+  BOOLEAN  Found;
+} RPC_REQUEST;
+
 typedef struct {
   CONST VOID  *Data;
   UINT32      Size;
@@ -38,6 +53,7 @@ typedef struct {
   UINT32      Dynamic;
   UINT32      MemRsv;
   UINT32      Errors;
+  RPC_REQUEST Rpc;
 } TREE;
 
 STATIC CONST struct {
@@ -139,6 +155,12 @@ CheckPages (IN CONST MAP *Map, IN UINT64 Start, IN UINT64 End, IN EFI_MEMORY_TYP
 
       Limit = Desc->PhysicalStart + (Desc->NumberOfPages << EFI_PAGE_SHIFT);
       if (Start < Limit) {
+        if ((Expected == EfiConventionalMemory) &&
+            ((Desc->Attribute & (EFI_MEMORY_RUNTIME | EFI_MEMORY_SP | EFI_MEMORY_RP | EFI_MEMORY_RO)) != 0)) {
+          Check->MapError = L"M5-attributes";
+          return FALSE;
+        }
+
         ++Matches;
         Check->MapType = Desc->Type;
         Next = MIN (Next, Limit);
@@ -232,6 +254,93 @@ ReadCells (IN CONST UINT8 *Data, IN INT32 Cells)
 }
 
 STATIC VOID
+ReadRpc (IN CONST VOID *Fdt, IN INT32 Node, IN UINT64 Size, IN BOOLEAN Reuse,
+         IN BOOLEAN Cma, OUT RPC_REQUEST *Rpc)
+{
+  CONST UINT8  *Data;
+  CONST CHAR8  *Name;
+  INT32        Length;
+
+  Rpc->Matches = FALSE;
+  Name = FdtGetName (Fdt, Node, &Length);
+  if ((Name == NULL) || (Length != 7) || (CompareMem (Name, "fastrpc", 7) != 0) ||
+      (FdtAddressCells (Fdt, 0) != 2) || (FdtSizeCells (Fdt, 0) != 2)) {
+    return;
+  }
+
+  Data = FdtGetProp (Fdt, Node, "alignment", &Length);
+  if ((Data == NULL) || (Length != 8)) {
+    return;
+  }
+
+  Rpc->Alignment = ReadCells (Data, 2);
+  Data = FdtGetProp (Fdt, Node, "alloc-ranges", &Length);
+  if ((Data == NULL) || (Length != 16)) {
+    return;
+  }
+
+  Rpc->Base = ReadCells (Data, 2);
+  Rpc->Span = ReadCells (Data + 8, 2);
+  Rpc->Parsed = TRUE;
+  Rpc->Matches = Reuse && !Cma && (Size == RPC_BYTES) && (Rpc->Alignment == RPC_ALIGN) &&
+                 (Rpc->Base == 0) && (Rpc->Span == RPC_LIMIT) &&
+                 PropertyEquals (Fdt, Node, "compatible", "shared-dma-pool", sizeof ("shared-dma-pool"));
+}
+
+// One flag per aligned start. Add only whole windows within one RAM tuple
+// before removing every window touched by a fixed reservation or MEMRSV.
+typedef struct {
+  BOOLEAN  Allowed[(RPC_LIMIT - RPC_BYTES) / RPC_ALIGN + 1];
+} RPC_WINDOWS;
+
+STATIC VOID
+MarkWindows (IN OUT RPC_WINDOWS *Windows, IN UINT64 Start, IN UINT64 End, IN BOOLEAN Ram)
+{
+  UINTN  I;
+
+  if (Start >= RPC_LIMIT) {
+    return;
+  }
+
+  End = MIN (End, RPC_LIMIT);
+  if (Ram) {
+    I = (Start + RPC_ALIGN - 1) / RPC_ALIGN;
+    for (; I * RPC_ALIGN + RPC_BYTES <= End; ++I) {
+      Windows->Allowed[I] = TRUE;
+    }
+  } else {
+    I = (Start < RPC_BYTES) ? 0 : (Start - RPC_BYTES) / RPC_ALIGN + 1;
+    for (; (I < ARRAY_SIZE (Windows->Allowed)) && (I * RPC_ALIGN < End); ++I) {
+      Windows->Allowed[I] = FALSE;
+    }
+  }
+}
+
+STATIC VOID
+FindWindow (IN CONST MAP *Map, IN CONST RPC_WINDOWS *Windows, IN OUT RPC_REQUEST *Rpc)
+{
+  RELAY_CHECK  Check = { 0 };
+  UINTN        I;
+  UINT64       Start;
+
+  for (I = 0; I < ARRAY_SIZE (Windows->Allowed); ++I) {
+    if (!Windows->Allowed[I]) {
+      continue;
+    }
+
+    Start = I * RPC_ALIGN;
+    if (CheckPages (Map, Start, Start + RPC_BYTES, EfiConventionalMemory, &Check)) {
+      Rpc->Candidate = Start;
+      Rpc->Found = TRUE;
+      return;
+    }
+
+    // Every later start through this bad page would fail on the same page.
+    I = Check.MapPage / RPC_ALIGN;
+  }
+}
+
+STATIC VOID
 ObserveReserved (IN OUT TREE *Tree, IN UINT64 Start, IN UINT64 End,
                  IN COVERAGE Match)
 {
@@ -249,8 +358,7 @@ ObserveReserved (IN OUT TREE *Tree, IN UINT64 Start, IN UINT64 End,
 }
 
 STATIC BOOLEAN
-ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name,
-           IN UINT64 Start, IN UINT64 End, IN CONST RELAY_CHECK *Check)
+RangeLine (IN OUT UINTN *Lines, IN CONST CHAR16 *Label)
 {
   if (!gDiagQuiet && (*Lines != 0) && (*Lines % PAGE_RANGES == 0)) {
     DiagPrint (L"Press any key for more ranges.\r\n");
@@ -263,9 +371,50 @@ ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN
   }
 
   ++*Lines;
-  if (Check == NULL) {
-    DiagPrint (L"DYNAMIC %a size=%lx %.32a\r\n", Kind, End, Name);
-  } else if (Check->MapError != NULL) {
+  return TRUE;
+}
+
+STATIC BOOLEAN
+ShowRequest (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST TREE *Tree,
+             IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name, IN UINT64 Size)
+{
+  CONST RPC_REQUEST  *Rpc = &Tree->Rpc;
+
+  if (!RangeLine (Lines, Label)) {
+    return FALSE;
+  }
+
+  DiagPrint (L"DYNAMIC %a size=%lx %.32a\r\n", Kind, Size, Name);
+  if ((Tree->Dynamic != 1) || !Rpc->Parsed) {
+    return TRUE;
+  }
+
+  if (!RangeLine (Lines, Label)) {
+    return FALSE;
+  }
+
+  DiagPrint (L"align=%lx alloc-base=%lx span=%lx\r\n", Rpc->Alignment, Rpc->Base, Rpc->Span);
+  if (Rpc->Found) {
+    if (!RangeLine (Lines, Label)) {
+      return FALSE;
+    }
+
+    DiagPrint (L"EFI candidate [%lx,%lx) only, not allocated\r\n",
+               Rpc->Candidate, Rpc->Candidate + RPC_BYTES);
+  }
+
+  return TRUE;
+}
+
+STATIC BOOLEAN
+ShowRange (IN OUT UINTN *Lines, IN CONST CHAR16 *Label, IN CONST CHAR8 *Kind, IN CONST CHAR8 *Name,
+           IN UINT64 Start, IN UINT64 End, IN CONST RELAY_CHECK *Check)
+{
+  if (!RangeLine (Lines, Label)) {
+    return FALSE;
+  }
+
+  if (Check->MapError != NULL) {
     DiagPrint (L"%a %016lx..%016lx %.22a %s@%lx t=%u\r\n",
                Kind, Start, End, Name, Check->MapError, Check->MapPage, Check->MapType);
   } else {
@@ -303,6 +452,7 @@ ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
   EFI_MEMORY_TYPE Expected;
   COVERAGE     Match;
   UINTN        Lines;
+  RPC_WINDOWS  Windows = { 0 };
 
   Fdt = Tree->Data;
   Lines = 0;
@@ -333,6 +483,7 @@ ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
         continue;
       }
 
+      Reuse = Cma = FALSE;
       Match = NoMatch;
       Kind = "RAM";
       Expected = EfiMaxMemoryType;
@@ -368,7 +519,8 @@ ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
 
         if (Label == NULL) {
           ++Tree->Dynamic;
-        } else if (!ShowRange (&Lines, Label, Kind, FdtGetName (Fdt, Node, NULL), 0, Size, NULL)) {
+          ReadRpc (Fdt, Node, Size, Reuse, Cma, &Tree->Rpc);
+        } else if (!ShowRequest (&Lines, Label, Tree, Kind, FdtGetName (Fdt, Node, NULL), Size)) {
           return FALSE;
         }
 
@@ -387,6 +539,7 @@ ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
         }
 
         if (Label == NULL) {
+          MarkWindows (&Windows, Start, Start + Size, !Reserved);
           if (Reserved) {
             ++Tree->Fixed;
             ObserveReserved (Tree, Start, Start + Size, Match);
@@ -422,12 +575,17 @@ ScanTree (IN CONST MAP *Map, IN OUT TREE *Tree, IN CONST CHAR16 *Label)
     // protection in the EFI map. Boot Services data alone would be reclaimed.
     if (Label == NULL) {
       ++Tree->MemRsv;
+      MarkWindows (&Windows, Start, Start + Size, FALSE);
     }
 
     if ((Size == 0) || !AuditRange (Map, Tree, &Lines, Label, "MEMRSV", "(stub removes)",
                                    Start, Start + Size, EfiReservedMemoryType)) {
       return FALSE;
     }
+  }
+
+  if ((Label == NULL) && (Tree->Dynamic == 1) && Tree->Rpc.Matches) {
+    FindWindow (Map, &Windows, &Tree->Rpc);
   }
 
   return TRUE;
@@ -445,8 +603,10 @@ Summary (IN CONST CHAR16 *Label, IN CONST TREE *Tree)
 
   DiagPrint (L"%s RAM tuples=%u IPC SHM=%s BOOT INFO=%s\r\n", Label, (UINT32)Tree->Banks,
              Names[Tree->Cover[0]], Names[Tree->Cover[1]]);
-  DiagPrint (L"%s fixed=%u dynamic=%u MEMRSV=%u map errors=%u\r\n",
-             Label, Tree->Fixed, Tree->Dynamic, Tree->MemRsv, Tree->Errors);
+  DiagPrint (L"%s fixed=%u dynamic=%u MEMRSV=%u map errors=%u fastrpc=%s\r\n",
+             Label, Tree->Fixed, Tree->Dynamic, Tree->MemRsv, Tree->Errors,
+             (Tree->Dynamic != 1) ? L"COUNT" : !Tree->Rpc.Matches ? L"CONSTRAINTS" :
+             Tree->Rpc.Found ? L"FIT" : L"NO-FIT");
 }
 
 // Match the Linux reader's DT layout before using the pinned Umi ramoops lib.
@@ -539,9 +699,8 @@ ListRanges (IN CONST MAP *Map, TREE *Abl, TREE *Efi, BOOLEAN SameBytes)
   return TRUE;
 }
 
-EFI_STATUS
-EFIAPI
-UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
+STATIC EFI_STATUS
+RunAudit (IN EFI_SYSTEM_TABLE *SystemTable, IN BOOLEAN ForBoot)
 {
   MAP                Map = { 0 };
   RELAY_CHECK        Ipc = { 0 }, Boot = { 0 };
@@ -554,16 +713,18 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   BOOLEAN            SameBytes, IpcReserved, BootReserved, Passed, RelayReady;
   CONST CHAR16       *AblState, *EfiState;
 
-  (VOID)ImageHandle;
   DiagConsoleStart ();
-  DiagPrint (L"UMI_FDT_AUDIT v3 - read only, no Linux launch\r\n");
+  DiagPrint (ForBoot ? L"UMI_EFI_RAM2 - pre-start FDT audit\r\n" :
+                       L"UMI_FDT_AUDIT v4 - read only, no Linux launch\r\n");
   if (!ReadMap (&Map)) {
     DiagPrint (L"Cannot bound FDT reads: EFI memory map unavailable.\r\n");
     if (Map.Map != NULL) {
       gBS->FreePool (Map.Map);
     }
 
-    NextPage ();
+    if (!ForBoot) {
+      NextPage ();
+    }
     DiagConsoleStop ();
     return EFI_DEVICE_ERROR;
   }
@@ -614,10 +775,25 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   BootReserved = CheckPages (&Map, mTargets[1].Start, mTargets[1].End, EfiReservedMemoryType, &Boot);
   Passed = (Matches == 1) && SameBytes && (Abl.Data != Efi.Data) && Abl.ValidRanges && Efi.ValidRanges &&
            (Abl.Errors == 0) && (Efi.Errors == 0) &&
+           Abl.Rpc.Found && Efi.Rpc.Found &&
            (Abl.Banks > 0) && (Efi.Cover[0] == NoMap) && (Efi.Cover[1] == NoMap) && IpcReserved && BootReserved;
+  if (ForBoot) {
+    // The first handoff targets only the measured CSOT layout. Require
+    // the same ramoops protections even though this app never writes it.
+    Passed = Passed && (Abl.Banks == 3) && (Abl.Fixed == 21) && (Abl.MemRsv == 0) &&
+             (RelayTreeError (&Abl) == NULL) &&
+             CheckPages (&Map, 0xB0000000ULL, 0xB0400000ULL, EfiReservedMemoryType, &Boot);
+  }
+
   DiagPrint (L"EFI reserved pages: IPC SHM=%s BOOT INFO=%s\r\n",
              IpcReserved ? L"yes" : L"no", BootReserved ? L"yes" : L"no");
   DiagPrint (L"Umi FDT handoff audit: %s\r\n", Passed ? L"PASS" : L"INCOMPLETE");
+  if (ForBoot) {
+    DiagConsoleStop ();
+    gBS->FreePool (Map.Map);
+    return Passed ? EFI_SUCCESS : EFI_UNSUPPORTED;
+  }
+
   if (Matches > 1) {
     DiagPrint (L"Duplicate EFI entries: comparison is only for the first.\r\n");
   }
@@ -660,4 +836,18 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DiagConsoleStop ();
   gBS->FreePool (Map.Map);
   return EFI_SUCCESS;
+}
+
+EFI_STATUS
+AuditLinuxHandoff (VOID)
+{
+  return RunAudit (gST, TRUE);
+}
+
+EFI_STATUS
+EFIAPI
+UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
+{
+  (VOID)ImageHandle;
+  return RunAudit (SystemTable, FALSE);
 }

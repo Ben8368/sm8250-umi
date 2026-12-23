@@ -1,0 +1,51 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiLinuxBoot
+  FILE_GUID = 5D56CFC7-2134-4C9E-9261-EE54374F1FAC
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT = UmiBootMain
+
+[Sources]
+  UmiLinuxBoot.c
+  LinuxBoot.h
+  LinuxBoot.c
+  LinuxTree.c
+  LinuxFdtDiag.c
+  LandscapeConsole.c
+  LandscapeConsole.h
+  RelayBoard.c
+  RelayBoard.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DevicePathLib
+  FdtLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  HobLib
+  PrintLib
+
+[Guids]
+  gFdtTableGuid
+  gEfiHobListGuid
+  gSiliciumEntryArgHobGuid
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiLoadFile2ProtocolGuid
+  gEfiLoadedImageProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiHiiFontProtocolGuid
