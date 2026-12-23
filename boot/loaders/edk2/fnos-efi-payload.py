@@ -33,7 +33,8 @@ def payload(boot, expected_sha, root_uuid):
             or 'rootfstype=btrfs' not in args or 'rootflags=subvolid=5' not in args
             or any(arg.startswith(('rdinit=', 'init=')) for arg in args)):
         raise ValueError('expected a native Btrfs root boot command line')
-    args[args.index(roots[0])] = f'root=UUID={root_uuid}'
+    if roots[0] != f'root=UUID={root_uuid}':
+        raise ValueError('requested root UUID differs from the native boot image')
     image = gzip.decompress(kernel)
     TOOLS['linux_image'](image)
     if len(image) + len(initrd) >= TOOLS['FAT_BYTES']:

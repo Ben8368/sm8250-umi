@@ -245,6 +245,7 @@ def main() -> int:
         payload_header = native["header"](image, initrd, cmdline, args.runtime_reset, args.fnos_esp_uuid)
         if args.umi_ufs_handoff_identity and args.fnos_esp_uuid:
             payload_header += "#define UMI_UFS_PROBE 1\n"
+        inputs["fnos_boot_sha256"] = args.fnos_boot_sha256
         inputs["fnos_efi_generator"] = sha256(native_path)
         inputs["linux_efi_payload"] = native["TOOLS"]["payload_id"](image, initrd)
         inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()

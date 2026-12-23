@@ -150,7 +150,7 @@ with `UMI_EFI_RUNTIME_RESET=1` for the build. Pass `--fnos-boot`,
 `--fnos-boot-sha256`, `--fnos-root-uuid`, and `--runtime-reset` to packaging
 and readback. The input is a locally built native Android v2 boot image. Its
 kernel and initramfs are extracted without modifying the initramfs. The Btrfs
-UUID in the boot command line is replaced with the supplied target UUID.
+UUID in the boot command line must match the supplied target UUID.
 The default launcher accepts the read-only Umi RAM device. Booting the real
 root requires an authorized temporary boot and compatible kernel modules.
 No fnOS userland is distributed with the repository.

@@ -161,6 +161,8 @@ def main():
     native_inputs = (args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
     if any(native_inputs) and not all(native_inputs):
         parser.error('all three fnOS inputs are required')
+    if args.fnos_esp_uuid and args.umi:
+        parser.error('use package-fnos-esp.py for a physical ESP launcher')
     if args.fnos_esp_uuid and not args.fnos_boot:
         parser.error('--fnos-esp-uuid requires fnOS inputs')
     if args.fnos_boot and (args.stage or args.kernel_evidence or args.busybox_deb or not args.runtime_reset
