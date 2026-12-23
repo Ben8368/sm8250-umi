@@ -132,6 +132,37 @@ Set V4 to the [handset-tested v4 recorder](../../../docs/xiaomi-umi/evidence/uef
 
 The default generic probe uses `efi=debug,noruntime`. The USB report includes the final EFI descriptors, the FDT map size and descriptor size, the live FDT `/reserved-memory` tuples, and `/proc/iomem` between `UMI_EFI_MEMORY_BEGIN` and `UMI_EFI_MEMORY_END`. Match the descriptor count to map size divided by descriptor size before comparing against the fixed FDT reservations.
 
+#### Test EFI runtime shutdown
+
+Set `UMI_EFI_RUNTIME_RESET=1` and `UMI_EFI_RUNTIME_SHUTDOWN=1` with the
+generic kernel evidence and pinned BusyBox inputs. Pass `--runtime-reset
+--runtime-shutdown` to both packaging and readback. The probe requests poweroff
+after 35 seconds only when the EFI and fallback trace probes can be armed.
+Use `verify-runtime-shutdown.py LOG` on the QEMU serial log or recovered
+ramoops console. It requires EFI reset type 2 and rejects the PSCI fallback.
+Physical power state must be observed separately. A successful test powers the
+handset off and requires a physical power-on to recover. Never flash this probe.
+
+#### Boot the native fnOS initramfs through EFI
+
+Set `UMI_EFI_FNOS_BOOT`, `UMI_EFI_FNOS_SHA256`, and `UMI_EFI_FNOS_ROOT_UUID`
+with `UMI_EFI_RUNTIME_RESET=1` for the build. Pass `--fnos-boot`,
+`--fnos-boot-sha256`, `--fnos-root-uuid`, and `--runtime-reset` to packaging
+and readback. The input is a locally built native Android v2 boot image. Its
+kernel and initramfs are extracted without modifying the initramfs. The Btrfs
+UUID in the boot command line is replaced with the supplied target UUID.
+The default launcher accepts the read-only Umi RAM device. Booting the real
+root requires an authorized temporary boot and compatible kernel modules.
+No fnOS userland is distributed with the repository.
+
+For the experimental ESP launcher, set `UMI_EFI_FNOS_ESP_UUID` at build time and
+pass the same `--fnos-esp-uuid` to packaging. `package-fnos-esp.py` creates a new
+local GPT disk image with a FAT32 ESP and verifies its contents. The launcher
+requires the matching GPT partition signature. Use `--virt` for the QEMU
+launcher. The Umi firmware still lacks a UFS DXE driver and a physical ESP boot
+selection path. Persistent installation and OTA kernel selection remain
+unverified. The RAM image must not be flashed as an installation image.
+
 #### Test EFI runtime reset
 
 Set `UMI_EFI_RUNTIME_RESET=1` for the generic firmware build and pass `--runtime-reset` to each packaging and readback command above. The Umi wrapper keeps the recorder's BootShim and DTB and takes the new FD from the build's `SHA256SUMS`. The generated profile binds `UmiRuntimeResetLib` to `ResetSystemRuntimeDxe`. At ReadyToBoot it publishes seven 4 KiB MMIO pages for the reset path, including the two SPMI channel-map pages and the primary PON read and write channels. With an identity map the library uses the published physical addresses. At a virtual-address-change event it converts each page independently. A failed publication or conversion leaves runtime access disabled in this library.
@@ -160,7 +191,8 @@ probe generation and guard tests. Check a captured QEMU serial log or recovered
 ramoops console with `python3 -B boot/loaders/edk2/verify-runtime-warm.py LOG`.
 The checker covers the recorded request and EFI entry, with no recorded Linux
 fallback. Confirm the physical outcome separately. This candidate requires separate device
-authorization for a temporary Fastboot boot. EFI shutdown remains untested.
+authorization for a temporary Fastboot boot. EFI shutdown is covered separately
+in the [Umi shutdown and fnOS run](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md).
 The [host run](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/host.md)
 records the QEMU result. The [Umi run](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)
 recorded EFI type 1 and returned to the installed system.
@@ -257,9 +289,9 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 | UEFI splash and firmware boot menu landscape | Passed on the CSOT handset via temporary boot: photos confirm the Project Silicium splash and the boot device menu upright in landscape. |
 | Memory map | [7.3.10 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reported 76 final EFI descriptors, matching types across all 21 fixed DT tuples, and a 32 MiB dynamic fastrpc pool at 0xde000000. Physical MEMRSV coverage remains open |
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
-| Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1 and reported over USB ACM with efi=noruntime. [QEMU virt](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/README.md) covered the outer FAT fixture. fnOS boot through EFI remains open |
-| EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) and [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) RAM candidates returned Umi CSOT to the installed system. Shutdown remains open |
-| UFS DXE / block I/O / ESP / GRUB | Not implemented |
+| Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1. [Native fnOS](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) mounted its root and entered systemd over EFI |
+| EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md), [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) and [shutdown](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) were tested on Umi CSOT |
+| UFS DXE / block I/O / ESP / GRUB | ESP launcher and file-only GPT fixture tested on QEMU; Umi UFS DXE and physical ESP selection remain unimplemented |
 | Persistent install and OTA kernel selection | Not implemented |
 
 The official ARM ISO inspection is recorded in [the ISO audit](../../../docs/xiaomi-umi/uefi/official-arm-iso-audit.md). It has an ARM64 EFI installer, but no Xiaomi Umi DTB and is not Umi boot evidence.

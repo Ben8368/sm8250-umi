@@ -248,7 +248,7 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
 
   if (!EFI_ERROR (Status)) {
     Stage = L"StartImage returned";
-    Print (L"EFI_RAM2 StartImage rdinit=/umi-efi\r\n");
+    Print (L"EFI_RAM2 StartImage\r\n");
     KernelBase = Image->ImageBase;
     KernelSize = Image->ImageSize;
     Status = gBS->StartImage (Child, NULL, NULL);

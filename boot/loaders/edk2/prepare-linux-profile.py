@@ -127,13 +127,27 @@ def main() -> int:
     parser.add_argument("--busybox-deb", type=Path, help="pinned Ubuntu ARM64 busybox-static package")
     parser.add_argument("--runtime-reset", action="store_true", help="enable the Umi EFI runtime reset candidate")
     parser.add_argument("--runtime-warm", action="store_true", help="prepare a warm reset probe")
+    parser.add_argument("--runtime-shutdown", action="store_true", help="prepare an EFI shutdown probe")
+    parser.add_argument("--fnos-boot", type=Path, help="native fnOS Android boot image")
+    parser.add_argument("--fnos-boot-sha256", help="expected native boot image SHA-256")
+    parser.add_argument("--fnos-root-uuid", help="UUID of the intended Btrfs root")
+    parser.add_argument("--fnos-esp-uuid", help="restrict the native launcher to this GPT partition UUID")
     args = parser.parse_args()
     if bool(args.kernel_evidence) != bool(args.busybox_deb):
         parser.error("--kernel-evidence and --busybox-deb are required together")
-    if args.runtime_reset and not args.kernel_evidence:
-        parser.error("--runtime-reset requires the generic kernel inputs")
+    if any((args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)) and not all(
+            (args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)):
+        parser.error("all three fnOS inputs are required")
+    if args.fnos_boot and (args.kernel_evidence or not args.runtime_reset or args.runtime_warm or args.runtime_shutdown):
+        parser.error("fnOS requires runtime reset and excludes generic probe inputs")
+    if args.fnos_esp_uuid and not args.fnos_boot:
+        parser.error("--fnos-esp-uuid requires fnOS inputs")
+    if args.runtime_reset and not (args.kernel_evidence or args.fnos_boot):
+        parser.error("--runtime-reset requires generic kernel or fnOS inputs")
     if args.runtime_warm and not args.runtime_reset:
         parser.error("--runtime-warm requires --runtime-reset")
+    if args.runtime_shutdown and (not args.runtime_reset or args.runtime_warm):
+        parser.error("--runtime-shutdown requires --runtime-reset and excludes --runtime-warm")
     source = args.source.resolve(strict=True)
     lock_path = Path(__file__).with_name("source-lock.json")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -192,9 +206,17 @@ def main() -> int:
     if args.kernel_evidence:
         payload = runpy.run_path(str(Path(__file__).with_name("linux-efi-payload.py")))
         image, initrd = payload["generic_payload"](args.kernel_evidence, args.busybox_deb,
-                                                  args.runtime_reset, args.runtime_warm)
+                                                  args.runtime_reset, args.runtime_warm, args.runtime_shutdown)
         payload_header = payload["payload_header"](image, initrd, args.runtime_reset)
         inputs["linux_efi_payload"] = payload["payload_id"](image, initrd)
+        inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()
+    if args.fnos_boot:
+        native_path = Path(__file__).with_name("fnos-efi-payload.py")
+        native = runpy.run_path(str(native_path))
+        image, initrd, cmdline = native["payload"](args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
+        payload_header = native["header"](image, initrd, cmdline, args.runtime_reset, args.fnos_esp_uuid)
+        inputs["fnos_efi_generator"] = sha256(native_path)
+        inputs["linux_efi_payload"] = native["TOOLS"]["payload_id"](image, initrd)
         inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()
     if args.runtime_reset:
         reset_helper = Path(__file__).with_name("prepare-runtime-reset.py")
@@ -401,6 +423,10 @@ def main() -> int:
         "profile": "umiLinux",
         "runtime_reset": args.runtime_reset,
         "runtime_warm": args.runtime_warm,
+        "runtime_shutdown": args.runtime_shutdown,
+        "fnos_boot_sha256": args.fnos_boot_sha256,
+        "fnos_root_uuid": args.fnos_root_uuid,
+        "fnos_esp_uuid": args.fnos_esp_uuid,
         "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
         "device_dtb_sha256": device_dtb_sha256,

@@ -56,9 +56,28 @@ def warm_restart_script(script):
     return script.replace(old, new).replace(timer, warm + b'\n' + timer)
 
 
-def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime_warm=False):
+def shutdown_script(script):
+    old = (b"    log 'restart deadline reached; rebooting to the installed system'\n"
+           b"    reboot -f -n\n"
+           b"    log 'reboot returned; trying sysrq-trigger'\n"
+           b"    printf 'b\\n' >/proc/sysrq-trigger")
+    timer = b'# Independent of configfs, serial logging and root device presence.'
+    if script.count(old) != 1 or script.count(timer) != 1:
+        raise ValueError('unexpected RAM probe shutdown block')
+    new = (b"    if request_efi_shutdown; then\n"
+           b"        poweroff -f -n\n"
+           b"        log 'EFI_SHUTDOWN poweroff returned'\n"
+           b"    fi")
+    helper = (HERE / 'efi-runtime-shutdown.sh').read_bytes()
+    return script.replace(old, new).replace(timer, helper + b'\n' + timer)
+
+
+def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime_warm=False,
+                   runtime_shutdown=False):
     if runtime_warm and not runtime_reset:
         raise ValueError('warm reset requires the EFI runtime reset candidate')
+    if runtime_shutdown and (not runtime_reset or runtime_warm):
+        raise ValueError('shutdown requires runtime reset and excludes warm reset')
     lock = json.loads((HERE / 'source-lock.json').read_text())['generic_probe_busybox']
     if sha256(deb.read_bytes()).hexdigest() != lock['sha256']:
         raise ValueError('expected the pinned Ubuntu ARM64 busybox-static .deb')
@@ -78,12 +97,16 @@ def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime
     script = script.replace(b'*-csot-sm8250)', b'*-csot-sm8250|*-csot-generic)')
     if runtime_warm:
         script = warm_restart_script(script)
+    if runtime_shutdown:
+        script = shutdown_script(script)
     entry = runpy.run_path(str(ABL / 'make-ram-probe.py'))['newc_entry']
     files = [('bin', 0o40755, b''), ('bin/busybox', 0o100755, busybox),
              ('umi-efi', 0o100755, script)]
     files.extend((f'bin/{name}', 0o120777, b'busybox') for name in
                  ('sh', 'mkdir', 'mount', 'uname', 'sleep', 'reboot', 'readlink',
                   'cat', 'blkid', 'ln', 'dmesg', 'od'))
+    if runtime_shutdown:
+        files.append(('bin/poweroff', 0o120777, b'busybox'))
     files.append(('TRAILER!!!', 0, b''))
     compressed = BytesIO()
     with gzip.GzipFile(fileobj=compressed, mode='wb', mtime=0) as archive:
@@ -92,7 +115,7 @@ def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime
     return compressed.getvalue()
 
 
-def generic_payload(evidence, deb, runtime_reset=False, runtime_warm=False):
+def generic_payload(evidence, deb, runtime_reset=False, runtime_warm=False, runtime_shutdown=False):
     profile = recorded_file(evidence, 'profile')
     pin = recorded_file(evidence, 'kernel-source.tsv').decode('ascii')
     match = re.fullmatch(r'(7\.3\.(?:0|[1-9][0-9]*))\t([0-9a-f]{40})\n', pin)
@@ -106,7 +129,8 @@ def generic_payload(evidence, deb, runtime_reset=False, runtime_warm=False):
     recorded_file(evidence, 'kernel/SHA256SUMS')
     image = recorded_file(evidence / 'kernel', 'arch/arm64/boot/Image')
     linux_image(image)
-    initrd = generic_initrd(deb, version, commit, sha256(image).hexdigest(), runtime_reset, runtime_warm)
+    initrd = generic_initrd(deb, version, commit, sha256(image).hexdigest(), runtime_reset, runtime_warm,
+                            runtime_shutdown)
     if len(image) + len(initrd) >= FAT_BYTES:
         raise ValueError('kernel and initramfs exceed the RAM FAT capacity')
     return image, initrd

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Exercise native fnOS EFI payload validation using synthetic boot images."""
+import gzip
+from hashlib import sha256
+from pathlib import Path
+import runpy
+import struct
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+NATIVE = runpy.run_path(str(HERE / 'fnos-efi-payload.py'))
+PACK = runpy.run_path(str(NATIVE['PACKER']))
+ROOT = '12345678-1234-5678-9abc-123456789abc'
+
+
+def fixture(cmdline):
+    header = bytearray(4096)
+    header[:8] = b'ANDROID!'
+    struct.pack_into('<10I', header, 8, 0, 0x8000, 0, 0x1000000, 0, 0, 0, 4096, 2, 0)
+    struct.pack_into('<IQIIQ', header, 1632, 0, 0, 1660, 0, 0x1f00000)
+    image = bytearray(256)
+    image[:2] = b'MZ'
+    image[56:60] = b'ARMd'
+    struct.pack_into('<I', image, 60, 64)
+    image[64:70] = b'PE\0\0\x64\xaa'
+    image[88:90] = b'\x0b\x02'
+    image[156:158] = b'\x0a\0'
+    return PACK['pack_boot'](header, gzip.compress(image, mtime=0), gzip.compress(b'initrd', mtime=0),
+                             b'\xd0\x0d\xfe\xed' + bytes(36), cmdline.encode())
+
+
+class NativePayloadTest(unittest.TestCase):
+    def test_native_payload(self):
+        cmd = f'console=tty0 root=UUID={ROOT} rootfstype=btrfs rootflags=subvolid=5 rootwait'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'boot.img'
+            data = fixture(cmd)
+            path.write_bytes(data)
+            digest = sha256(data).hexdigest()
+            image, initrd, options = NATIVE['payload'](path, digest, ROOT)
+            self.assertEqual(options, cmd)
+            self.assertEqual(gzip.decompress(initrd), b'initrd')
+            header = NATIVE['header'](image, initrd, options, True)
+            self.assertIn('#define FNOS_EFI 1', header)
+            self.assertIn('console=ttyAMA0 root=UUID=', header)
+            esp = NATIVE['header'](image, initrd, options, True, ROOT)
+            self.assertIn('#define FNOS_ESP 1', esp)
+            self.assertIn('0x78, 0x56, 0x34, 0x12', esp)
+            with self.assertRaises(ValueError):
+                NATIVE['header'](image, initrd, options, True, 'invalid')
+            with self.assertRaises(ValueError):
+                NATIVE['payload'](path, '0' * 64, ROOT)
+            with self.assertRaises(ValueError):
+                NATIVE['payload'](path, digest, 'invalid')
+
+    def test_reject_probe_and_non_btrfs(self):
+        for suffix in ('rdinit=/umi-efi', 'init=/bin/sh'):
+            data = fixture(f'root=UUID={ROOT} rootfstype=btrfs rootflags=subvolid=5 {suffix}')
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'boot.img'
+                path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    NATIVE['payload'](path, sha256(data).hexdigest(), ROOT)
+
+
+if __name__ == '__main__':
+    unittest.main()

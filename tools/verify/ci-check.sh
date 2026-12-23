@@ -35,6 +35,9 @@ python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_b
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_webdav_transports.py
 python3 -B boot/loaders/edk2/test-fdt-replay.py
 python3 -B boot/loaders/edk2/test-runtime-warm.py
+python3 -B boot/loaders/edk2/test-runtime-shutdown.py
+python3 -B boot/loaders/edk2/test-fnos-efi-payload.py
+python3 -B boot/loaders/edk2/test-fnos-esp.py
 bash distributions/fnos/scripts/tests/test_kernel_patches.sh
 bash distributions/fnos/scripts/tests/test-serial-enrollment.sh
 bash distributions/fnos/scripts/tests/test-charge-limit.sh
