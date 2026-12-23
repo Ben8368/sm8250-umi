@@ -1,0 +1,29 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiSmmuSurveyDxe
+  FILE_GUID = 795CCF0A-37B9-4D3F-8F82-4394C0DCE467
+  MODULE_TYPE = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT = UmiSmmuSurveyEntry
+
+[Sources]
+  UmiSmmuSurveyDxe.c
+  UmiSmmuSurvey.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  DxeServicesTableLib
+  IoLib
+  DebugLib
+
+[Protocols]
+  gEfiCpuArchProtocolGuid
+
+[Depex]
+  gEfiCpuArchProtocolGuid

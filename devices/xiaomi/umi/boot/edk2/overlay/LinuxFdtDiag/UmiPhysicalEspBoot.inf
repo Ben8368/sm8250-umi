@@ -1,0 +1,60 @@
+## @file
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiPhysicalEspBoot
+  FILE_GUID = 630183D1-4656-43B5-8B4A-F3D357B9066A
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT = PhysicalEspBootMain
+
+[Sources]
+  UmiPhysicalEspBoot.c
+  UmiUfsProbe.h
+  PhysicalEsp.h
+  LinuxEsp.h
+  LinuxBoot.h
+  LinuxPayload.h
+  LinuxBoot.c
+  LinuxTree.c
+  LinuxFdtDiag.c
+  LandscapeConsole.c
+  LandscapeConsole.h
+  RelayBoard.c
+  RelayBoard.h
+  UmiBoardMemory.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  FdtLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+  HobLib
+  PrintLib
+
+[Guids]
+  gFdtTableGuid
+  gEfiHobListGuid
+  gSiliciumEntryArgHobGuid
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiLoadFile2ProtocolGuid
+  gEfiLoadedImageProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiHiiFontProtocolGuid

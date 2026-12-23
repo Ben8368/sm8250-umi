@@ -6,19 +6,16 @@
 #include <Library/UefiLib.h>
 
 STATIC EFI_STATUS
-CheckNativeEsp (EFI_HANDLE Device)
+CheckNativeEspPath (EFI_DEVICE_PATH_PROTOCOL *Path)
 {
   STATIC CONST UINT8 Expected[16] = FNOS_ESP_SIGNATURE;
-  EFI_DEVICE_PATH_PROTOCOL *Path;
   HARDDRIVE_DEVICE_PATH    *Partition;
   UINTN                    Count, Matches;
 
-  Path = DevicePathFromHandle (Device);
   Matches = 0;
   for (Count = 0; Path != NULL && Count < 256; Count++) {
     if (IsDevicePathEnd (Path)) {
       if (Matches == 1) {
-        Print (L"EFI_ESP accepted GPT partition\r\n");
         return EFI_SUCCESS;
       }
       return EFI_UNSUPPORTED;
@@ -44,4 +41,5 @@ CheckNativeEsp (EFI_HANDLE Device)
   }
   return EFI_COMPROMISED_DATA;
 }
+
 #endif
