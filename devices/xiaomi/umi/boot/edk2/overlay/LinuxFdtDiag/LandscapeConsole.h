@@ -15,6 +15,7 @@ typedef struct {
 extern BOOLEAN (*gDiagSeal)(CONST RELAY_CHECK *Check, BOOLEAN Complete);
 
 VOID DiagConsoleStart (VOID);
+EFI_STATUS AuditLinuxHandoff (VOID);
 VOID DiagConsolePage (VOID);
 VOID DiagConsoleStop (VOID);
 VOID EFIAPI DiagPrint (IN CONST CHAR16 *Format, ...);

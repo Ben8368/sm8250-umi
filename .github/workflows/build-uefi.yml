@@ -21,15 +21,20 @@ jobs:
         run: |
           tools/source/fetch.sh edk2 "$RUNNER_TEMP/edk2"
           sudo apt-get update -qq
-          sudo apt-get install -y dosfstools mtools libfdt-dev device-tree-compiler qemu-system-arm qemu-efi-aarch64
+          sudo apt-get install -y python3-venv dosfstools mtools libfdt-dev device-tree-compiler qemu-system-arm qemu-efi-aarch64
+          python3 -m venv "$RUNNER_TEMP/uefi-venv"
+          source "$RUNNER_TEMP/uefi-venv/bin/activate"
           (cd "$RUNNER_TEMP/edk2" && ./setup_env.sh -p apt)
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          python3 -m pip freeze > "$RUNNER_TEMP/uefi-requirements.txt"
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - name: Build and verify Linux-only firmware (not Linux boot)
         run: |
           tools/build/uefi.sh "$RUNNER_TEMP/edk2" "$RUNNER_TEMP/umi-uefi"
           tools/verify/image.sh uefi "$RUNNER_TEMP/umi-uefi"
           (cd "$RUNNER_TEMP/umi-uefi" && sha256sum -c SHA256SUMS)
           python3 -B boot/loaders/edk2/test-relay-board.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-fdt-reservations.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-linux-boot.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-fdt-replay.py
       - name: Exercise EFI diagnostics in QEMU virt (not Umi or Linux boot)
         run: |
@@ -41,6 +46,7 @@ jobs:
         with:
           name: umi-uefi-audit-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/uefi-requirements.txt
             ${{ runner.temp }}/umi-uefi/*.log
             ${{ runner.temp }}/umi-uefi/overlay-manifest.json
             ${{ runner.temp }}/umi-uefi/SHA256SUMS

@@ -158,6 +158,7 @@ def main() -> int:
     publisher = "UmiFdtPublishDxe"
     publisher_inf = f"umiLinuxPkg/Drivers/{publisher}/{publisher}.inf"
     landscape = overlay / "UmiGraphicsConsole"
+    reservations = overlay / "MemoryMapLib/LinuxReservedMemory.inc"
     device_dtb_source = Path(__file__).resolve().parents[3] / "devices/xiaomi/umi/boot/abl/baseline/armbian-baseline-umi-csot.dtb"
     if not device_dtb_source.is_file() or sha256(device_dtb_source) != device_dtb_sha256:
         raise SystemExit(f"missing or mismatched pinned Umi device DTB: {device_dtb_source}")
@@ -165,6 +166,7 @@ def main() -> int:
         "generator": sha256(Path(__file__)),
         "source_lock": sha256(lock_path),
         "device_dtb": device_dtb_sha256,
+        "memory_reservations": sha256(reservations),
         **{f"{app}/{path.name}": sha256(path)
            for app in (*apps, landscape.name, publisher) for path in sorted((overlay / app).iterdir())},
     }
@@ -272,10 +274,11 @@ def main() -> int:
         stream.write("  umiLinuxPkg/Application/LinuxMemoryMapDiag/LinuxMemoryMapDiag.inf\n")
         # The board's default DebugLib constructs a ramoops-backed serial port.
         # Do not let the standalone read-only audit initialize or write it.
-        stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/LinuxFdtDiag.inf {\n"
-                     "    <LibraryClasses>\n"
-                     "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
-                     "  }\n")
+        for app in ("LinuxFdtDiag", "UmiLinuxBoot", "VirtLinuxBoot"):
+            stream.write(f"  umiLinuxPkg/Application/LinuxFdtDiag/{app}.inf {{\n"
+                         "    <LibraryClasses>\n"
+                         "      DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf\n"
+                         "  }\n")
 
         stream.write("  umiLinuxPkg/Application/LinuxFdtDiag/UmiFdtRelay.inf {\n"
                      "    <LibraryClasses>\n"
@@ -302,6 +305,13 @@ def main() -> int:
     for name, base, size in (("IPC SHM", "0x805d0000", "0x20000"), ("BOOT INFO", "0x80700000", "0x100000")):
         row = f'{{"{name}", {base}, {size}, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN}}'
         replace_once(memory_map, row, row.replace("BsData", "Reserv"))
+    shutil.copy2(reservations, memory_map.with_name(reservations.name))
+    declaration = "STATIC EFI_MEMORY_REGION_DESCRIPTOR gMemoryDescriptor[] = {\n"
+    replace_once(memory_map, declaration, declaration + '#include "LinuxReservedMemory.inc"\n')
+    # A fixed reservation without no-map must stay allocated until exit.
+    # MEM_RES alone would still produce type 0 regardless of MemoryType.
+    dfps = '{"Display DFPS", 0x9e300000, 0x100000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN}'
+    replace_once(memory_map, dfps, dfps.replace("MEM_RES", "SYS_MEM").replace("Reserv,", "BsData,"))
     memory = memory_map.read_text(encoding="utf-8")
     for old, new in (
         ("Darwin High RAM", "Linux High RAM (experimental)"),

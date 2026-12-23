@@ -20,7 +20,7 @@ def call(*args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
 
 
-def prepare(app, work, extra_ranges=0):
+def prepare(app, work, extra_ranges=0, *, bad_alignment=False):
     dtb, dts, fat = (work / name for name in ('virt.dtb', 'fixture.dts', 'diag.fat'))
     call(*QEMU, '-machine', f'dumpdtb={dtb}', '-nographic', '-nodefaults')
     tree = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', dtb], text=True)
@@ -31,12 +31,23 @@ def prepare(app, work, extra_ranges=0):
         ranges;
         ipc@805d0000 { reg = <0 0x805d0000 0 0x20000>; no-map; };
         boot-info@80700000 { reg = <0 0x80700000 0 0x100000>; reusable; };
+        buffer@81001000 { reg = <0 0x81001000 0 0x1000>; };
+        cma@81100000 { reg = <0 0x81100000 0 0x100000>; linux,cma-default; reusable; };
+        fastrpc {
+            compatible = "shared-dma-pool";
+            size = <0 0x2000000>;
+            alignment = <0 0x400000>;
+            alloc-ranges = <0 0 0 0xffffffff>;
+            reusable;
+        };
         disabled@80700000 { reg = <0 0x80700000 0 0x100000>; no-map; status = "disabled"; };
     };
 '''
+    if bad_alignment:
+        fixture = fixture.replace('alignment = <0 0x400000>', 'alignment = <0 0x200000>')
     extra = '\n'.join(
-        f'        page-test@{0x81000000 + i * 4096:x} '
-        f'{{ reg = <0 0x{0x81000000 + i * 4096:x} 0 0x1000>; }};'
+        f'        page-test@{0x82000000 + i * 4096:x} '
+        f'{{ reg = <0 0x{0x82000000 + i * 4096:x} 0 0x1000>; }};'
         for i in range(extra_ranges)
     )
     if extra:
@@ -56,7 +67,7 @@ def prepare(app, work, extra_ranges=0):
 
 def run(app, firmware, evidence, *, relay=False):
     with tempfile.TemporaryDirectory() as temp:
-        dtb, fat = prepare(app, Path(temp))
+        dtb, fat = prepare(app, Path(temp), bad_alignment=relay)
         qemu = subprocess.Popen([
             *QEMU, '-bios', str(firmware), '-dtb', str(dtb), '-nographic', '-monitor', 'none',
             '-drive', f'if=none,file={fat},format=raw,readonly=on,id=diag',
@@ -67,7 +78,7 @@ def run(app, firmware, evidence, *, relay=False):
             with selectors.DefaultSelector() as sel:
                 sel.register(qemu.stdout, selectors.EVENT_READ)
                 deadline = time.monotonic() + 60
-                continued = False
+                prompts = [b'Press any key for ranges.', b'Press any key for more ranges.']
                 while time.monotonic() < deadline:
                     if not sel.select(1):
                         continue
@@ -76,10 +87,10 @@ def run(app, firmware, evidence, *, relay=False):
                         break
                     log.extend(data)
                     text = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', log)
-                    if not continued and b'Press any key for ranges.' in text:
+                    if prompts and prompts[0] in text:
                         qemu.stdin.write(b' ')
                         qemu.stdin.flush()
-                        continued = True
+                        prompts.pop(0)
                     if b'End of read-only audit.' in text:
                         break
         finally:
@@ -89,20 +100,35 @@ def run(app, firmware, evidence, *, relay=False):
 
         text = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', log)
         for expected in (
-            b'UMI_FDT_AUDIT v2', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
+            b'UMI_FDT_AUDIT v4', b'no entry-argument HOB', b'EFI FDT GUID entries=1',
             b'Comparison: unavailable', b'Umi FDT handoff audit: INCOMPLETE', b'IPC SHM=no-map BOOT INFO=none',
             b'NOMAP 00000000805D0000..00000000805F0000',
             b'REUSE 0000000080700000..0000000080800000', b'(stub removes)',
-            b'End of read-only audit.',
+            b'EFI fixed=4 dynamic=1 MEMRSV=1 map errors=5',
+            b'M1-gap@805D0000', b'M1-gap@80700000', b'M1-gap@81001000',
+            b'CMA+REUSE 0000000081100000', b'M1-gap@81100000',
+            b'DYNAMIC REUSE size=2000000', b'End of read-only audit.',
+            b'fastrpc=CONSTRAINTS' if relay else b'fastrpc=FIT',
+            b'align=200000' if relay else b'align=400000', b'alloc-base=0 span=FFFFFFFF',
         ):
             if expected.lower() not in text.lower():
                 raise SystemExit(f'missing {expected!r}; see {evidence}')
+        candidate = re.search(rb'EFI candidate \[([0-9a-f]+),([0-9a-f]+)\) only, not allocated', text, re.I)
         if relay:
+            if b'EFI candidate' in text:
+                raise SystemExit(f'unexpected fit with changed alignment; see {evidence}')
             # virt has neither an ABL tree nor RAM at 0xb0000000. The range
             # listing and transcript must still finish without touching ramoops.
             if (b'USB replay NOT saved: T1-ABL-ranges M1-gap R0 L0' not in text or
                     b'EFI page=B0000000'.lower() not in text.lower() or b'USB replay ID ' in text):
                 raise SystemExit(f'unexpected relay guard result; see {evidence}')
+        elif candidate:
+            start, end = (int(value, 16) for value in candidate.groups())
+            if not (0x40000000 <= start < end <= 0x60000000 and start % 0x400000 == 0
+                    and end - start == 0x2000000):
+                raise SystemExit(f'invalid virt candidate; see {evidence}')
+        else:
+            raise SystemExit(f'missing virt candidate; see {evidence}')
         if b'disabled@80700000' in text:
             raise SystemExit(f'disabled reservation was reported; see {evidence}')
     print('PASS: standalone EFI execution, missing ABL HOB, EFI FDT, reservation controls')
@@ -160,7 +186,7 @@ def run_landscape(app, firmware, evidence):
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp, (evidence / 'serial.log').open('wb') as serial:
         work = Path(temp)
-        dtb, fat = prepare(app, work, extra_ranges=8)
+        dtb, fat = prepare(app, work, extra_ranges=6)
         endpoint = work / 'qmp'
         with subprocess.Popen([
             *QEMU, '-bios', str(firmware), '-dtb', str(dtb), '-display', 'none',
@@ -182,7 +208,7 @@ def run_landscape(app, firmware, evidence):
                         stream.readline()  # QMP greeting
                         qmp(stream, 'qmp_capabilities')
                         title = None
-                        for name, count in (('summary', 13), ('ranges-1', 10), ('ranges-2', 6)):
+                        for name, count in (('summary', 13), ('ranges-1', 10), ('ranges-2', 9)):
                             header = capture_page(stream, work / 'current.ppm', evidence / f'{name}.ppm', count)
                             if title is not None and ((header == title) != (name == 'ranges-2')):
                                 raise RuntimeError('range title did not change on entry or persist on pagination')

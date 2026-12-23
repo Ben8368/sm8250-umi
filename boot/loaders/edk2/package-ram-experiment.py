@@ -30,6 +30,7 @@ class Layout:
     version: int
     page: int
     base: int
+    dtb_offset: int = DTB_OFFSET
 
     @property
     def filename(self) -> str:
@@ -80,11 +81,11 @@ def verify_image(image: bytes, layout: Layout, payload: bytes, dtb: bytes, ramdi
         raise ValueError("unexpected kernel, ramdisk or tags load address")
     if not kernel_size or ramdisk_size != len(ramdisk):
         raise ValueError("unexpected kernel or ramdisk section size")
-    if kernel_addr + kernel_size > ramdisk_addr or ramdisk_addr + ramdisk_size > layout.base + DTB_OFFSET:
+    if kernel_addr + kernel_size > ramdisk_addr or ramdisk_addr + ramdisk_size > layout.base + layout.dtb_offset:
         raise ValueError("overlapping boot header load ranges")
     if layout.version == 2:
         dtb_size, dtb_addr = struct.unpack_from("<IQ", image, 1648)
-        if (dtb_size, dtb_addr) != (len(dtb), layout.base + DTB_OFFSET):
+        if (dtb_size, dtb_addr) != (len(dtb), layout.base + layout.dtb_offset):
             raise ValueError("unexpected DTB section size or load address")
 
     def read_section(start: int, size: int) -> tuple[bytes, int]:

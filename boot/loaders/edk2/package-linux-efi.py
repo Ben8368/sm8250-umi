@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Build a private, temporary Umi Linux EFI probe or a separate virt FAT fixture."""
+import argparse
+import gzip
+from hashlib import sha1, sha256
+from pathlib import Path
+import runpy
+import struct
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+TOOLS = runpy.run_path(str(HERE / 'package-ram-experiment.py'))
+INPUTS = runpy.run_path(str(HERE / 'capture-linux-efi-qemu.py'))['INPUTS']
+CONTROL = 'b1f8e87a220edf8fadd022c57068c439653f041f42ef551517dc136ac462c288'
+PROBE_SHA = '7142ca0a7a67e0072f5075d828d56d604aeac76744b8ef1e31716a26f8222632'
+FAT_BYTES = 80 * 1024**2
+LAYOUT = TOOLS['Layout']('linux-efi-ram2', 2, 4096, 0, 0x6100000)
+
+
+def efi_initrd(initrd):
+    reader = runpy.run_path(str(HERE / 'package-fdt-reader.py'))
+    script = reader['probe_script'](initrd)
+    entry = runpy.run_path(str(reader['ABL'] / 'make-ram-probe.py'))['newc_entry']
+    marker = b'\nsetup_acm &'
+    if script.count(marker) != 1:
+        raise ValueError('missing probe setup')
+    script = script.replace(marker, b'\n' + (HERE / 'efi-probe.sh').read_bytes() + marker)
+    # Linux accepts a sequence of aligned compressed and plain newc archives.
+    # Leave the pinned original bytes untouched, add a distinct EFI-only PID 1.
+    return (initrd + bytes(-len(initrd) % 4) + entry('umi-efi', 1, 0o100755, script)
+            + entry('TRAILER!!!', 0, 0, b''))
+
+
+def payloads(stage, build, virt):
+    name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
+    app = (build / 'AARCH64' / (name + '.efi')).read_bytes()
+    marker = ('VIRT_EFI_RAM2 QEMU test only' if virt else 'UMI_EFI_RAM2 checking Umi RAM device')
+    pe, = struct.unpack_from('<I', app, 60)
+    if (app[:2] != b'MZ' or app[pe:pe+6] != b'PE\0\0\x64\xaa' or
+            struct.unpack_from('<H', app, pe + 24 + 68)[0] != 10 or marker.encode('utf-16le') not in app):
+        raise ValueError(f'expected the {name} AArch64 EFI application')
+    files = {'EFI/BOOT/BOOTAA64.EFI': app}
+    for filename, expected in INPUTS.items():
+        data = subprocess.check_output(['mtype', '-i', stage, '::/' + filename])
+        if sha256(data).hexdigest() != expected:
+            raise ValueError(f'unexpected {filename} from the archival FAT')
+        if filename == 'INITRD.GZ':
+            data = efi_initrd(data)
+            if sha256(data).hexdigest() != PROBE_SHA:
+                raise ValueError('EFI probe changed, review the archive and launcher together')
+        files[filename] = data
+    return files
+
+
+def make_fat(path, files):
+    with path.open('xb') as stream:
+        stream.truncate(FAT_BYTES)
+    subprocess.run(['mkfs.fat', '--invariant', '-F', '16', '-n', 'UMIEFI2', path], check=True)
+    subprocess.run(['mmd', '-i', path, '::/EFI', '::/EFI/BOOT'], check=True)
+    for filename, data in files.items():
+        subprocess.run(['mcopy', '-i', path, '-', '::/' + filename], input=data, check=True)
+    return path.read_bytes()
+
+
+def verify_fat(path, files):
+    if path.stat().st_size != FAT_BYTES:
+        raise ValueError('wrong RAM FAT size')
+    subprocess.run(['fsck.fat', '-n', path], check=True)
+    for filename, expected in files.items():
+        data = subprocess.check_output(['mtype', '-i', path, '::/' + filename])
+        if data != expected:
+            raise ValueError(f'RAM FAT readback mismatch for {filename}')
+        print(sha256(data).hexdigest(), filename)
+
+
+def wrap(control, fat):
+    base = control.read_bytes()
+    if sha256(base).hexdigest() != CONTROL:
+        raise ValueError('expected the handset-tested v4 recorder')
+    kernel, old, dtb = runpy.run_path(str(HERE / 'package-dtb-control.py'))['sections'](base)
+    payload = gzip.decompress(kernel)
+    verify = TOOLS['verify_image']
+    verify(base, TOOLS['ABL_CONTROL'], payload, dtb, old)
+    if len(fat) != FAT_BYTES:
+        raise ValueError('expected 80 MiB RAM FAT')
+    header = bytearray(base[:4096])
+    struct.pack_into('<I', header, 16, len(fat))
+    struct.pack_into('<Q', header, 1652, LAYOUT.dtb_offset)
+    digest = sha1()
+    for section in (kernel, fat, b'', b'', dtb):
+        digest.update(section)
+        digest.update(struct.pack('<I', len(section)))
+    header[576:608] = digest.digest().ljust(32, b'\0')
+    image = bytes(header) + b''.join(s + bytes(-len(s) % 4096) for s in (kernel, fat, dtb))
+    print(verify(image, LAYOUT, payload, dtb, fat))
+    return image
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('stage', 'build', 'output'):
+        parser.add_argument(name, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--umi', type=Path, help='v4 recorder for an Android RAM-only wrapper')
+    mode.add_argument('--virt', action='store_true', help='QEMU-only FAT, no Android wrapper')
+    parser.add_argument('--verify-only', action='store_true')
+    args = parser.parse_args()
+    files = payloads(args.stage, args.build, args.virt)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'boot.fat'
+        if args.verify_only:
+            image = args.output.read_bytes()
+            if args.umi:
+                sections = runpy.run_path(str(HERE / 'package-dtb-control.py'))['sections']
+                fat = sections(image)[1]
+                if wrap(args.umi, fat) != image:
+                    raise ValueError('unexpected wrapper changes')
+            else:
+                fat = image
+            path.write_bytes(fat)
+        else:
+            fat = make_fat(path, files)
+            image = wrap(args.umi, fat) if args.umi else fat
+        verify_fat(path, files)
+        if not args.verify_only:
+            with args.output.open('xb') as out:
+                out.write(image)
+        print(sha256(image).hexdigest(), args.output)
+
+
+if __name__ == '__main__':
+    main()

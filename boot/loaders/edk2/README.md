@@ -22,10 +22,11 @@ Use Linux x86_64 or aarch64 with Python 3.11 or later. On Ubuntu 24.04 or WSL2, 
 uefi_tools="$PWD/boot/loaders/edk2"
 source_dir="$HOME/uefi-umi-source"
 sudo apt-get update
-sudo apt-get install -y dosfstools mtools
+sudo apt-get install -y python3-venv dosfstools mtools
+python3 -m venv "$HOME/umi-uefi-venv"
+source "$HOME/umi-uefi-venv/bin/activate"
 "$uefi_tools/fetch-source.sh" "$source_dir"
 (cd "$source_dir" && ./setup_env.sh -p apt)
-export PATH="$HOME/.local/bin:$PATH"
 "$uefi_tools/build-linux-ram-experiment.sh" "$source_dir" "$HOME/umi-uefi-attempt-01"
 python3 "$uefi_tools/package-ram-experiment.py" "$HOME/umi-uefi-attempt-01" --verify-only
 (cd "$HOME/umi-uefi-attempt-01" && sha256sum -c SHA256SUMS)
@@ -99,7 +100,35 @@ The inherited memory descriptors are specific to the upstream test setup. Compar
 
 The full FD with the Linux-control DTB reached `PlatformBootManagerUnableToBoot()`. The original UMIDIAG FAT only contains `README.TXT`; the diagnostic app compiled into FV does not automatically establish a BDS boot path. The RAM FAT candidate adds `\EFI\BOOT\BOOTAA64.EFI` (the matching `LinuxMemoryMapDiag` application, SHA-256 `31f6616e6008cf593939fc5c2a013fbd1e20a607039358ae7ebd46fa777ba964`). On 2026-12-04, the device executed it and displayed `UEFI_MEMORY_MAP version=1 descriptor_size=48 bytes=3024`, 63 descriptors, and the final `Map captured before Linux handoff` prompt. This verifies EFI application execution and a successful `GetMemoryMap()` call; the source volume is inferred from the controlled FAT change. It does not verify a physical key press, validate the inherited descriptor ranges against live Umi reservations, or exercise `ExitBootServices()`, Linux EFI Stub, Linux, fnOS or OTA. The exact loaded device path was not printed. See the [dated evidence record](../../../docs/xiaomi-umi/evidence/uefi-entry-probes-20261204/README.md).
 
-For host-only Linux handoff preparation, run `python3 stage-linux-efi.py KNOWN_GOOD_RAM_PROBE NEW_DIRECTORY` with mtools and dosfstools. This verifies the archived EFI kernel and stages an 80 MiB non-autoboot FAT. It is not a Fastboot image. See the dated record above for two Boot Services ranges that overlap historical handset reservations and the outstanding runtime DTB check.
+For host-only Linux handoff preparation, run `python3 stage-linux-efi.py KNOWN_GOOD_RAM_PROBE NEW_DIRECTORY` with mtools and dosfstools. This verifies the archived EFI kernel and stages an 80 MiB non-autoboot FAT. It is not a Fastboot image.
+
+### Linux EFI on QEMU virt
+
+Run `python3 capture-linux-efi-qemu.py STAGE_FAT QEMU_EFI_FD NEW_EVIDENCE_DIR` on Linux. This local experiment extracts and verifies the archived CSOT90 kernel and initramfs. QEMU supplies the two files separately with `-kernel` and `-initrd`, and virt firmware supplies its own FDT. This does not exercise the Umi RAM FAT driver, ABL or the handset FD.
+
+The archived kernel lacks PL011 console support. The test uses ramfb and captures changed frames once per second. Inspect the PPM files for EFI framebuffer initialization, `Run /umi-probe as init process`, the matching PID 1 version and mount results. A successful capture or an EFI exit message alone cannot prove kernel takeover. Missing Umi peripherals on virt are expected. See the [dated run](../../../docs/xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md).
+
+### RAM2 from a read-only FAT
+
+Use the archived CSOT90 stage.fat and the [v4 recorder](../../../docs/xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md) with a fresh umiLinux build. From this directory on Linux, set BUILD to the DEBUG_CLANGPDB directory and use new output names.
+
+```sh
+python3 package-linux-efi.py "$STAGE" "$BUILD" virt.fat --virt
+python3 package-linux-efi.py "$STAGE" "$BUILD" virt.fat --virt --verify-only
+python3 capture-linux-efi-qemu.py --fat --outer virt.fat "$QEMU_EFI_FD" graphics
+python3 package-linux-efi.py "$STAGE" "$BUILD" Umi-Linux-EFI-RAM2.img --umi "$V4"
+python3 package-linux-efi.py "$STAGE" "$BUILD" Umi-Linux-EFI-RAM2.img --umi "$V4" --verify-only
+```
+
+The virt fixture requires the virt FDT. Check the serial log for LoadFile2 delivery and inspect the frames for /umi-efi, PID 1 and the EFI_RAM2 flags. The two applications share the file reader, LoadImage and Linux initrd provider. The host checks SHA-256 and the launcher checks size and CRC32 for accidental changes.
+
+The temporary Android v2 wrapper keeps the tested BootShim, FD and CSOT DTB. The 80 MiB FAT requires moving the header DTB address to 0x06100000. The Umi application requires the read-only Umi RAM device and repeats the v4 audit after LoadImage. It stops on unexpected RAM geometry, FDT, reservation or board checks. The stub owns ExitBootServices and can change the memory map after that audit.
+
+RAM2 removes the ABL initrd bounds from a copy of the audited FDT before StartImage. The --outer fixture also loads the 80 MiB disk into virt RAM and points /chosen at it to reproduce the original failure. Check for EFI_RAM2 pid=1 and outer=no. The probe uses efi=noruntime to isolate the runtime fault seen during RAM1 reboot.
+
+When StartImage returns, the launcher enumerates live loaded images to release a kernel retained after a pre-entry failure. It restores the original FDT before removing LoadFile2. A failed FDT restoration or cleanup stops the launcher in place. Run `python3 -B boot/loaders/edk2/test-linux-boot.py "$PINNED_UEFI_SOURCE"` from the repository root to exercise the production cleanup paths with synthetic boot services.
+
+Use a separately authorized Fastboot RAM boot with USB ACM capture already running. The probe schedules a reboot about 35 seconds after PID 1 starts. If ACM never appears, preserve the last screen and the next boot's archived console-ramoops-0 before rebooting again.
 
 ## Runtime FDT audit (diagnostic only)
 
@@ -118,7 +147,32 @@ The EDK2 workflow runs `test-diagnostics-qemu.sh BUILT_EDK2_TREE QEMU_EFI_FD NEW
 
 The FDT audit renders its own text 90° counterclockwise when a suitable portrait GOP and the HII font protocol are available. The physical mode remains 1080×2340 and the text is laid out over 2340×1080, with margins around the first line. If graphics setup or output fails, the application falls back to the firmware text console. Probe rotation is independent of the firmware splash and menu.
 
-On the handset, photograph the first `UMI_FDT_AUDIT` page before trying any key. It shows the ABL x0 pointer retained in the Silicium entry-argument HOB, the EFI FDT GUID count and first entry, DTB sizes/CRC32, direct byte comparison, and the two range checks. Photograph the subsequent pages if key input works. Record a black screen, unavailable table, duplicate tables, unreadable pointer or failed key input as observed; do not substitute the wrapper's static DTB. The app conservatively refuses reads outside safe descriptor bounds. Each coverage label describes a *single fixed* non-reusable `/reserved-memory` tuple, not an EFI memory map fix or permission to start Linux. The details include FDT header reservation entries, but the historical Linux EFI stub drops those and the probe does not count them toward coverage.
+On the handset, capture the summary and range pages or use the relay. Retain the ABL HOB address, EFI table count and pointer, DTB sizes, CRC32, byte comparison and audit result. Record unavailable tables, unreadable pointers and input failures as observed. The static wrapper DTB cannot establish runtime coverage.
+
+### Reservation audit v3
+
+Both applications compare the ABL and EFI trees with the same pre-exit memory map snapshot. Each fixed tuple must have exactly one descriptor per touched page. The expected types follow the [Devicetree Specification, reserved memory and UEFI](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html).
+
+| Range | Required evidence |
+| --- | --- |
+| NOMAP | `EfiReservedMemoryType` (0). IPC SHM and BOOT INFO still each require one covering fixed no-map tuple. |
+| RESV, REUSE, CMA, CMA+REUSE with reg | `EfiBootServicesData` (4). Reusable and default CMA pools cannot satisfy either Umi target. |
+| DYNAMIC | A nonzero size without reg. Count and display the request separately. Placement and allocation remain untested. |
+| MEMRSV | The historical Linux stub removes header reservations. As a conservative project check, require independent type 0 coverage and never credit them to either Umi target. |
+
+Each tree reports counts and the number of failing intervals. Each failing range shows its first affected page with M1-gap, M2-overlap, M3-type or M4-invalid (invalid descriptor). Only interpret `t` as the observed type for M3. Conflicting no-map and reusable/default CMA flags, malformed sizes and overflowing intervals invalidate the scan. A valid frame can contain INCOMPLETE. A v2 PASS only covers the two historical targets. Neither version launches Linux.
+
+The [2026-12-22 handset comparison](../../../docs/xiaomi-umi/evidence/uefi-reservations-v3-20261222/README.md) covers two complete v3 frames. The original FD produced three gaps and a type 0 DFPS mismatch. The rebuilt FD added four reserved resource HOBs without mapping the missing pages and changed DFPS to type 4. Both trees then passed all 21 fixed tuples on Umi. The probe counted one dynamic fastrpc request and no MEMRSV entries.
+
+### Dynamic reservation audit v4
+
+Both apps retain the fixed checks and require a single enabled dynamic request in each tree. Umi expects a reusable fastrpc shared-dma-pool without reg or linux,cma-default, size 32 MiB, alignment 4 MiB and one alloc-ranges tuple [0, 0xffffffff). The end is exclusive. A changed count gives `COUNT`, a different contract gives `CONSTRAINTS`, and a matching request without a suitable window gives `NO-FIT`. All three keep the audit INCOMPLETE.
+
+`FIT` reports the lowest aligned window entirely inside one RAM tuple and outside fixed and MEMRSV ranges. Each page needs exactly one EfiConventionalMemory descriptor in the pre-exit snapshot. Runtime, special-purpose, read-protected and read-only pages are excluded. Adjacent descriptors may cover one window. The probe never allocates the candidate or edits the FDT. Linux may see different free memory and choose another address.
+
+Run `python3 test-fdt-reservations.py "$source_dir"` here with a C compiler, dtc and libfdt-dev. Add `--wrapper-dtb EXTRACTED_DTB` to test the static wrapper tree with the observed RAM banks. The host projection includes the unallocated DXE heap. QEMU uses synthetic RAM and checks both a fit and a changed alignment.
+
+For a controlled comparison, run `python3 package-ram-diag.py --relay CORRECTED_V3_RECORDER DEBUG_CLANGPDB NEW_RECORDER.img` with the 25d3aea0… input. This keeps the tested BootShim, corrected FD and CSOT DTB. The older b20ae5b9… input retains the original map defects. To test a replacement FD separately, use `package-fdt-publish.py --relay` with the 6727cae1… landscape wrapper. Follow the [replay procedure](usb-replay.md) using the new recorder. Check the screen ID, v4 banner, both summaries, constraints and candidate before interpreting a PASS.
 
 ### Landscape firmware UI (Umi only)
 
@@ -144,9 +198,9 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 | Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
 | GOP and physical keys | On CSOT, the FDT app showed a readable 90° counterclockwise landscape view, advanced through three range pages, and returned to the portrait boot menu when Volume Up was pressed on the final page |
 | UEFI splash and firmware boot menu landscape | Passed on the CSOT handset via temporary boot: photos confirm the Project Silicium splash and the boot device menu upright in landscape. |
-| Memory map | `GetMemoryMap()` captured 63 descriptors on Umi; v2 subsequently verified reserved pages for IPC SHM and BOOT INFO on the handset. Other ranges and post-exit behavior remain open |
+| Memory map | [RAM1 on CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-ram1-20261223/device.md) allocated the 32 MiB fastrpc pool at 0xde000000. Final EFI map review and physical MEMRSV coverage remain open |
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
-| Linux EFI Stub, DTB, initramfs, ExitBootServices | Not tested |
+| Linux EFI Stub, DTB, initramfs, ExitBootServices | [RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) reached /umi-efi PID 1 and reported over USB ACM with efi=noruntime. Final memory map, runtime reset and fnOS boot through EFI remain open |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |
 
