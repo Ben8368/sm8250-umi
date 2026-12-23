@@ -91,16 +91,22 @@ PublishLinuxTree (LINUX_TREE *Tree, BOOLEAN RequireOuter)
   return Status;
 }
 
-VOID
+EFI_STATUS
 RestoreLinuxTree (LINUX_TREE *Tree)
 {
+  EFI_STATUS  Status;
+
   if (Tree->Copy != NULL) {
-    if (EFI_ERROR (gBS->InstallConfigurationTable (&gFdtTableGuid, Tree->Original))) {
+    Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Tree->Original);
+    if (EFI_ERROR (Status)) {
       // Keep the published buffer alive if restoration fails.
       Print (L"EFI_RAM2 cannot restore original FDT\r\n");
-      return;
+      return Status;
     }
 
     FreePool (Tree->Copy);
+    Tree->Copy = NULL;
   }
+
+  return EFI_SUCCESS;
 }

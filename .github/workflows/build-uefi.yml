@@ -34,6 +34,7 @@ jobs:
           (cd "$RUNNER_TEMP/umi-uefi" && sha256sum -c SHA256SUMS)
           python3 -B boot/loaders/edk2/test-relay-board.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-fdt-reservations.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-linux-boot.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-fdt-replay.py
       - name: Exercise EFI diagnostics in QEMU virt (not Umi or Linux boot)
         run: |

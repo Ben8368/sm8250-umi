@@ -126,6 +126,8 @@ The temporary Android v2 wrapper keeps the tested BootShim, FD and CSOT DTB. The
 
 RAM2 removes the ABL initrd bounds from a copy of the audited FDT before StartImage. The --outer fixture also loads the 80 MiB disk into virt RAM and points /chosen at it to reproduce the original failure. Check for EFI_RAM2 pid=1 and outer=no. The probe uses efi=noruntime to isolate the runtime fault seen during RAM1 reboot.
 
+When StartImage returns, the launcher enumerates live loaded images to release a kernel retained after a pre-entry failure. It restores the original FDT before removing LoadFile2. A failed FDT restoration or cleanup stops the launcher in place. Run `python3 -B boot/loaders/edk2/test-linux-boot.py "$PINNED_UEFI_SOURCE"` from the repository root to exercise the production cleanup paths with synthetic boot services.
+
 Use a separately authorized Fastboot RAM boot with USB ACM capture already running. The probe schedules a reboot about 35 seconds after PID 1 starts. If ACM never appears, preserve the last screen and the next boot's archived console-ramoops-0 before rebooting again.
 
 ## Runtime FDT audit (diagnostic only)

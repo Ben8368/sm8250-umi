@@ -52,7 +52,7 @@ Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，
 
 ## 工作流约束
 
-- 仓库矩阵的 macOS lane 使用 GitHub 托管的 `xcode-27`（当前为 macOS 27、arm64），并检查 `uname -m`，不运行 Intel macOS。该 runner 是 CI 主机，不代表 Umi 设备验收。
+- 仓库矩阵的 macOS lane 使用 GitHub 托管的 `macos-26`（arm64），并检查 `uname -m`。2026-12-22 至 23 日 `xcode-27` 多次在分配 runner 前失败，改用官方列出的 macOS 26 Arm64 池。该 runner 是 CI 主机，不代表 Umi 设备验收。
 - 动作按完整提交 SHA 固定，注明版本。
 - 顶层 `permissions: contents: read`，不加写权限。
 - `actions/checkout` 设 `persist-credentials: false`。

@@ -2,6 +2,8 @@
 
 2026-12-23。范围为主机编译、镜像预检和 QEMU virt 对照。未在 Umi 上启动 RAM2。
 
+2026-12-23 补充说明。上段限定本篇主机记录的范围。同日另行执行的 [Umi CSOT 真机启动](device.md)记录了独立 initramfs、探针 PID 1 和 USB ACM 回报。
+
 [RAM1 真机](../uefi-linux-ram1-20261223/device.md)已通过 EFI 启动内核，但把 80 MiB 外层 FAT 当作 initramfs。RAM2 在完成原始树审计之后，复制 EFI 配置表中的 FDT，移除 /chosen 下的 linux,initrd-start 和 linux,initrd-end。手机入口要求两项都存在、长度合法且范围为 80 MiB。原始树仍供固件使用。如果子应用返回，启动器尝试恢复原配置表。Linux 仍由 LoadFile2 接收单独归档。加入 efi=noruntime 以隔离此前的重启异常，固件运行时服务仍需单独修复。
 
 本地 out/uefi-efi2 保留第一次复制尚未完成时触发的子模块检查失败。复制完成后重新构建到 build-r2。source.patch SHA-256 为 `b65b9b88d185485543e328347b30b5ba6dc5829c4590eee89fe3e3970c1e2e87`，已在基线上应用并用实包 DTB 复跑保留区测试。沿用 [RAM1 输入](../uefi-linux-ram1-20261223/README.md)的 v4 包装器、stage.fat、内核和 DTBO。新编译的 FD 未替换包装器中的实测 FD。

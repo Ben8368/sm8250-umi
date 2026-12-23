@@ -2,6 +2,8 @@
 
 日期为 2026-12-23。范围为主机构建、离线检查和 QEMU virt 从 FAT 启动至 PID 1。未用本包启动 Umi。
 
+2026-12-23 补充说明。上段限定本篇主机记录的范围。同日另行执行的 [Umi CSOT 真机启动](device.md)记录了内核接管、initramfs 解包失败和后续 panic。
+
 ## 输入与构建
 
 源代码基线见下。包含本轮和此前未提交 v4 改动的本地 out/uefi-efi1/source.patch SHA-256 为 `742b10ffaa2ac87165f1068521180e38755fdc6aae1b8e5968a4112f9c4a5db8`。补丁只含引导工具和设备覆盖层，已在独立基线上应用并复跑保留区测试。编译清单、工具版本和打包日志在同目录 build、versions.txt、pip.txt 和 pack-*.log。

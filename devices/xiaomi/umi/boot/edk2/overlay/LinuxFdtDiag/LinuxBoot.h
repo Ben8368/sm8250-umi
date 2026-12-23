@@ -10,7 +10,7 @@ typedef struct {
 EFI_STATUS
 PublishLinuxTree (LINUX_TREE *Tree, BOOLEAN RequireOuter);
 
-VOID
+EFI_STATUS
 RestoreLinuxTree (LINUX_TREE *Tree);
 
 EFI_STATUS

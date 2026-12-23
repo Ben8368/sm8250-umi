@@ -60,6 +60,59 @@ LoadInitrd (IN EFI_LOAD_FILE2_PROTOCOL *This, IN EFI_DEVICE_PATH_PROTOCOL *Path,
 
 STATIC EFI_LOAD_FILE2_PROTOCOL mProvider = { LoadInitrd };
 
+STATIC VOID
+StopProbe (CONST CHAR16 *Reason, EFI_STATUS Status)
+{
+  Print (L"EFI_RAM2 %s: %r\r\n", Reason, Status);
+  for (;;) {
+    gBS->Stall (1000000);
+  }
+}
+
+STATIC VOID
+ReleaseReturnedKernel (EFI_HANDLE Child, VOID *ExpectedBase, UINTN ExpectedSize)
+{
+  EFI_HANDLE                 *Handles;
+  EFI_LOADED_IMAGE_PROTOCOL  *Current;
+  EFI_STATUS                 Status;
+  UINTN                      Count, Index;
+
+  // Mu_Basecore cfb9372 leaves a loaded image behind on pre-entry failure,
+  // but releases a returning application even when both return the same error.
+  // Enumerate live handles before making any call on the former child handle.
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiLoadedImageProtocolGuid, NULL, &Count, &Handles);
+  if (Status == EFI_NOT_FOUND) {
+    return;
+  }
+
+  if (EFI_ERROR (Status)) {
+    StopProbe (L"image cleanup lookup failed", Status);
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    if (Handles[Index] != Child) {
+      continue;
+    }
+
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiLoadedImageProtocolGuid, (VOID **)&Current);
+    if (EFI_ERROR (Status)) {
+      StopProbe (L"image cleanup identity failed", Status);
+    }
+
+    // Compare the original image identity without retaining a freed protocol pointer.
+    if ((Current->ImageBase == ExpectedBase) && (Current->ImageSize == ExpectedSize)) {
+      Status = gBS->UnloadImage (Handles[Index]);
+      if (EFI_ERROR (Status)) {
+        StopProbe (L"image cleanup failed", Status);
+      }
+    }
+
+    break;
+  }
+
+  FreePool (Handles);
+}
+
 // Input SHA-256 is checked by the host packer. These CRCs only catch
 // accidental corruption or mixing builds between packaging and RAM reads.
 STATIC EFI_STATUS
@@ -151,6 +204,8 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
   LINUX_TREE                 Tree = { 0 };
   EFI_HANDLE                 Provider = NULL, Child = NULL, Existing;
   EFI_LOADED_IMAGE_PROTOCOL  *Image;
+  VOID                       *KernelBase = NULL;
+  UINTN                      KernelSize = 0;
   EFI_DEVICE_PATH_PROTOCOL   *Path = &mPath.Vendor.Header;
   CONST CHAR16               *Stage = L"initrd provider check";
 
@@ -193,24 +248,27 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
   if (!EFI_ERROR (Status)) {
     Stage = L"StartImage returned";
     Print (L"EFI_RAM2 StartImage rdinit=/umi-efi\r\n");
+    KernelBase = Image->ImageBase;
+    KernelSize = Image->ImageSize;
     Status = gBS->StartImage (Child, NULL, NULL);
-    // The firmware releases a returning application. A return never proves handoff.
+    ReleaseReturnedKernel (Child, KernelBase, KernelSize);
     Child = NULL;
     if (!EFI_ERROR (Status)) {
       Status = EFI_ABORTED;
     }
   }
 
-  RestoreLinuxTree (&Tree);
+  Removed = RestoreLinuxTree (&Tree);
+  if (EFI_ERROR (Removed)) {
+    StopProbe (L"FDT cleanup failed", Removed);
+  }
+
   Removed = gBS->UninstallMultipleProtocolInterfaces (
                    Provider, &gEfiDevicePathProtocolGuid, &mPath,
                    &gEfiLoadFile2ProtocolGuid, &mProvider, NULL);
   if (EFI_ERROR (Removed)) {
     // Never return to the boot manager with a dangling LoadFile2 callback.
-    Print (L"EFI_RAM2 provider cleanup failed: %r\r\n", Removed);
-    for (;;) {
-      gBS->Stall (1000000);
-    }
+    StopProbe (L"provider cleanup failed", Removed);
   }
 
 Done:
