@@ -51,6 +51,7 @@ def test(source, wrapper_dtb=None):
                         '-I', source / 'Platforms/Xiaomi/umiLinuxPkg/Library/MemoryMapLib',
                         '-I', source / 'Silicon/Silicium/SiliciumPkg/Include',
                         '-I', source / 'Mu_Basecore/ArmPkg/Include',
+                        '-I', source / 'Platforms/Xiaomi/umiLinuxPkg/Application/LinuxFdtDiag',
                         '-I', CODE, '-I', inc, '-I', inc / arch, harness, CODE / 'RelayBoard.c',
                         '-lfdt', '-o', exe], check=True)
         def run_fixture(before, after, expected=None):
@@ -120,10 +121,12 @@ def test(source, wrapper_dtb=None):
                 subprocess.run(['fdtput', blob, node, 'no-map'], check=True)
         subprocess.run([exe, blob, 'platform'], check=True, timeout=5)
         if wrapper_dtb:
+            verifier = CODE.parents[3] / 'hardware/memory_map.py'
+            subprocess.run(['python3', '-B', verifier, wrapper_dtb], check=True)
             shutil.copyfile(wrapper_dtb, blob)
             fill_banks()
-            subprocess.run([exe, blob, 'platform'], check=True, timeout=5)
-            print('PASS: wrapper DTB with replay RAM banks and unmodified reserved-memory')
+            subprocess.run([exe, blob, 'wrapper'], check=True, timeout=5)
+            print('PASS: wrapper DTB, shared memory description and projected EDK2 reservations')
     print('PASS: fixed, reusable, CMA, dynamic, MEMRSV, malformed FDT and EFI descriptor boundaries')
     print('PASS: generated Umi table projection covers 21 fixed tuples; historical model reproduces four errors')
     print('PASS: production fastrpc scan, constraint drift, fragmentation, RAM and allocation boundaries')

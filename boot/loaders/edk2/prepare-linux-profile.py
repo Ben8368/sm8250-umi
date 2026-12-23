@@ -170,7 +170,14 @@ def main() -> int:
     device_dtb_source = Path(__file__).resolve().parents[3] / "devices/xiaomi/umi/boot/abl/baseline/armbian-baseline-umi-csot.dtb"
     if not device_dtb_source.is_file() or sha256(device_dtb_source) != device_dtb_sha256:
         raise SystemExit(f"missing or mismatched pinned Umi device DTB: {device_dtb_source}")
+    memory_helper_path = Path(__file__).with_name("prepare-board-memory.py")
+    memory_helper = runpy.run_path(str(memory_helper_path))
+    board_memory_path = memory_helper["BOARD_MEMORY"]
+    board_memory = runpy.run_path(str(board_memory_path))
     inputs = {
+        "board_memory": sha256(board_memory["DESCRIPTION"]),
+        "board_memory_reader": sha256(board_memory_path),
+        "board_memory_generator": sha256(memory_helper_path),
         "generator": sha256(Path(__file__)),
         "source_lock": sha256(lock_path),
         "device_dtb": device_dtb_sha256,
@@ -328,10 +335,6 @@ def main() -> int:
     shutil.copy2(reservations, memory_map.with_name(reservations.name))
     declaration = "STATIC EFI_MEMORY_REGION_DESCRIPTOR gMemoryDescriptor[] = {\n"
     replace_once(memory_map, declaration, declaration + '#include "LinuxReservedMemory.inc"\n')
-    # A fixed reservation without no-map must stay allocated until exit.
-    # MEM_RES alone would still produce type 0 regardless of MemoryType.
-    dfps = '{"Display DFPS", 0x9e300000, 0x100000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN}'
-    replace_once(memory_map, dfps, dfps.replace("MEM_RES", "SYS_MEM").replace("Reserv,", "BsData,"))
     memory = memory_map.read_text(encoding="utf-8")
     for old, new in (
         ("Darwin High RAM", "Linux High RAM (experimental)"),
@@ -355,6 +358,7 @@ def main() -> int:
     shutil.copytree(overlay / publisher, target / "Drivers" / publisher)
     for app in apps:
         shutil.copytree(overlay / app, target / "Application" / app)
+    memory_helper["prepare"](target, board_memory["load"](), replace_once)
     if payload_header:
         (target / "Application/LinuxFdtDiag/LinuxPayload.h").write_text(payload_header, encoding="utf-8")
 

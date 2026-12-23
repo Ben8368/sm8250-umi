@@ -1,0 +1,19 @@
+{
+  "ramoops": {
+    "base": "0xb0000000",
+    "size": "0x400000",
+    "console-size": "0x200000",
+    "pmsg-size": "0x200000",
+    "record-size": "0x0",
+    "ecc-size": "0x0"
+  },
+  "dfps-data": {
+    "base": "0x9e300000",
+    "size": "0x100000"
+  },
+  "fastrpc": {
+    "size": "0x2000000",
+    "alignment": "0x400000",
+    "alloc-ranges": ["0x0", "0xffffffff"]
+  }
+}

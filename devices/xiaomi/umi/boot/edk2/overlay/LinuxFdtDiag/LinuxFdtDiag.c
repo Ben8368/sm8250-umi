@@ -9,6 +9,7 @@
 #include <Library/UefiLib.h>
 #include "LandscapeConsole.h"
 #include "RelayBoard.h"
+#include "UmiBoardMemory.h"
 
 BOOLEAN (*gDiagSeal)(CONST RELAY_CHECK *, BOOLEAN);
 
@@ -26,11 +27,6 @@ typedef struct {
 typedef enum {
   NoMatch, Partial, Static, NoMap
 } COVERAGE;
-
-// Pinned Umi shared-dma-pool contract. The limit is exclusive, not 4 GiB.
-#define RPC_BYTES  SIZE_32MB
-#define RPC_ALIGN  SIZE_4MB
-#define RPC_LIMIT  0xFFFFFFFFULL
 
 typedef struct {
   UINT64   Alignment;
@@ -620,16 +616,13 @@ RelayTreeError (CONST TREE *Abl)
   UINTN       I;
   STATIC CONST struct {
     CONST CHAR8 *Name;
-    CONST CHAR8 *Expected;
-    INT32       Size;
+    UINT64      Expected;
     CONST CHAR16 *Error;
-  } Props[] = {
-    { "compatible",   "ramoops",   8, L"T7-compatible" },
-    { "no-map",       "",          0, L"T8-no-map" },
-    { "record-size",  "\0\0\0",    4, L"T9-record" },
-    { "console-size", "\0\x20\0",  4, L"TA-console" },
-    { "pmsg-size",    "\0\x20\0",  4, L"TB-pmsg" },
-    { "ecc-size",     "\0\0\0",    4, L"TC-ecc" }
+  } Sizes[] = {
+    { "record-size",  UMI_RAMOOPS_RECORD_BYTES,  L"T9-record" },
+    { "console-size", UMI_RAMOOPS_CONSOLE_BYTES, L"TA-console" },
+    { "pmsg-size",    UMI_RAMOOPS_PMSG_BYTES,    L"TB-pmsg" },
+    { "ecc-size",     UMI_RAMOOPS_ECC_BYTES,     L"TC-ecc" }
   };
 
   if (!Abl->ValidRanges) {
@@ -640,7 +633,7 @@ RelayTreeError (CONST TREE *Abl)
     return BoardError;
   }
   Parent = FdtPathOffset (Fdt, "/reserved-memory");
-  Node = FdtPathOffset (Fdt, "/reserved-memory/ramoops@b0000000");
+  Node = FdtPathOffset (Fdt, UMI_RAMOOPS_PATH);
   if (Parent < 0) {
     return L"T3-parent";
   }
@@ -653,14 +646,21 @@ RelayTreeError (CONST TREE *Abl)
   if ((FdtAddressCells (Fdt, Parent) != 2) || (FdtSizeCells (Fdt, Parent) != 2)) {
     return L"T6-cells";
   }
-  for (I = 0; I < ARRAY_SIZE (Props); ++I) {
-    if (!PropertyEquals (Fdt, Node, Props[I].Name, Props[I].Expected, Props[I].Size)) {
-      return Props[I].Error;
+  if (!PropertyEquals (Fdt, Node, "compatible", "ramoops", sizeof ("ramoops"))) {
+    return L"T7-compatible";
+  }
+  if (!PropertyEquals (Fdt, Node, "no-map", "", 0)) {
+    return L"T8-no-map";
+  }
+  for (I = 0; I < ARRAY_SIZE (Sizes); ++I) {
+    CONST UINT8 *Value = FdtGetProp (Fdt, Node, Sizes[I].Name, &Length);
+    if ((Value == NULL) || (Length != 4) || (ReadCells (Value, 1) != Sizes[I].Expected)) {
+      return Sizes[I].Error;
     }
   }
   Reg = FdtGetProp (Fdt, Node, "reg", &Length);
-  if ((Reg == NULL) || (Length != 16) || (ReadCells (Reg, 2) != 0xB0000000ULL) ||
-      (ReadCells (Reg + 8, 2) != SIZE_4MB)) {
+  if ((Reg == NULL) || (Length != 16) || (ReadCells (Reg, 2) != UMI_RAMOOPS_BASE) ||
+      (ReadCells (Reg + 8, 2) != UMI_RAMOOPS_BYTES)) {
     return L"TD-reg";
   }
   return NULL;
@@ -782,7 +782,7 @@ RunAudit (IN EFI_SYSTEM_TABLE *SystemTable, IN BOOLEAN ForBoot)
     // the same ramoops protections even though this app never writes it.
     Passed = Passed && (Abl.Banks == 3) && (Abl.Fixed == 21) && (Abl.MemRsv == 0) &&
              (RelayTreeError (&Abl) == NULL) &&
-             CheckPages (&Map, 0xB0000000ULL, 0xB0400000ULL, EfiReservedMemoryType, &Boot);
+             CheckPages (&Map, UMI_RAMOOPS_BASE, UMI_RAMOOPS_BASE + UMI_RAMOOPS_BYTES, EfiReservedMemoryType, &Boot);
   }
 
   DiagPrint (L"EFI reserved pages: IPC SHM=%s BOOT INFO=%s\r\n",
@@ -803,7 +803,7 @@ RunAudit (IN EFI_SYSTEM_TABLE *SystemTable, IN BOOLEAN ForBoot)
     RELAY_CHECK Check = { 0 };
     // Use the pinned board library only for its known, fully reserved console.
     Check.TreeError = RelayTreeError (&Abl);
-    CheckPages (&Map, 0xB0000000ULL, 0xB0400000ULL, EfiReservedMemoryType, &Check);
+    CheckPages (&Map, UMI_RAMOOPS_BASE, UMI_RAMOOPS_BASE + UMI_RAMOOPS_BYTES, EfiReservedMemoryType, &Check);
     gDiagQuiet = TRUE;
     Complete = ListRanges (&Map, &Abl, &Efi, SameBytes);
     gDiagQuiet = FALSE;

@@ -158,6 +158,12 @@ int main(int argc, char **argv) {
     check_platform(blob);
     return 0;
   }
+  if (argc == 3 && !strcmp(argv[2], "wrapper")) {
+    check_platform(blob);
+    tree.ValidRanges = TRUE;
+    assert(RelayTreeError(&tree) == NULL);
+    return 0;
+  }
   if (argc == 3 && !strcmp(argv[2], "invalid")) {
     assert(!ScanTree(&map, &tree, NULL));
     return 0;

@@ -1,6 +1,10 @@
 """Read back the *compiled* CSOT profile, without touching a device."""
+from pathlib import Path
+import runpy
 import subprocess
 import sys
+
+memory = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'hardware/memory_map.py'))['load']()
 
 blob, refresh = sys.argv[1:3]
 lab = len(sys.argv) == 3 or sys.argv[3] == '1'
@@ -196,9 +200,10 @@ else:
         secondary_pon = '/soc@0/spmi@c440000/pmic@a/pon@800'
         require(get(secondary_pon, 'compatible') == 'qcom,pm8916-pon'
                 and get(secondary_pon, 'status') == 'disabled', 'secondary PON reboot-mode collision')
-    ramoops = '/reserved-memory/ramoops@b0000000'
-    require(get(ramoops, 'compatible') == 'ramoops'
-            and get(ramoops, 'console-size', 'x') == '200000', 'ramoops console log')
+    ramoops = memory['ramoops']
+    ramoops_node = f"/reserved-memory/ramoops@{ramoops['base']:x}"
+    require(get(ramoops_node, 'compatible') == 'ramoops'
+            and get(ramoops_node, 'console-size', 'x') == f"{ramoops['console-size']:x}", 'ramoops console log')
     pmic = '/soc@0/spmi@c440000/pmic@2'
     charger = pmic + '/charger@1000'
     channels = [('usb_in_i_uv', 2, 7), ('usb_in_v_div_16', 2, 8), ('mid_chg_div6', 2, 0x1e),
@@ -248,7 +253,9 @@ require([get(fb, prop, 'u') for prop in ('width', 'height', 'stride')] == ['1080
 splash = node('cont_splash_mem')
 require(get(fb, 'reg', 'x') == get(splash, 'reg', 'x') == '0 9c000000 0 2300000', 'splash reservation')
 require('no-map' in properties(splash), 'splash no-map')
-require(get('/reserved-memory/dfps-data@9e300000', 'reg', 'x') == '0 9e300000 0 100000', 'DFPS reservation')
+dfps = memory['dfps-data']
+require(get(f"/reserved-memory/dfps-data@{dfps['base']:x}", 'reg', 'x')
+        == f"0 {dfps['base']:x} 0 {dfps['size']:x}", 'DFPS reservation')
 panel = node('umi_csot')
 mdss, dsi, phy, output = (node(label) for label in
     ('mdss', 'mdss_dsi0' if lab else 'fnos_live_dsi0', 'mdss_dsi0_phy', 'mdss_dsi0_out'))

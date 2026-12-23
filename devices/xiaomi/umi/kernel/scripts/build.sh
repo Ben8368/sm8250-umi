@@ -13,6 +13,7 @@ fnos_kernel=${2:-}
 if [[ -n $fnos_kernel ]]; then
     fnos_kernel=$(realpath -e -- "$fnos_kernel")
 fi
+board_memory="$kernel/../hardware"
 cd "$work"
 rate=90
 export CSOT_LAB="${CSOT_LAB:-0}"
@@ -104,6 +105,7 @@ git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
     | LC_ALL=C sort | sed 's/^/# removed: /' >> "$out/staged-source.sha256"
 {
     sha256sum -- main-boot/dtb main-boot/kernel.config
+    (cd "$board_memory"; sha256sum -- memory-map.json memory_map.py) | sed 's/  /  hardware\//'
     for input in "$kernel/drivers/display/csot/csot-panel-brightness.patch" "${fragments[@]}"; do
         digest=$(sha256sum < "$input")
         name=$input
@@ -158,6 +160,9 @@ dtb=$out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-umi-csot.dtb
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" qcom/sm8250-xiaomi-umi-csot.dtb
 python3 "$here/verify-dtb.py" "$dtb" "$rate" "$CSOT_LAB" "$rx_profile" "$touch_profile" "$audio_profile" "$modem_profile"
 python3 "$here/abl-display.py" "$dtb" "$out/boot-csot.dtb" source-inputs/kernel/umi-csot-dtbo-targets.txt main-boot/dtb
+if [[ $CSOT_LAB == 0 ]]; then
+    python3 -B "$board_memory/memory_map.py" "$out/boot-csot.dtb"
+fi
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" Image modules
 test "$(< "$out/include/config/kernel.release")" = "${linux_version}${localversion}"
 if find "$out" -type f -name 'btrfs.ko*' -print -quit | grep -q .; then
