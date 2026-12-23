@@ -215,6 +215,7 @@ def main() -> int:
         native = runpy.run_path(str(native_path))
         image, initrd, cmdline = native["payload"](args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
         payload_header = native["header"](image, initrd, cmdline, args.runtime_reset, args.fnos_esp_uuid)
+        inputs["fnos_boot_sha256"] = args.fnos_boot_sha256
         inputs["fnos_efi_generator"] = sha256(native_path)
         inputs["linux_efi_payload"] = native["TOOLS"]["payload_id"](image, initrd)
         inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()

@@ -6,6 +6,8 @@ from hashlib import sha256
 from pathlib import Path
 import runpy
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -54,6 +56,17 @@ class NativePayloadTest(unittest.TestCase):
                 NATIVE['payload'](path, '0' * 64, ROOT)
             with self.assertRaises(ValueError):
                 NATIVE['payload'](path, digest, 'invalid')
+            with self.assertRaisesRegex(ValueError, 'differs from the native boot image'):
+                NATIVE['payload'](path, digest, 'aaaaaaaa-1234-5678-9abc-123456789abc')
+
+    def test_reject_esp_for_ram_wrapper(self):
+        result = subprocess.run([sys.executable, str(HERE / 'package-linux-efi.py'),
+                                 'build', 'output', '--umi', 'control', '--runtime-reset',
+                                 '--fnos-boot', 'boot', '--fnos-boot-sha256', '0' * 64,
+                                 '--fnos-root-uuid', ROOT, '--fnos-esp-uuid', ROOT],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('use package-fnos-esp.py', result.stderr)
 
     def test_reject_probe_and_non_btrfs(self):
         for suffix in ('rdinit=/umi-efi', 'init=/bin/sh'):
