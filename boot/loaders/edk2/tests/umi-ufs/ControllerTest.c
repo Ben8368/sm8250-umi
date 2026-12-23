@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "UmiUfsDma.c"
+#include "UmiUfsDxe.c"
+#include "UmiUfsSmmu.c"
+#include "UmiUfsReadOnly.h"
+#include <stdio.h>
+
+static UINT32 Registers[UMI_UFS_SIZE / 4];
+static UINT32 SmmuRegisters[SMMU_WINDOW_SIZE / 4];
+static unsigned Writes, Stuck, Lane, UicFailure, RejectRoute, RejectBypass, MatchEnables;
+static unsigned QcomQuirk, RejectTranslated, RejectCbar, RejectSecondRoute;
+EFI_GUID gEfiDevicePathProtocolGuid, gEdkiiUfsHcPlatformProtocolGuid, gEdkiiUfsHostControllerProtocolGuid;
+UINT8 MmioRead8(UINTN a) { return (UINT8)(Registers[(a - UMI_UFS_BASE) / 4] >> (((a - UMI_UFS_BASE) % 4) * 8)); }
+uint16_t MmioRead16(UINTN a) { return (uint16_t)(MmioRead8(a) | (MmioRead8(a + 1) << 8)); }
+UINT32 MmioRead32(UINTN a) {
+  return a >= SMMU_BASE && a < SMMU_BASE + SMMU_WINDOW_SIZE ? SmmuRegisters[(a - SMMU_BASE) / 4] : Registers[(a - UMI_UFS_BASE) / 4];
+}
+UINT64 MmioRead64(UINTN a) { return MmioRead32(a) | ((UINT64)MmioRead32(a + 4) << 32); }
+VOID MmioWrite8(UINTN a, UINT8 v) { (void)a; (void)v; Writes++; }
+VOID MmioWrite16(UINTN a, uint16_t v) { (void)a; (void)v; Writes++; }
+VOID MmioWrite32(UINTN a, UINT32 v) {
+  if (a >= SMMU_BASE && a < SMMU_BASE + SMMU_WINDOW_SIZE) {
+    if (a >= SMMU_BASE + SMMU_SMR && a < SMMU_BASE + SMMU_S2CR && (v & 0x80000000U)) MatchEnables++;
+    if (RejectSecondRoute && a == SMMU_BASE + SMMU_SMR + 4 && (v & 0x80000000U)) return;
+    if (RejectCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0x10000U) return;
+    if (a >= SMMU_BASE + SMMU_S2CR && a < SMMU_BASE + SMMU_SIZE) {
+      if (RejectBypass && (v & 0x30000U) == 0x10000U) return;
+      if (QcomQuirk && (v & 0x30000U) == 0x20000U) return;
+      if (QcomQuirk && (v & 0x30000U) == 0x10000U) v = 0x20000U;
+      else if (RejectTranslated && (v & 0x30000U) == 0) return;
+    }
+    if (!(RejectRoute && a == SMMU_BASE + SMMU_SMR && (v & 0x80000000U))) {
+      SmmuRegisters[(a - SMMU_BASE) / 4] = v;
+    }
+    return;
+  }
+  if (!Stuck) Registers[(a - UMI_UFS_BASE) / 4] = v;
+  Writes++;
+}
+VOID MmioWrite64(UINTN a, UINT64 v) { (void)a; (void)v; Writes++; }
+VOID MicroSecondDelay(UINTN n) { (void)n; }
+VOID SetDevicePathNodeLength(EFI_DEVICE_PATH_PROTOCOL *p, UINTN n) { p->Length[0] = n; p->Length[1] = n >> 8; }
+VOID SetDevicePathEndNode(EFI_DEVICE_PATH_PROTOCOL *p) { memset(p, 0, sizeof(*p)); }
+static EFI_STATUS Allocate(int t, int m, UINTN n, EFI_PHYSICAL_ADDRESS *p) {
+  (void)t; (void)m; (void)n; (void)p; return EFI_OUT_OF_RESOURCES;
+}
+static EFI_STATUS Release(EFI_PHYSICAL_ADDRESS p, UINTN n) { (void)p; (void)n; return EFI_SUCCESS; }
+static EFI_STATUS Install(VOID **h, ...) { (void)h; return EFI_SUCCESS; }
+static EFI_STATUS Create(UINT32 type, UINTN tpl, VOID (*notify)(VOID *, VOID *), VOID *context, VOID **event) {
+  (void)type; (void)tpl; (void)notify; (void)context; *event = (VOID *)1; return EFI_SUCCESS;
+}
+static EFI_STATUS Close(VOID *event) { (void)event; return EFI_SUCCESS; }
+static EFI_STATUS Describe(EFI_PHYSICAL_ADDRESS p, EFI_GCD_MEMORY_SPACE_DESCRIPTOR *d) {
+  memset(d, 0, sizeof(*d));
+  if (p == SMMU_BASE) {
+    d->GcdMemoryType = EfiGcdMemoryTypeMemoryMappedIo;
+    d->BaseAddress = SMMU_BASE; d->Length = SMMU_SIZE; d->Attributes = EFI_MEMORY_UC;
+  }
+  return EFI_SUCCESS;
+}
+static EFI_STATUS Attributes(EFI_PHYSICAL_ADDRESS p, UINT64 n, UINT64 a) { (void)p; (void)n; (void)a; return EFI_SUCCESS; }
+static EFI_STATUS Add(int t, EFI_PHYSICAL_ADDRESS p, UINT64 n, UINT64 a) { (void)t; (void)p; (void)n; (void)a; return EFI_SUCCESS; }
+static EFI_STATUS Remove(EFI_PHYSICAL_ADDRESS p, UINT64 n) { (void)p; (void)n; return EFI_SUCCESS; }
+static HOST_BOOT_SERVICES Boot = { Allocate, Release, Install, Create, Close };
+static HOST_DXE_SERVICES Dxe = { Describe, Attributes, Add, Remove };
+HOST_BOOT_SERVICES *gBS = &Boot;
+HOST_DXE_SERVICES *gDS = &Dxe;
+static EFI_STATUS Uic(EDKII_UFS_HC_DRIVER_INTERFACE *i, EDKII_UIC_COMMAND *c) {
+  (void)i;
+  assert(c->Opcode == 1 && c->Arg1 == (0x1561U << 16));
+  c->Arg3 = Lane;
+  return UicFailure ? EFI_DEVICE_ERROR : EFI_SUCCESS;
+}
+int main(void) {
+  EDKII_UFS_HC_DRIVER_INTERFACE interface = { NULL, Uic };
+  UINT32 value = 0x12345678;
+  UINT8 cdb[16] = { 0x28 };
+  assert(UmiUfsReadOnlyCommand(cdb, 10, 0, 0, 512));
+  assert(!UmiUfsReadOnlyCommand(cdb, 10, 1, 512, 0));
+  cdb[0] = 0x2A;
+  assert(!UmiUfsReadOnlyCommand(cdb, 10, 0, 0, 512));
+  cdb[0] = 0x9E; cdb[1] = 0x10;
+  assert(UmiUfsReadOnlyCommand(cdb, 16, 0, 0, 32));
+  cdb[1] = 0x11;
+  assert(!UmiUfsReadOnlyCommand(cdb, 16, 0, 0, 32));
+  cdb[0] = 0;
+  assert(UmiUfsReadOnlyCommand(cdb, 6, 1, 0, 0));
+  assert(!UmiUfsReadOnlyCommand(cdb, 6, 0, 0, 1));
+  assert(UmiSmmuMatches(0x800000E0U, 0xE0));
+  assert(!UmiSmmuMatches(0x000000E0U, 0xE0));
+  assert(!UmiSmmuMatches(0x800000E0U, 0x4E0));
+  assert(UmiSmmuMatches(0x840000E0U, 0x4E0));
+  assert(UmiSmmuBypass(0x00010000U) && !UmiSmmuBypass(0) && !UmiSmmuBypass(0x20000U));
+  assert(!UmiUfsAcquireIdentity());
+  SmmuRegisters[SMMU_ID0 / 4] = (1U << 27) | 2;
+  SmmuRegisters[SMMU_SMR / 4] = 0x800000E0U;
+  SmmuRegisters[(SMMU_SMR + 4) / 4] = 0x800004E0U;
+  SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x10000U;
+  assert(UmiUfsAcquireIdentity());
+  SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0;
+  assert(!UmiUfsAcquireIdentity());
+  SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x10000U;
+  SmmuRegisters[0] = 8;
+  assert(!UmiUfsAcquireIdentity());
+  SmmuRegisters[0] = 0;
+  SmmuRegisters[SMMU_SMR / 4] = SmmuRegisters[(SMMU_SMR + 4) / 4] = 0;
+  SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x123;
+  RejectBypass = 1;
+  assert(!UmiUfsAcquireIdentity());
+  assert(mRouteCount == 0 && MatchEnables == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
+  RejectBypass = 0;
+  RejectRoute = 1;
+  assert(!UmiUfsAcquireIdentity());
+  assert(mRouteCount == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
+  RejectRoute = 0;
+  assert(UmiUfsAcquireIdentity());
+  assert(SmmuRegisters[SMMU_SMR / 4] == 0x800000E0U);
+  assert(SmmuRegisters[(SMMU_SMR + 4) / 4] == 0x800004E0U);
+  UmiUfsReleaseIdentity();
+  assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
+#if UMI_UFS_RESERVED_CONTEXT_BANK == 3
+  // The reserved bank is stage-1 capable, disabled and not referenced.
+  SmmuRegisters[SMMU_ID0 / 4] = (1U << 30) | (1U << 27) | 4U;
+  SmmuRegisters[SMMU_ID1 / 4] = (1U << 28) | 4U;
+  SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x20000U;
+  QcomQuirk = 1;
+  SmmuRegisters[SMMU_ID1 / 4] |= 1U << 31;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+  SmmuRegisters[SMMU_ID1 / 4] &= ~(1U << 31);
+  SmmuRegisters[(SMMU_SMR + 8) / 4] = 0x80000012U;
+  SmmuRegisters[(SMMU_S2CR + 8) / 4] = 3;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+  SmmuRegisters[(SMMU_SMR + 8) / 4] = 0;
+  SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 1;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+  SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 0;
+  RejectCbar = 1;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+  RejectCbar = 0;
+  RejectTranslated = 1;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+  RejectTranslated = 0;
+  RejectSecondRoute = 1;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+  assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x20000U);
+  RejectSecondRoute = 0;
+  assert(UmiUfsAcquireIdentity() && mQcomQuirk && mContextPrepared);
+  assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x10000U);
+  assert(SmmuRegisters[SMMU_S2CR / 4] == 3 && SmmuRegisters[(SMMU_S2CR + 4) / 4] == 3);
+  UmiUfsReleaseIdentity();
+  assert(!mContextPrepared && !mQcomQuirk && SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0);
+  assert(SmmuRegisters[SMMU_S2CR / 4] == 0x20000U && SmmuRegisters[(SMMU_S2CR + 4) / 4] == 0x20000U);
+  QcomQuirk = 0;
+  SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x123;
+#endif
+  mController = &interface;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
+  Registers[HCE / 4] = BIT0;
+  Registers[HCS / 4] = HCS_DP | HCS_UCRDY;
+  Registers[QCOM_CFG1 / 4] = 0x1C00052C;
+  Registers[UTRLDBR / 4] = 1;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
+  Registers[UTRLDBR / 4] = 0;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
+  Registers[UTMRLDBR / 4] = 1;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
+  Registers[UTMRLDBR / 4] = 0;
+  Lane = 2; UicFailure = 1;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
+  UicFailure = 0;
+  Registers[UTRLRSR / 4] = Registers[UTMRLRSR / 4] = 1;
+  Stuck = 1;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_TIMEOUT);
+  Stuck = 0; Writes = 0;
+  assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_SUCCESS && Writes == 2);
+  assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, 0x100, 1, &value) == EFI_SUCCESS);
+  value = 0;
+  assert(Access(FALSE, &mHost, EfiUfsHcWidthUint32, 0x100, 1, &value) == EFI_SUCCESS && value == 0x12345678);
+  assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, 0x101, 1, &value) == EFI_UNSUPPORTED);
+  assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, UMI_UFS_SIZE - 4, 2, &value) == EFI_UNSUPPORTED);
+  Registers[HCE / 4] = 1;
+  StopDmaAtExit(NULL, NULL);
+  assert(Registers[HCE / 4] == 0 && Registers[UTRLRSR / 4] == 0 && Registers[UTMRLRSR / 4] == 0);
+  assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
+  puts("Umi UFS controller tests passed");
+  return 0;
+}

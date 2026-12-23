@@ -44,8 +44,8 @@ def filtered(source: Path, target: Path, replacements: dict[str, str]) -> list[s
     return removed
 
 
-def profile_hashes(source: Path, target: Path, config: Path, dtb: Path) -> dict[str, str]:
-    paths = [config, dtb, *sorted(target.rglob("*"))]
+def profile_hashes(source: Path, target: Path, config: Path, dtb: Path, extra=()) -> dict[str, str]:
+    paths = [config, dtb, *sorted(target.rglob("*")), *extra]
     return {
         path.relative_to(source).as_posix(): sha256(path)
         for path in paths
@@ -132,7 +132,14 @@ def main() -> int:
     parser.add_argument("--fnos-boot-sha256", help="expected native boot image SHA-256")
     parser.add_argument("--fnos-root-uuid", help="UUID of the intended Btrfs root")
     parser.add_argument("--fnos-esp-uuid", help="restrict the native launcher to this GPT partition UUID")
+    parser.add_argument("--umi-ufs-handoff-identity", action="store_true",
+                        help="enable experimental active UFS link and identity DMA handoff")
+    parser.add_argument("--umi-ufs-reserved-context-bank", type=lambda value: int(value, 0),
+                        help="platform-owned exclusive UFS context bank for the Qualcomm workaround")
     args = parser.parse_args()
+    if args.umi_ufs_reserved_context_bank is not None and (
+            not args.umi_ufs_handoff_identity or not 0 <= args.umi_ufs_reserved_context_bank < 256):
+        parser.error("a reserved context bank requires UFS handoff and an index from 0 to 255")
     if bool(args.kernel_evidence) != bool(args.busybox_deb):
         parser.error("--kernel-evidence and --busybox-deb are required together")
     if any((args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)) and not all(
@@ -202,6 +209,18 @@ def main() -> int:
         **{f"{app}/{path.name}": sha256(path)
            for app in (*apps, landscape.name, publisher) for path in sorted((overlay / app).iterdir())},
     }
+    physical_helper = Path(__file__).with_name("prepare-physical-esp.py")
+    if args.fnos_esp_uuid:
+        inputs["physical_esp_generator"] = sha256(physical_helper)
+    ufs_helper = Path(__file__).with_name("prepare-umi-ufs.py")
+    if args.umi_ufs_handoff_identity:
+        ufs_profile = runpy.run_path(str(ufs_helper))
+        inputs["umi_ufs_generator"] = sha256(ufs_helper)
+        if args.umi_ufs_reserved_context_bank is not None:
+            inputs["umi_ufs_context_policy"] = hashlib.sha256(
+                str(args.umi_ufs_reserved_context_bank).encode()).hexdigest()
+        inputs.update({f"UmiUfsDxe/{p.name}": sha256(p)
+                       for p in sorted((overlay / "UmiUfsDxe").iterdir()) if p.is_file()})
     payload_header = None
     if args.kernel_evidence:
         payload = runpy.run_path(str(Path(__file__).with_name("linux-efi-payload.py")))
@@ -215,6 +234,8 @@ def main() -> int:
         native = runpy.run_path(str(native_path))
         image, initrd, cmdline = native["payload"](args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
         payload_header = native["header"](image, initrd, cmdline, args.runtime_reset, args.fnos_esp_uuid)
+        if args.umi_ufs_handoff_identity and args.fnos_esp_uuid:
+            payload_header += "#define UMI_UFS_PROBE 1\n"
         inputs["fnos_efi_generator"] = sha256(native_path)
         inputs["linux_efi_payload"] = native["TOOLS"]["payload_id"](image, initrd)
         inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()
@@ -223,12 +244,14 @@ def main() -> int:
         reset_overlay = overlay / "UmiRuntimeResetLib"
         inputs["runtime_reset_generator"] = sha256(reset_helper)
         inputs.update({f"{reset_overlay.name}/{path.name}": sha256(path) for path in sorted(reset_overlay.iterdir())})
+    extra = tuple(source / ufs_profile[key] for key in ("BOOT_OPTIONS", "UFS_PASS", "UFS_READ_ONLY")) \
+        if args.umi_ufs_handoff_identity else ()
     if any(path.exists() or path.is_symlink() for path in (target, linux_config, device_dtb)):
         if manifest_path.is_file():
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if (manifest.get("schema"), manifest.get("source_commit"), manifest.get("inputs_sha256")) == (
                 2, actual, inputs
-            ) and manifest.get("files_sha256") == profile_hashes(source, target, linux_config, device_dtb):
+            ) and manifest.get("files_sha256") == profile_hashes(source, target, linux_config, device_dtb, extra):
                 print(f"Verified existing Linux-only diagnostic profile in {target}")
                 return 0
         raise SystemExit("existing Umi Linux overlay is incomplete, changed or outdated; fetch a fresh source clone")
@@ -389,6 +412,14 @@ def main() -> int:
         (target / "Application/LinuxFdtDiag/LinuxPayload.h").write_text(payload_header, encoding="utf-8")
 
     prepare_landscape(source, target, landscape, linux_dsc, linux_fdf, linux_apriori, linux_dxe, apriori_order)
+    if args.fnos_esp_uuid:
+        runpy.run_path(str(physical_helper))["prepare"](target, linux_dsc, linux_fdf, replace_once)
+    if args.umi_ufs_handoff_identity:
+        ufs_profile["prepare"](target, overlay, linux_dsc, linux_fdf, replace_once, source)
+        if args.umi_ufs_reserved_context_bank is not None:
+            replace_once(target / "Drivers/UmiUfsDxe/UmiUfsPlatformPolicy.h",
+                         "#define UMI_UFS_RESERVED_CONTEXT_BANK 0xFFFFFFFFU",
+                         f"#define UMI_UFS_RESERVED_CONTEXT_BANK {args.umi_ufs_reserved_context_bank}U")
     if args.runtime_reset:
         runpy.run_path(str(reset_helper))["prepare"](source, target, reset_overlay, linux_dsc, replace_once)
 
@@ -427,6 +458,8 @@ def main() -> int:
         "fnos_boot_sha256": args.fnos_boot_sha256,
         "fnos_root_uuid": args.fnos_root_uuid,
         "fnos_esp_uuid": args.fnos_esp_uuid,
+        "umi_ufs_handoff_identity": args.umi_ufs_handoff_identity,
+        "umi_ufs_reserved_context_bank": args.umi_ufs_reserved_context_bank,
         "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
         "device_dtb_sha256": device_dtb_sha256,
@@ -437,7 +470,7 @@ def main() -> int:
             "dxe": removed_dxe,
         },
         "inputs_sha256": inputs,
-        "files_sha256": profile_hashes(source, target, linux_config, device_dtb),
+        "files_sha256": profile_hashes(source, target, linux_config, device_dtb, extra),
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Prepared Linux-only diagnostic profile in {target}")

@@ -9,6 +9,8 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   echo 'Set UMI_EFI_RUNTIME_WARM=1 with UMI_EFI_RUNTIME_RESET=1 for a warm reset probe.'
   echo 'Set UMI_EFI_RUNTIME_SHUTDOWN=1 with UMI_EFI_RUNTIME_RESET=1 for a shutdown probe.'
   echo 'For native fnOS set UMI_EFI_FNOS_BOOT, UMI_EFI_FNOS_SHA256 and UMI_EFI_FNOS_ROOT_UUID.'
+  echo 'Set UMI_EFI_UFS_HANDOFF_IDENTITY=1 to include the experimental UFS handoff adapter.'
+  echo 'Set UMI_EFI_UFS_RESERVED_CONTEXT_BANK only for a platform-reserved exclusive context bank.'
   exit 0
 fi
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -51,6 +53,16 @@ fi
 if [[ -n ${UMI_EFI_KERNEL_EVIDENCE:-} || -n ${UMI_EFI_BUSYBOX_DEB:-} ]]; then
   profile_args=(--kernel-evidence "$(realpath -e -- "${UMI_EFI_KERNEL_EVIDENCE:?missing generic kernel evidence}")"
                 --busybox-deb "$(realpath -e -- "${UMI_EFI_BUSYBOX_DEB:?missing pinned BusyBox package}")")
+fi
+if [[ ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 ]]; then
+  profile_args+=(--umi-ufs-handoff-identity)
+fi
+if [[ -n ${UMI_EFI_UFS_RESERVED_CONTEXT_BANK:-} ]]; then
+  if [[ ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} != 1 ]]; then
+    echo 'A reserved context bank requires UMI_EFI_UFS_HANDOFF_IDENTITY=1' >&2
+    exit 2
+  fi
+  profile_args+=(--umi-ufs-reserved-context-bank "$UMI_EFI_UFS_RESERVED_CONTEXT_BANK")
 fi
 for tool in flock mkfs.fat fsck.fat mcopy; do
   if ! command -v "$tool" >/dev/null; then
@@ -114,6 +126,9 @@ cp BootShim/BootShim.bin "$fd" Resources/DTBs/umiLinux.dtb \
   Platforms/Xiaomi/umiLinuxPkg/overlay-manifest.json Build/BUILDLOG_umiLinuxPkg.txt "$output_dir/"
 mkdir "$output_dir/AARCH64"
 cp Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64/{UmiLinuxBoot,VirtLinuxBoot}.efi "$output_dir/AARCH64/"
+if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} ]]; then
+  cp Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64/UmiPhysicalEspBoot.efi "$output_dir/AARCH64/"
+fi
 cmp Mu-umiLinux-0.bin <(cat BootShim/BootShim.bin "$fd")
 {
   ramdisk="$output_dir/ram-fat.img"

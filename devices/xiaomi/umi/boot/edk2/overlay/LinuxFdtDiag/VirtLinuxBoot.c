@@ -54,7 +54,7 @@ VirtBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
   }
 
 #ifdef FNOS_ESP
-  Status = CheckNativeEsp (Self->DeviceHandle);
+  Status = CheckNativeEspPath (DevicePathFromHandle (Self->DeviceHandle));
   if (EFI_ERROR (Status)) {
     return Status;
   }

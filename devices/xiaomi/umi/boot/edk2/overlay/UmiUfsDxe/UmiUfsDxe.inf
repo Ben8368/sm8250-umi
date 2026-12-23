@@ -1,0 +1,46 @@
+## @file
+# Umi experimental UFS handoff adapter.
+# SPDX-License-Identifier: GPL-2.0-only
+##
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiUfsDxe
+  FILE_GUID = 0E1B9B5E-17C6-4238-92B5-4D1B26C61A80
+  MODULE_TYPE = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT = UmiUfsEntry
+
+[Sources]
+  UmiUfs.h
+  UmiUfsDxe.c
+  UmiUfsDma.c
+  UmiUfsSmmu.c
+  UmiUfsSmmu.h
+  UmiUfsPlatformPolicy.h
+  UmiUfsControl.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  DxeServicesTableLib
+  DevicePathLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+  CacheMaintenanceLib
+  IoLib
+  TimerLib
+  DebugLib
+
+[Protocols]
+  gEfiCpuArchProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEdkiiUfsHostControllerProtocolGuid
+  gEdkiiUfsHcPlatformProtocolGuid
+
+[Depex]
+  gEfiCpuArchProtocolGuid

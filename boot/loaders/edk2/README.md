@@ -159,9 +159,13 @@ For the experimental ESP launcher, set `UMI_EFI_FNOS_ESP_UUID` at build time and
 pass the same `--fnos-esp-uuid` to packaging. `package-fnos-esp.py` creates a new
 local GPT disk image with a FAT32 ESP and verifies its contents. The launcher
 requires the matching GPT partition signature. Use `--virt` for the QEMU
-launcher. The Umi firmware still lacks a UFS DXE driver and a physical ESP boot
-selection path. Persistent installation and OTA kernel selection remain
-unverified. The RAM image must not be flashed as an installation image.
+launcher. With an ESP UUID, the firmware registers a **Umi fnOS (UFS)** boot
+option in its firmware volume. It connects available drivers and selects exactly
+one GPT system partition with the specified UUID and a UFS device path. Missing
+or ambiguous matches are refused. The experimental Umi UFS adapter can adopt
+an already active link under the explicit DMA contract described below. Persistent
+installation and OTA kernel selection remain unverified. The RAM image must not
+be flashed as an installation image.
 
 #### Test EFI runtime reset
 
@@ -277,6 +281,59 @@ The host-verified recipe uses the newly built FD with the exact BootShim, static
 
 Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_IMAGE` with the physically tested landscape wrapper to retain its BootShim and CSOT DTB. The local candidate used FnNAS base `124e60d11e0a60d7cde64103e3a03420adbbf628` with working-tree changes, firmware source `48bc41218c480519bfd299c22205f44e418df9d0`, and profile `umiLinux DEBUG CLANGPDB AARCH64`. Image SHA-256 `b20ae5b992ccfe978bfc3c35cbb286867ecf991299ed62f81b112b095ad53760`. QEMU serial and landscape diagnostics passed, with the expected incomplete result on virt without the ABL HOB. Archived DTBO index 11 passed against the candidate wrapper DTB. Umi acknowledged temporary boot. Five handset photos in the archive’s `handset/` directory document the completed v2 audit and return to the boot menu. The single EFI FDT entry points to a distinct, byte-identical copy of the ABL tree (527713 bytes, CRC32 `D851D1E7`). Both trees report three RAM tuples and `no-map` for IPC SHM and BOOT INFO. The live EFI map reserves every page of both targets. Build logs, package and hashes are archived under `D:\fnnas-evidence-archive\uefi-fdt-publish-20261204`.
 
+## Umi UFS handoff adapter
+
+Set `UMI_EFI_UFS_HANDOFF_IDENTITY=1` to include `UmiUfsDxe`, the pinned EDK II UFS and
+SCSI drivers, and the GPT partition driver. The normal diagnostic and RAM
+profiles leave these drivers disabled by default. For the physical ESP boot
+option also supply the native fnOS inputs and `UMI_EFI_FNOS_ESP_UUID`.
+Run `python3 -B test-umi-ufs.py` here
+for host tests of the adapter, DMA mappings and firmware registration.
+
+The adapter uses the Umi controller at `0x01d84000` from the [CSOT device
+tree](../../../devices/xiaomi/umi/boot/abl/baseline/armbian-baseline-umi-csot.dts).
+It requires an enabled, idle link and a successful connected-lane UIC
+query before taking ownership. It stops the transfer lists before EDK II
+reprograms them and disables the controller at ExitBootServices. The generic
+stack supplies UFS commands, SCSI block I/O, GPT and FAT. Controller register
+definitions follow the [U-Boot Qualcomm UFS
+driver](https://qemu.googlesource.com/u-boot/+/0c9c501a87e0070b944ffcd8f0d9942353048f41/drivers/ufs/ufs-qcom.h).
+The connected-lane attribute is defined in [Linux UniPro](https://github.com/torvalds/linux/blob/v6.18/include/ufs/unipro.h).
+
+The adapter checks the inherited MMU-500 configuration. For each of the two
+Umi UFS stream IDs it accepts an existing bypass entry or temporarily uses
+an unused slot for an exact bypass match. It checks the S2CR readback before
+enabling the match and refuses conflicting matches, translation and
+unsupported configurations. Bypass permits the UFS device
+to address physical memory during the test. The adapter stops the controller
+and restores the original entries on exit or when the boot application returns.
+It allocates uncached, below-4-GiB buffers and uses bounce buffers for streaming
+transfers. It does not manage RPMh votes, clocks, regulators or initialize
+the QMP PHY. An inactive link is refused. Cold initialization remains open.
+
+The Qualcomm firmware workaround can use a stage-1 context with translation
+disabled when BYPASS reads back as FAULT. The implementation follows the
+[Linux Qualcomm SMMU workaround](https://github.com/torvalds/linux/blob/v7.3/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c#L455-L475).
+It requires an exclusively reserved, quiesced context bank with no stale
+translations, supplied by the platform
+owner through `UMI_EFI_UFS_RESERVED_CONTEXT_BANK` alongside
+`UMI_EFI_UFS_HANDOFF_IDENTITY=1`. No Umi bank has been established as
+reserved, so the option is unset by default. Do not infer ownership from
+an empty stream table. The driver checks the register layout, existing
+references and disabled state, then restores the context after removing
+its temporary routes. Host tests exercise the workaround with a synthetic
+bank. This does not establish hardware ownership or validate the workaround
+on a handset.
+
+With native fnOS inputs, the experimental UFS option attempts to read and check
+the primary GPT header through physical Block I/O. If no matching ESP exists,
+it can launch fnOS from the known read-only RAM FAT. Successful execution
+would validate UFS reads and the separate EFI handoff without installing files.
+The experimental UFS pass-through permits only discovery and read commands.
+It rejects write commands, including automatic GPT repair attempts.
+It does not establish booting fnOS files from physical UFS. Host tests and
+firmware builds do not establish either hardware result.
+
 ## Acceptance gates
 
 | Area | State |
@@ -291,7 +348,7 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1. [Native fnOS](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) mounted its root and entered systemd over EFI |
 | EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md), [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) and [shutdown](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) were tested on Umi CSOT |
-| UFS DXE / block I/O / ESP / GRUB | ESP launcher and file-only GPT fixture tested on QEMU; Umi UFS DXE and physical ESP selection remain unimplemented |
+| UFS DXE / block I/O / ESP / GRUB | [Umi active-link adapter build](../../../docs/xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) and host handoff/DMA tests passed. The [temporary handset test](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md) failed at SMMU routing. The subsequent readback guard is host-verified only. Cold initialization, physical boot and GRUB remain unverified |
 | Persistent install and OTA kernel selection | Not implemented |
 
 The official ARM ISO inspection is recorded in [the ISO audit](../../../docs/xiaomi-umi/uefi/official-arm-iso-audit.md). It has an ARM64 EFI installer, but no Xiaomi Umi DTB and is not Umi boot evidence.

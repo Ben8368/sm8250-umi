@@ -28,6 +28,8 @@ jobs:
           python3 -m pip freeze > "$RUNNER_TEMP/uefi-requirements.txt"
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - name: Build and verify Linux-only firmware (not Linux boot)
+        env:
+          UMI_EFI_UFS_HANDOFF_IDENTITY: '1'
         run: |
           tools/build/uefi.sh "$RUNNER_TEMP/edk2" "$RUNNER_TEMP/umi-uefi"
           tools/verify/image.sh uefi "$RUNNER_TEMP/umi-uefi"
@@ -35,6 +37,8 @@ jobs:
           python3 -B boot/loaders/edk2/test-relay-board.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-fdt-reservations.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-linux-boot.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-physical-esp.py "$RUNNER_TEMP/edk2"
+          python3 -B boot/loaders/edk2/test-umi-ufs.py
           python3 -B boot/loaders/edk2/test-fdt-replay.py
           python3 -B boot/loaders/edk2/test-runtime-warm.py
           python3 -B boot/loaders/edk2/test-runtime-shutdown.py
