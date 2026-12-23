@@ -43,6 +43,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [Umi SMMU 只读调查](../xiaomi-umi/evidence/uefi-smmu-survey-20261223.md) | 固件构建通过，真机日志完整帧校验失败 |
 | 2026-12-22 | [Umi 7.3 CSOT OTA 实测](../xiaomi-umi/evidence/ota-20261222-1011-1202/README.md) | 1.2.1011 升级至 1.2.1202 的分区、硬件与耗时记录 |
 | 2026-12-22 | [Umi CSOT VA-API 与 WebDAV](../xiaomi-umi/evidence/vaapi-webdav-20261222.md) | 1080p H.264 逐帧比较与 WebDAV 运行时观察 |
 | 2026-12-21 | [TRIM 卷登记与应用安装回归](../xiaomi-umi/evidence/trim-volume-20261221.md) | Boot 局部更新，CoreMark 安装与启动的限定 L3 结果，隔离 QEMU 权限回归 |
