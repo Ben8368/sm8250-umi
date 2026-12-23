@@ -41,8 +41,8 @@
 | cellular-sdx55m | LTE/NR 数据（SDX55M） | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/README.md) | 整合候选，数据与 NR 待真机；通话、短信无记录；基带分区严禁擦除 |
 | camera-fingerprint-ir | 摄像头、指纹、红外 | 不支持 | [入口](README.md) | 当前未启用 |
 | suspend | 休眠与深度待机 | 不支持 | [入口](README.md) | 为 NAS 常开主动屏蔽 |
-| edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[v3 真机记录](evidence/uefi-reservations-v3-20261222/README.md) | CSOT 修正版 v3 完整回放及退出前 21 个固定元组通过，动态申请仅计数，实机无 MEMRSV 样本 |
-| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 已规划 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates) | 均未测试；EFI 诊断成功不等于 Linux 启动（R-003） |
+| edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[v4 真机记录](evidence/uefi-fastrpc-v4-20261223/README.md) | CSOT v4 完整回放通过，退出前 21 个固定元组通过，fastrpc 存在 4 MiB 对齐的 32 MiB 候选窗口，未实际分配，实机无 MEMRSV 样本 |
+| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 实验性 | [RAM2 真机](evidence/uefi-linux-ram2-20261223/device.md)、[QEMU 对照](evidence/uefi-linux-ram2-20261223/README.md) | CSOT 从 RAM FAT 启动 6.18.65 和独立 initramfs 至探针 PID 1，USB ACM 回报通过。使用 efi=noruntime，最终内存图、运行时复位和发行版启动待验（R-003） |
 | uboot-native | U-Boot、FIT、extlinux、GRUB | 已规划 | [启动架构](../architecture/boot-architecture.md) | 未集成，无实现与测试 |
 | debian-ubuntu | 独立 Debian、Ubuntu 发行版适配 | 不支持 | [产品范围](../PRODUCT.md)、[官方 ISO 审计](uefi/official-arm-iso-audit.md) | 不单独适配；Debian 系路径由 fnOS ARM64 覆盖（官方 ISO 元数据标识 Debian 13），无独立镜像工作流 |
 | debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |

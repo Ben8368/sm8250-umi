@@ -6,7 +6,7 @@ Independent mobile Linux board support for the **Xiaomi Mi 10 (Umi)** and its **
 | --- | --- |
 | Linux Stable 6.18.y with Xiaomi ABL (Android Boot v2) | Verified only for scoped hardware and historical builds; every new build needs its own acceptance <!-- fact: abl-linux-boot=verified-scoped --> |
 | fnOS ARM64 | Native Btrfs image is built only from the locked ARM64 UEFI ISO `trimfs.tgz` userland; Umi results remain limited to the cited build and checks <!-- fact: fnos-native-image=verified-scoped --> |
-| EDK2 / UEFI | Experimental diagnostics only <!-- fact: edk2-diagnostics=experimental -->; a Linux boot through UEFI is planned and untested <!-- fact: uefi-linux-boot=planned --> |
+| EDK2 / UEFI | Experimental diagnostics <!-- fact: edk2-diagnostics=experimental -->. Experimental EFI boot reached Linux probe PID 1 on Umi CSOT from RAM FAT. Booting fnOS through EFI remains untested <!-- fact: uefi-linux-boot=experimental --> |
 | U-Boot | Planned, not integrated <!-- fact: uboot-native=planned --> |
 | Debian / Ubuntu | No separate images; fnOS ARM64 is the Debian path <!-- fact: debian-ubuntu=unsupported --> |
 

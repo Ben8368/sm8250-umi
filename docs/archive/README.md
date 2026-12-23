@@ -8,6 +8,10 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [RAM2 真机](../xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) | Umi CSOT 从 RAM FAT 经 EFI 进入独立 initramfs，探针 PID 1 通过 USB ACM 回报 |
+| 2026-12-23 | [RAM1 真机](../xiaomi-umi/evidence/uefi-linux-ram1-20261223/device.md) 与 [RAM2 对照](../xiaomi-umi/evidence/uefi-linux-ram2-20261223/README.md) | Umi 经 EFI 进入内核，外层 FAT 干扰解包，修正版在 QEMU 进入 PID 1 |
+| 2026-12-23 | [UEFI RAM1 从 FAT 启动](../xiaomi-umi/evidence/uefi-linux-ram1-20261223/README.md) | Umi 包离线预检和 QEMU virt 到探针 PID 1 |
+| 2026-12-23 | [UEFI v4 动态申请审计](../xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md) | CSOT 退出前 fastrpc 候选窗口与固定区间，未在手机执行 Linux EFI 交接 |
 | 2026-12-22 | [UEFI v3 保留区审计](../xiaomi-umi/evidence/uefi-reservations-v3-20261222/README.md) | 两轮 USB 回放，固定元组错误从 4 降到 0，Linux EFI 交接未测 |
 | 2026-12-20 | [Linux 7.3.10 fnOS 硬件扩展精简](../xiaomi-umi/evidence/kernel-7.3-fnos-simplified-20261220/README.md) | 可选扩展省略与主机增量验证 |
 | 2026-12-20 | [Linux 7.3.10 fnOS 补丁栈拆分与精简评估](../xiaomi-umi/evidence/kernel-7.3-fnos-series-20261220/README.md) | 拆分等价性、主机增量编译及 NAS 模块包验证、隔离精简候选对象编译 |

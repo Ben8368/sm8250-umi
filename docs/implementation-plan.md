@@ -7,7 +7,7 @@
 | WP-01 | 6.18.67 `csot-90` 真机内核验收 | 授权；Actions 产物（30 天保留）或同源本地构建 | L3 记录绑定源码 SHA、Linux SHA、包 SHA-256；关闭 R-001 |
 | WP-02 | WebDAV/FTP TLS 真机端到端验收 | WP-01 的新镜像 | WebDAV、FTPS 访问记录；关闭 R-002 |
 | WP-03 | 从最终 DTB 与镜像核实 GPU OPP、热管理、电量上限默认值 | 无（仅主机） | 结果写入能力表；关闭 R-004、R-005 |
-| WP-04 | UEFI：在 [v3 固定区间审计](../boot/loaders/edk2/README.md#reservation-audit-v3)基础上核对动态申请约束与可用窗口，再测 RAM FAT 上的 Linux EFI Stub、独立 initramfs 和 `ExitBootServices()` | 真机授权 | 分阶段记录最终内存图、内核接管、实际分配与 PID 1；关闭 R-003 |
+| WP-04 | UEFI：在 [RAM2 真机 PID 1](xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) 基础上核对最终 EFI 内存图和退出后保留区，定位运行时复位异常 | 真机授权 | 记录最终描述符与保留区比对，独立验证 EFI 运行时复位，跟进 R-003 |
 | WP-05 | 新镜像的 fnOS 用户态与 OTA 验收 | WP-01 | 分别记录，不互相代替 |
 | WP-06 | 首个本仓库 Release | WP-01、WP-05；本地提升工具 | 标签、源码与真机证据齐备；更新 README 事实标记 |
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
