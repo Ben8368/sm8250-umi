@@ -8,6 +8,9 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [Umi UFS DXE 临时启动验证](../xiaomi-umi/evidence/uefi-ufs-device-20261223.md) | 真机 SMMU 接管失败，修正后的主机构建通过 |
+| 2026-12-23 | [Umi UFS Qualcomm 兼容路径](../xiaomi-umi/evidence/uefi-ufs-qcom-20261223.md) | 默认与合成上下文配置构建、主机回滚测试通过，真机未验证 |
+| 2026-12-23 | [Umi UFS 接管候选构建](../xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) | 活动链路适配、主机回归与固件卷检查，真机未测 |
 | 2026-12-23 | [EFI 关机与 fnOS RAM 启动](../xiaomi-umi/evidence/uefi-power-fnos-20261223.md)、[ESP 原型](../xiaomi-umi/evidence/uefi-esp-prototype-20261223.md) | Umi 关机与根卷启动，及文件型 GPT/FAT32 和 QEMU 交付验证 |
 | 2026-12-23 | [UEFI 运行时温复位主机验证](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/host.md)、[RAM 启动](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/device.md)与[复位复核](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) | 7.3.10 候选编译、封装回读、QEMU 跟踪及 Umi EFI 温复位 |
 | 2026-12-23 | [linux-next 驱动审计与 7.3.10 回移](research/2026-12-23-linux-next-umi.md) | 上游提交、Umi 适用性、首批回移与构建范围 |
