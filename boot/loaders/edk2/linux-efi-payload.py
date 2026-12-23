@@ -37,7 +37,28 @@ def linux_image(data):
         raise ValueError('expected an AArch64 Linux EFI stub Image')
 
 
-def generic_initrd(deb, version, commit, image_sha, runtime_reset=False):
+def warm_restart_script(script):
+    old = (b"    log 'restart deadline reached; rebooting to the installed system'\n"
+           b"    reboot -f -n\n"
+           b"    log 'reboot returned; trying sysrq-trigger'\n"
+           b"    printf 'b\\n' >/proc/sysrq-trigger")
+    new = (b"    if request_warm_reset; then\n"
+           b"        reboot -f -n\n"
+           b"        log 'EFI_RUNTIME warm reboot returned'\n"
+           b"    fi")
+    if script.count(old) != 1:
+        raise ValueError('unexpected RAM probe restart block')
+    # The restart timer runs in a subshell, so define the function first.
+    timer = b'# Independent of configfs, serial logging and root device presence.'
+    if script.count(timer) != 1:
+        raise ValueError('unexpected RAM probe timer')
+    warm = (HERE / 'efi-runtime-warm.sh').read_bytes()
+    return script.replace(old, new).replace(timer, warm + b'\n' + timer)
+
+
+def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime_warm=False):
+    if runtime_warm and not runtime_reset:
+        raise ValueError('warm reset requires the EFI runtime reset candidate')
     lock = json.loads((HERE / 'source-lock.json').read_text())['generic_probe_busybox']
     if sha256(deb.read_bytes()).hexdigest() != lock['sha256']:
         raise ValueError('expected the pinned Ubuntu ARM64 busybox-static .deb')
@@ -55,6 +76,8 @@ def generic_initrd(deb, version, commit, image_sha, runtime_reset=False):
     identity = f'\nlog "EFI_KERNEL version={version} commit={commit} Image.sha256={image_sha}"\n'.encode()
     script = script.replace(marker, identity + probe + marker).replace(b'reboot -n', b'reboot -f -n')
     script = script.replace(b'*-csot-sm8250)', b'*-csot-sm8250|*-csot-generic)')
+    if runtime_warm:
+        script = warm_restart_script(script)
     entry = runpy.run_path(str(ABL / 'make-ram-probe.py'))['newc_entry']
     files = [('bin', 0o40755, b''), ('bin/busybox', 0o100755, busybox),
              ('umi-efi', 0o100755, script)]
@@ -69,7 +92,7 @@ def generic_initrd(deb, version, commit, image_sha, runtime_reset=False):
     return compressed.getvalue()
 
 
-def generic_payload(evidence, deb, runtime_reset=False):
+def generic_payload(evidence, deb, runtime_reset=False, runtime_warm=False):
     profile = recorded_file(evidence, 'profile')
     pin = recorded_file(evidence, 'kernel-source.tsv').decode('ascii')
     match = re.fullmatch(r'(7\.3\.(?:0|[1-9][0-9]*))\t([0-9a-f]{40})\n', pin)
@@ -83,7 +106,7 @@ def generic_payload(evidence, deb, runtime_reset=False):
     recorded_file(evidence, 'kernel/SHA256SUMS')
     image = recorded_file(evidence / 'kernel', 'arch/arm64/boot/Image')
     linux_image(image)
-    initrd = generic_initrd(deb, version, commit, sha256(image).hexdigest(), runtime_reset)
+    initrd = generic_initrd(deb, version, commit, sha256(image).hexdigest(), runtime_reset, runtime_warm)
     if len(image) + len(initrd) >= FAT_BYTES:
         raise ValueError('kernel and initramfs exceed the RAM FAT capacity')
     return image, initrd

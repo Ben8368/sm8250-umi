@@ -138,6 +138,33 @@ Set `UMI_EFI_RUNTIME_RESET=1` for the generic firmware build and pass `--runtime
 
 The probe boots with `efi=debug tp_printk` and logs whether it armed `umi_efi_reset` and `umi_restart_fallback`. On Umi, capture the final EFI descriptors over ACM and recover the corresponding ramoops console after reboot. Check that the reset probe fired and that the native fallback did not run. If EFI reports a fault, retain the first faulting instruction and address when available. QEMU virt can exercise the Linux probes using its own firmware.
 
+#### Prepare a warm reset probe
+
+For a separate warm candidate, add `UMI_EFI_RUNTIME_WARM=1` alongside
+`UMI_EFI_RUNTIME_RESET=1` during the firmware build. Pass both
+`--runtime-reset --runtime-warm` to each `package-linux-efi.py` invocation.
+Use a fresh source clone and new output paths. The build manifest and payload
+identity bind the selected probe to the launcher.
+
+The RAM probe sets `/sys/kernel/reboot/mode` to `warm` and checks it back
+before requesting a restart. It also records the EFI reset type from AArch64
+register x0. If the reboot mode or required tracing cannot be set, the probe
+stays in RAM. If the restart returns, it records the failure and does not
+trigger a forced reset. The expected EFI type is 1. Recover the matching
+ramoops console and check for the type, the absence of the Linux fallback,
+and the device returning to the installed system. A warm request alone does
+not establish the physical reset behavior.
+
+Run `python3 -B boot/loaders/edk2/test-runtime-warm.py` on Linux for the
+probe generation and guard tests. Check a captured QEMU serial log or recovered
+ramoops console with `python3 -B boot/loaders/edk2/verify-runtime-warm.py LOG`.
+The checker covers the recorded request and EFI entry, with no recorded Linux
+fallback. Confirm the physical outcome separately. This candidate requires separate device
+authorization for a temporary Fastboot boot. EFI shutdown remains untested.
+The [host run](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/host.md)
+records the QEMU result. The [Umi run](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)
+recorded EFI type 1 and returned to the installed system.
+
 #### Replay the archived RAM2 inputs
 
 Use the archived CSOT90 stage.fat and the [v4 recorder](../../../docs/xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md) with a fresh umiLinux build. From this directory on Linux, set BUILD to the DEBUG_CLANGPDB directory and use new output names.
@@ -231,7 +258,7 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 | Memory map | [7.3.10 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reported 76 final EFI descriptors, matching types across all 21 fixed DT tuples, and a 32 MiB dynamic fastrpc pool at 0xde000000. Physical MEMRSV coverage remains open |
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1 and reported over USB ACM with efi=noruntime. [QEMU virt](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/README.md) covered the outer FAT fixture. fnOS boot through EFI remains open |
-| EFI Runtime reset | [7.3.10 Runtime RAM candidate on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) verified seven Runtime MMIO pages and performed a cold reboot to the installed system. Warm reset and shutdown remain open |
+| EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) and [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) RAM candidates returned Umi CSOT to the installed system. Shutdown remains open |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |
 

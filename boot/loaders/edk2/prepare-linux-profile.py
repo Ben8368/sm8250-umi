@@ -126,11 +126,14 @@ def main() -> int:
     parser.add_argument("--kernel-evidence", type=Path, help="evidence from the generic CSOT kernel build")
     parser.add_argument("--busybox-deb", type=Path, help="pinned Ubuntu ARM64 busybox-static package")
     parser.add_argument("--runtime-reset", action="store_true", help="enable the Umi EFI runtime reset candidate")
+    parser.add_argument("--runtime-warm", action="store_true", help="prepare a warm reset probe")
     args = parser.parse_args()
     if bool(args.kernel_evidence) != bool(args.busybox_deb):
         parser.error("--kernel-evidence and --busybox-deb are required together")
     if args.runtime_reset and not args.kernel_evidence:
         parser.error("--runtime-reset requires the generic kernel inputs")
+    if args.runtime_warm and not args.runtime_reset:
+        parser.error("--runtime-warm requires --runtime-reset")
     source = args.source.resolve(strict=True)
     lock_path = Path(__file__).with_name("source-lock.json")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -188,7 +191,8 @@ def main() -> int:
     payload_header = None
     if args.kernel_evidence:
         payload = runpy.run_path(str(Path(__file__).with_name("linux-efi-payload.py")))
-        image, initrd = payload["generic_payload"](args.kernel_evidence, args.busybox_deb, args.runtime_reset)
+        image, initrd = payload["generic_payload"](args.kernel_evidence, args.busybox_deb,
+                                                  args.runtime_reset, args.runtime_warm)
         payload_header = payload["payload_header"](image, initrd, args.runtime_reset)
         inputs["linux_efi_payload"] = payload["payload_id"](image, initrd)
         inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()
@@ -396,6 +400,7 @@ def main() -> int:
         "nested_submodules": lock.get("nested_submodules", {}),
         "profile": "umiLinux",
         "runtime_reset": args.runtime_reset,
+        "runtime_warm": args.runtime_warm,
         "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
         "device_dtb_sha256": device_dtb_sha256,

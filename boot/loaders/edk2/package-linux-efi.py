@@ -36,13 +36,15 @@ def efi_initrd(initrd):
             + entry('TRAILER!!!', 0, 0, b''))
 
 
-def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False):
+def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False, runtime_warm=False):
     name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
     filename = f'AARCH64/{name}.efi'
     if runtime_reset:
         manifest = json.loads(GENERIC['recorded_file'](build, 'overlay-manifest.json'))
         if manifest.get('runtime_reset') is not True:
             raise ValueError('expected the EFI runtime reset firmware build')
+        if manifest.get('runtime_warm', False) != runtime_warm:
+            raise ValueError('firmware build has a different runtime reset action')
         app = GENERIC['recorded_file'](build, filename)
     else:
         app = (build / filename).read_bytes()
@@ -53,7 +55,7 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
         raise ValueError(f'expected the {name} AArch64 EFI application')
     files = {'EFI/BOOT/BOOTAA64.EFI': app}
     if kernel_evidence:
-        image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset)
+        image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset, runtime_warm)
         identity = GENERIC['payload_id'](image, initrd)
         if identity.encode('utf-16le') not in app:
             raise ValueError('launcher was built for different kernel or initramfs bytes')
@@ -130,6 +132,7 @@ def main():
     parser.add_argument('--kernel-evidence', type=Path)
     parser.add_argument('--busybox-deb', type=Path)
     parser.add_argument('--runtime-reset', action='store_true', help='use the matching EFI runtime firmware build')
+    parser.add_argument('--runtime-warm', action='store_true', help='use the warm reset probe')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--umi', type=Path, help='v4 recorder for an Android RAM-only wrapper')
     mode.add_argument('--virt', action='store_true', help='QEMU-only FAT, no Android wrapper')
@@ -142,7 +145,10 @@ def main():
         parser.error('without an archival stage FAT, --kernel-evidence and --busybox-deb are required')
     if args.runtime_reset and not args.kernel_evidence:
         parser.error('--runtime-reset requires the generic kernel inputs')
-    files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb, args.runtime_reset)
+    if args.runtime_warm and not args.runtime_reset:
+        parser.error('--runtime-warm requires --runtime-reset')
+    files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb,
+                     args.runtime_reset, args.runtime_warm)
     runtime_fd = (GENERIC['recorded_file'](args.build, 'SILICIUM_UEFI.fd')
                   if args.runtime_reset and args.umi else None)
     with tempfile.TemporaryDirectory() as tmp:
