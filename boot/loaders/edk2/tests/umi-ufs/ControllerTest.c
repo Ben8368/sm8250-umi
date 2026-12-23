@@ -3,6 +3,7 @@
 #include "UmiUfsDxe.c"
 #include "UmiUfsSmmu.c"
 #include "UmiUfsReadOnly.h"
+#include "UmiSmmuSurvey.h"
 #include <stdio.h>
 
 static UINT32 Registers[UMI_UFS_SIZE / 4];
@@ -74,6 +75,7 @@ static EFI_STATUS Uic(EDKII_UFS_HC_DRIVER_INTERFACE *i, EDKII_UIC_COMMAND *c) {
 int main(void) {
   EDKII_UFS_HC_DRIVER_INTERFACE interface = { NULL, Uic };
   UINT32 value = 0x12345678;
+  UINT32 groups = 0;
   UINT8 cdb[16] = { 0x28 };
   assert(UmiUfsReadOnlyCommand(cdb, 10, 0, 0, 512));
   assert(!UmiUfsReadOnlyCommand(cdb, 10, 1, 512, 0));
@@ -90,6 +92,12 @@ int main(void) {
   assert(!UmiSmmuMatches(0x000000E0U, 0xE0));
   assert(!UmiSmmuMatches(0x800000E0U, 0x4E0));
   assert(UmiSmmuMatches(0x840000E0U, 0x4E0));
+  assert(UmiSurveyLayout((1U << 27) | 87U, 0, &groups) && groups == 87);
+  assert(!UmiSurveyLayout((1U << 27) | 129U, 0, &groups));
+  assert(!UmiSurveyLayout((1U << 27) | 1U, 8, &groups));
+  assert(!UmiSurveyLayout(0, 0, &groups));
+  assert(UmiSurveyMatches(0x840000E0U, 0x4E0));
+  assert(!UmiSurveyMatches(0x800000E0U, 0x4E0));
   assert(UmiSmmuBypass(0x00010000U) && !UmiSmmuBypass(0) && !UmiSmmuBypass(0x20000U));
   assert(!UmiUfsAcquireIdentity());
   SmmuRegisters[SMMU_ID0 / 4] = (1U << 27) | 2;

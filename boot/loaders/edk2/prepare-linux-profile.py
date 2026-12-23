@@ -136,7 +136,11 @@ def main() -> int:
                         help="enable experimental active UFS link and identity DMA handoff")
     parser.add_argument("--umi-ufs-reserved-context-bank", type=lambda value: int(value, 0),
                         help="platform-owned exclusive UFS context bank for the Qualcomm workaround")
+    parser.add_argument("--umi-smmu-survey", action="store_true",
+                        help="include the read-only Umi SMMU survey driver")
     args = parser.parse_args()
+    if args.umi_smmu_survey and args.umi_ufs_handoff_identity:
+        parser.error("the read-only SMMU survey excludes UFS handoff")
     if args.umi_ufs_reserved_context_bank is not None and (
             not args.umi_ufs_handoff_identity or not 0 <= args.umi_ufs_reserved_context_bank < 256):
         parser.error("a reserved context bank requires UFS handoff and an index from 0 to 255")
@@ -209,6 +213,11 @@ def main() -> int:
         **{f"{app}/{path.name}": sha256(path)
            for app in (*apps, landscape.name, publisher) for path in sorted((overlay / app).iterdir())},
     }
+    survey_helper = Path(__file__).with_name("prepare-umi-smmu-survey.py")
+    inputs["umi_smmu_survey_generator"] = sha256(survey_helper)
+    inputs.update({f"UmiSmmuSurveyDxe/{p.name}": sha256(p)
+                   for p in sorted((overlay / "UmiSmmuSurveyDxe").iterdir()) if p.is_file()})
+    inputs["umi_smmu_survey_enabled"] = hashlib.sha256(str(args.umi_smmu_survey).encode()).hexdigest()
     physical_helper = Path(__file__).with_name("prepare-physical-esp.py")
     if args.fnos_esp_uuid:
         inputs["physical_esp_generator"] = sha256(physical_helper)
@@ -412,6 +421,8 @@ def main() -> int:
         (target / "Application/LinuxFdtDiag/LinuxPayload.h").write_text(payload_header, encoding="utf-8")
 
     prepare_landscape(source, target, landscape, linux_dsc, linux_fdf, linux_apriori, linux_dxe, apriori_order)
+    runpy.run_path(str(survey_helper))["prepare"](
+        target, overlay, linux_dsc, linux_fdf, replace_once, args.umi_smmu_survey)
     if args.fnos_esp_uuid:
         runpy.run_path(str(physical_helper))["prepare"](target, linux_dsc, linux_fdf, replace_once)
     if args.umi_ufs_handoff_identity:
@@ -460,6 +471,7 @@ def main() -> int:
         "fnos_esp_uuid": args.fnos_esp_uuid,
         "umi_ufs_handoff_identity": args.umi_ufs_handoff_identity,
         "umi_ufs_reserved_context_bank": args.umi_ufs_reserved_context_bank,
+        "umi_smmu_survey": args.umi_smmu_survey,
         "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
         "device_dtb_sha256": device_dtb_sha256,

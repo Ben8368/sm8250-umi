@@ -11,6 +11,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   echo 'For native fnOS set UMI_EFI_FNOS_BOOT, UMI_EFI_FNOS_SHA256 and UMI_EFI_FNOS_ROOT_UUID.'
   echo 'Set UMI_EFI_UFS_HANDOFF_IDENTITY=1 to include the experimental UFS handoff adapter.'
   echo 'Set UMI_EFI_UFS_RESERVED_CONTEXT_BANK only for a platform-reserved exclusive context bank.'
+  echo 'Set UMI_EFI_SMMU_SURVEY=1 for the read-only SMMU survey, without UFS handoff.'
   exit 0
 fi
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -63,6 +64,13 @@ if [[ -n ${UMI_EFI_UFS_RESERVED_CONTEXT_BANK:-} ]]; then
     exit 2
   fi
   profile_args+=(--umi-ufs-reserved-context-bank "$UMI_EFI_UFS_RESERVED_CONTEXT_BANK")
+fi
+if [[ ${UMI_EFI_SMMU_SURVEY:-0} == 1 ]]; then
+  if [[ ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 ]]; then
+    echo 'SMMU survey and UFS handoff are mutually exclusive' >&2
+    exit 2
+  fi
+  profile_args+=(--umi-smmu-survey)
 fi
 for tool in flock mkfs.fat fsck.fat mcopy; do
   if ! command -v "$tool" >/dev/null; then

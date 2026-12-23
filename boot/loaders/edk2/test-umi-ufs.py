@@ -49,6 +49,50 @@ def test_registration():
 
 test_registration()
 
+
+def test_survey_registration():
+    helper = runpy.run_path(str(HERE / "prepare-umi-smmu-survey.py"))
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory)
+        (target / "Drivers").mkdir()
+        dsc, fdf = target / "test.dsc", target / "test.fdf"
+        dsc.write_text("[Components]\n", encoding="utf-8")
+        fdf.write_text(helper["ANCHOR"], encoding="utf-8")
+
+        def replace_once(path, old, new):
+            text = path.read_text(encoding="utf-8")
+            assert text.count(old) == 1
+            path.write_text(text.replace(old, new), encoding="utf-8")
+
+        helper["prepare"](target, DRIVER.parent, dsc, fdf, replace_once, True)
+        assert helper["MODULE"] in dsc.read_text(encoding="utf-8")
+        assert "INF " + helper["MODULE"] in fdf.read_text(encoding="utf-8")
+
+
+test_survey_registration()
+
+
+def test_survey_log():
+    parse = runpy.run_path(str(HERE / "verify-umi-smmu-survey.py"))["parse"]
+    log = ("UMI_SMMU_SURVEY begin\n"
+           "UMI_SMMU_SURVEY CR0=00250406 ID0=4C017E57 ID1=6000004A\n"
+           "UMI_SMMU_SURVEY slot=4 SMR=84020820 S2CR=00000004 UFS=0\n"
+           "UMI_SMMU_SURVEY end groups=87 active=1\n")
+    assert parse(log)[-1] == {4: (0x84020820, 4, 0)}
+    for damaged in (log.replace("end groups", "edd groups"),
+                    log.replace("UFS=0", "UFS=1"),
+                    log.replace("active=1", "active=2"),
+                    log.replace("slot=4", "slot=87"),
+                    log.replace("ID0=4C017E57", "ID0=FFFFFFFF")):
+        try:
+            parse(damaged)
+        except ValueError:
+            continue
+        raise AssertionError("damaged survey accepted")
+
+
+test_survey_log()
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for name in ("Uefi.h", "PiDxe.h", "Protocol/UfsHostController.h", "Library/BaseLib.h",
@@ -64,5 +108,6 @@ with tempfile.TemporaryDirectory() as directory:
                         ("ControllerTest", [*controller_flags, "-DUMI_UFS_RESERVED_CONTEXT_BANK=3"])):
         exe = root / test
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
-                        "-I", str(root), "-I", str(DRIVER), str(TEST / f"{test}.c"), "-o", str(exe)], check=True)
+                        "-I", str(root), "-I", str(DRIVER), "-I", str(DRIVER.parent / "UmiSmmuSurveyDxe"),
+                        str(TEST / f"{test}.c"), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)

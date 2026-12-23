@@ -334,6 +334,26 @@ It rejects write commands, including automatic GPT repair attempts.
 It does not establish booting fnOS files from physical UFS. Host tests and
 firmware builds do not establish either hardware result.
 
+### Read-only Umi SMMU survey
+
+Set `UMI_EFI_SMMU_SURVEY=1` to include the survey DXE driver. It is mutually
+exclusive with `UMI_EFI_UFS_HANDOFF_IDENTITY`. For a temporary fnOS RAM
+wrapper, supply the native fnOS inputs and runtime reset, leaving the ESP UUID
+unset. The driver reads only the global SMMU register page. It reports ID0,
+ID1, CR0 and valid SMR/S2CR entries between `UMI_SMMU_SURVEY begin` and
+`UMI_SMMU_SURVEY end`. The `UFS` mask uses bit 0 for SID 0xE0 and bit 1
+for SID 0x4E0. An `incomplete` marker means the layout or mapping was
+unsupported. No context-bank registers or stream routes are written.
+
+The survey reports the non-secure view at DXE time. It cannot establish
+ownership of a context bank or access to secure-world mappings. Do not choose
+a bank solely because the survey shows no reference to it.
+
+After collecting ramoops, run `python3 verify-umi-smmu-survey.py LOG` from
+this directory. The validator requires a complete, consistent frame and
+rejects damaged markers or mismatched slot counts. A failed validation leaves
+individual readable records as partial observations only.
+
 ## Acceptance gates
 
 | Area | State |
