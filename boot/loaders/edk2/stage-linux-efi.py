@@ -6,7 +6,6 @@ import gzip
 from hashlib import sha256
 from pathlib import Path
 import runpy
-import struct
 import subprocess
 import tempfile
 
@@ -22,12 +21,11 @@ def main():
         parser.error('input is not the archived CSOT 90 Hz RAM control')
     kernel, initrd, dtb = tools['sections'](control)
     image = gzip.decompress(kernel)
-    pe, = struct.unpack_from('<I', image, 60)
-    if (image[:2] != b'MZ' or image[56:60] != b'ARMd' or image[pe:pe+4] != b'PE\0\0'
-            or struct.unpack_from('<H', image, pe+4)[0] != 0xaa64
-            or struct.unpack_from('<H', image, pe+24)[0] != 0x20b
-            or struct.unpack_from('<H', image, pe+24+68)[0] != 10):
-        parser.error('expected an ARM64 Image with an AArch64 PE32+ EFI application header')
+    validate = runpy.run_path(str(Path(__file__).with_name('linux-efi-payload.py')))['linux_image']
+    try:
+        validate(image)
+    except ValueError as error:
+        parser.error(str(error))
     # An EFI launcher must supply rdinit=/umi-probe and an initrd load path.
     # The pre-ABL DTB is reference material, not the runtime DTB for Linux.
     files = {'LINUX.EFI': image, 'INITRD.GZ': initrd, 'BASE.DTB': dtb}

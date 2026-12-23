@@ -12,6 +12,7 @@
 [Sources]
   Relay.c
   LinuxFdtDiag.c
+  UmiBoardMemory.h
   RelayBoard.c
   RelayBoard.h
   LandscapeConsole.c

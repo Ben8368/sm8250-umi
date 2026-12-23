@@ -7,14 +7,14 @@
 | WP-01 | 6.18.67 `csot-90` 真机内核验收 | 授权；Actions 产物（30 天保留）或同源本地构建 | L3 记录绑定源码 SHA、Linux SHA、包 SHA-256；关闭 R-001 |
 | WP-02 | WebDAV/FTP TLS 真机端到端验收 | WP-01 的新镜像 | WebDAV、FTPS 访问记录；关闭 R-002 |
 | WP-03 | 从最终 DTB 与镜像核实 GPU OPP、热管理、电量上限默认值 | 无（仅主机） | 结果写入能力表；关闭 R-004、R-005 |
-| WP-04 | UEFI：在 [RAM2 真机 PID 1](xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) 基础上核对最终 EFI 内存图和退出后保留区，定位运行时复位异常 | 真机授权 | 记录最终描述符与保留区比对，独立验证 EFI 运行时复位，跟进 R-003 |
+| WP-04 | UEFI 最终内存图与运行时复位 | 真机授权 | [7.3.10 真机](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)已复核最终内存图并通过 EFI 冷重启，R-003 已关闭。MEMRSV 实机样本待验 |
 | WP-05 | 新镜像的 fnOS 用户态与 OTA 验收 | WP-01 | 分别记录，不互相代替 |
 | WP-06 | 首个本仓库 Release | WP-01、WP-05；本地提升工具 | 标签、源码与真机证据齐备；更新 README 事实标记 |
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
 | WP-08 | 将稳定的 CSOT 源码改写逐项迁为补丁系列，偿还 TD-006 | 离线固定迁移前后的 Linux SHA、来源快照、配置和工具链 | 各批次提交脚本与补丁的对应关系、来源与验证记录；适合的改动准备上游系列，产品专用差异注明保留下游的原因 |
 | WP-09 | 当前项目 `csot` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | `dtbo → userdata → boot` 全量写入并重启；分别记录内核与用户态的实测范围。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
 | WP-10 | 完善 UEFI ISO 用户态首启 SSH/TLS/WebDAV，复建并诊断 Docker | [WP-09 记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 核对 SSH host keys、首登 home、WebDAV TLS 与 fnOS 管理的开关/认证访问、FTPS；选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
-| WP-11 | Linux Stable 7.3.y 迁移 | [7.3.10 原生兼容栈](xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | lab 与原生构建、NAS 模块、Recovery 检查；fnOS 存储及 OTA 真机回归；以独立证据决定正式基线 |
+| WP-11 | Linux Stable 7.3.y 迁移 | [7.3.10 原生兼容栈](xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | generic 经 UEFI 到 PID 1，lab 与原生构建、NAS 模块、Recovery 检查，fnOS 存储及 OTA 真机回归；以独立证据决定正式基线 |
 
 ## WP-09/WP-10 当前进度（2026-12-10）
 

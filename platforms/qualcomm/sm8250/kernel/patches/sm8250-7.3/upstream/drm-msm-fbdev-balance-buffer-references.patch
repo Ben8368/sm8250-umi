@@ -1,0 +1,63 @@
+From: Vladimir Zapolskiy <vz@kernel.org>
+Subject: drm/msm: fbdev: Balance the framebuffer BO pin and KMS VMA reference
+
+Backport these two consecutive upstream commits together to Linux v7.3.10:
+
+  c08e61684c8f977d0c4e3ca4539b221bddebdace
+  drm/msm: fbdev: Unpin the framebuffer buffer object on destroy
+
+  8b928c37949aa05c1fba82d9950ce0be731dfae6
+  drm/msm: fbdev: Add the missing VMA reference of the framebuffer
+
+The VMA reference keeps the framebuffer IOVA mapped after the temporary
+GEM handle is deleted. Release the BO pin before dropping the VMA
+reference on teardown, and release each acquired resource on probe errors.
+The diff is the combined result of applying both commits in order.
+
+Link: https://lore.kernel.org/r/20261126170535.361985-2-vz@kernel.org
+Link: https://lore.kernel.org/r/20261126170535.361985-3-vz@kernel.org
+
+diff --git a/drivers/gpu/drm/msm/msm_fbdev.c b/drivers/gpu/drm/msm/msm_fbdev.c
+index dd6d6c507d77e58de2ea568e66bc42ac14a3d68c..33046405fd60b7c13e4eaca5cf2f248703326962 100644
+--- a/drivers/gpu/drm/msm/msm_fbdev.c
++++ b/drivers/gpu/drm/msm/msm_fbdev.c
+@@ -41,6 +41,7 @@ static int msm_fbdev_mmap(struct fb_info *info, struct vm_area_struct *vma)
+ static void msm_fbdev_fb_destroy(struct fb_info *info)
+ {
+ 	struct drm_fb_helper *helper = (struct drm_fb_helper *)info->par;
++	struct msm_drm_private *priv = helper->dev->dev_private;
+ 	struct drm_gem_object *bo = msm_framebuffer_bo(helper->fb, 0);
+ 
+ 	DBG();
+@@ -48,6 +49,8 @@ static void msm_fbdev_fb_destroy(struct fb_info *info)
+ 	drm_fb_helper_fini(helper);
+ 
+ 	msm_gem_put_vaddr(bo);
++	msm_gem_unpin_iova(bo, priv->kms->vm);
++	msm_gem_vma_put(bo);
+ 
+ 	drm_client_buffer_delete(helper->buffer);
+ 	drm_client_release(&helper->client);
+@@ -142,10 +145,11 @@ int msm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+ 	 * in panic (ie. lock-safe, etc) we could avoid pinning the
+ 	 * buffer now:
+ 	 */
++	msm_gem_vma_get(bo);
+ 	ret = msm_gem_get_and_pin_iova(bo, priv->kms->vm, &paddr);
+ 	if (ret) {
+ 		drm_err(dev, "failed to get buffer obj iova: %d\n", ret);
+-		goto err_drm_client_buffer_delete;
++		goto err_msm_gem_vma_put;
+ 	}
+ 
+ 	DBG("fbi=%p, dev=%p", fbi, dev);
+@@ -181,8 +185,8 @@ int msm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+ 
+ err_msm_gem_unpin:
+ 	msm_gem_unpin_iova(bo, priv->kms->vm);
++err_msm_gem_vma_put:
+ 	msm_gem_vma_put(bo);
+-err_drm_client_buffer_delete:
+ 	drm_client_buffer_delete(buffer);
+ err_drm_gem_handle_delete:
+ 	drm_gem_handle_delete(file, handle);

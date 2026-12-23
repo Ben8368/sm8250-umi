@@ -11,6 +11,7 @@
 
 [Sources]
   LinuxFdtDiag.c
+  UmiBoardMemory.h
   RelayBoard.c
   RelayBoard.h
   LandscapeConsole.c

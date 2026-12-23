@@ -1,0 +1,9 @@
+300fb008a3e48676d9f524615529b2d0b9e8e0078f48c78d3c86feffd1cffb30  upstream/drm-msm-dsi-reuse-tx-iova.patch
+433be65f5903b30f66d7ad668575e4d89b46005821da1df523200c7c10ccb501  upstream/drm-msm-fbdev-balance-buffer-references.patch
+31d4179ddd5853f72cb23d3e056162d243bcddfa8c7dfe8e226df7ad8aa0809d  upstream/drm-msm-a650-protect-gmu-range.patch
+4733ee68c8485c119cd50992d998d3cfe35c02a2042bd70571d05af6055549a6  upstream/media-iris-pass-peripheral-id.patch
+2e7e7e8e05140e48b9ce9b170146ef4fc55ab217566499236610f3ce71aab166  upstream/media-iris-balance-runtime-pm.patch
+13d763017dd250ae9904b304d7cd3baf9b6ea8d02672d3f40bdf5b930872a65f  upstream/media-iris-check-timestamp-index.patch
+7cdd26b918df03407dfb279dc0ddb0d28192c2035ece6290258c3b3e284fa23e  upstream/media-iris-release-opp-on-power-on-failure.patch
+98eee5bb804be788055ccc3b8154193b8d0224d2806236a9692ae9e3598eb0f8  upstream/usb-tcpm-clear-pps-data-on-reset.patch
+6821481a2363e656c2a44ec68fb6e1b3fcf0348c05b47ff21d992daf7e1d99ef  upstream/usb-tcpm-restart-drp-on-ra-open.patch

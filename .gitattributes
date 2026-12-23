@@ -33,3 +33,4 @@ platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0077-scsi-ufs-qcom-fix-sequ
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0079-scsi-ufs-qcom-enable-auto-hibern8-clock-request.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0080-sched-fair-skip-misfit-load-when-dst-cannot-help.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0081-sched-fair-skip-active-balance-for-dequeued-task.patch whitespace=-space-before-tab,-blank-at-eol
+platforms/qualcomm/sm8250/kernel/patches/sm8250-7.3/upstream/*.patch whitespace=-space-before-tab,-blank-at-eol

@@ -74,25 +74,25 @@ def capture(stage, firmware, output, fat=False, outer=False):
                 with socket.socket(socket.AF_UNIX) as client:
                     client.settimeout(10)
                     client.connect(str(endpoint))
-                    with client.makefile("rw") as stream:
-                        stream.readline()
-                        qmp(stream, "qmp_capabilities")
-                        previous = None
-                        for index in range(90):
-                            if vm.poll() is not None:
-                                break
-                            try:
+                    previous = None
+                    try:
+                        with client.makefile("rw") as stream:
+                            stream.readline()
+                            qmp(stream, "qmp_capabilities")
+                            for index in range(90):
+                                if vm.poll() is not None:
+                                    break
                                 frame = work / "frame.ppm"
                                 qmp(stream, "screendump", filename=str(frame))
-                            except (ConnectionError, RuntimeError):
-                                if vm.wait(timeout=2) != 0:
-                                    raise
-                                break
-                            pixels = frame.read_bytes()
-                            if pixels != previous:
-                                (output / f"frame-{index:02}.ppm").write_bytes(pixels)
-                                previous = pixels
-                            time.sleep(1)
+                                pixels = frame.read_bytes()
+                                if pixels != previous:
+                                    (output / f"frame-{index:02}.ppm").write_bytes(pixels)
+                                    previous = pixels
+                                time.sleep(1)
+                    except (ConnectionError, EOFError):
+                        # Guest reboot can close QMP during a command or stream cleanup.
+                        if previous is None or vm.wait(timeout=2) != 0:
+                            raise
                 if vm.wait(timeout=5) != 0 or previous is None:
                     raise RuntimeError("QEMU failed or produced no frames")
             finally:

@@ -4,7 +4,7 @@
 
 SM8250-UMI 是面向小米 10（Umi）与高通骁龙 865（SM8250）的独立移动 Linux 板级支持项目：在 Linux Stable 6.18.y 上提供内核、DTB、引导和发行版适配，并保留可复现的来源与证据。
 
-Linux Stable 7.3.y 的 CSOT lab 和原生 fnOS 内核为迁移实验目标，使用 7.3 原生 Btrfs 和独立 TRIM 兼容栈；正式支持以相应验收为准。
+Linux Stable 7.3.y 的 CSOT generic、lab 和原生 fnOS 内核为迁移实验目标。三者使用 7.3 原生 Btrfs，原生 fnOS 加载独立 TRIM 兼容栈。正式支持以相应验收为准。
 
 历史来源（FnNAS 派生结构、misaka-link/umi-linux 基线、Armbian、TRIM、LineageOS、colorgarden 等）是来源与依赖，不是现行入口，也不等于项目身份；清单与许可见 [NOTICE](../NOTICE.md)。
 

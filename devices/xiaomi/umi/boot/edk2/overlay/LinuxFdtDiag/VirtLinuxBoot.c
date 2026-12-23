@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Separate QEMU fixture. Never put this application in an Android wrapper.
 #include "LinuxBoot.h"
+#include "LinuxPayload.h"
 #include <Guid/Fdt.h>
 #include <Library/FdtLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -8,7 +9,7 @@
 #include <Library/UefiLib.h>
 #include <Protocol/LoadedImage.h>
 
-STATIC CHAR16 mOptions[] = L"console=tty0 rdinit=/umi-efi umi_efi=ram2 efi=noruntime loglevel=7 panic=5";
+STATIC CHAR16 mOptions[] = VIRT_CONSOLE L" rdinit=/umi-efi umi_efi=ram2 " EFI_MODE L" loglevel=7 panic=5";
 
 STATIC EFI_STATUS
 CheckVirt (VOID)

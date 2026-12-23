@@ -143,7 +143,7 @@ def qmp(stream, command, **arguments):
             return reply['return']
         if 'error' in reply:
             raise RuntimeError(reply['error'])
-    raise RuntimeError('QMP disconnected')
+    raise EOFError('QMP disconnected')
 
 
 def capture_page(stream, screenshot, evidence, lines):

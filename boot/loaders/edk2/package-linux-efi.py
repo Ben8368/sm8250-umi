@@ -4,6 +4,7 @@
 import argparse
 import gzip
 from hashlib import sha1, sha256
+import json
 from pathlib import Path
 import runpy
 import struct
@@ -14,9 +15,10 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 TOOLS = runpy.run_path(str(HERE / 'package-ram-experiment.py'))
 INPUTS = runpy.run_path(str(HERE / 'capture-linux-efi-qemu.py'))['INPUTS']
+GENERIC = runpy.run_path(str(HERE / 'linux-efi-payload.py'))
 CONTROL = 'b1f8e87a220edf8fadd022c57068c439653f041f42ef551517dc136ac462c288'
 PROBE_SHA = '7142ca0a7a67e0072f5075d828d56d604aeac76744b8ef1e31716a26f8222632'
-FAT_BYTES = 80 * 1024**2
+FAT_BYTES = GENERIC['FAT_BYTES']
 LAYOUT = TOOLS['Layout']('linux-efi-ram2', 2, 4096, 0, 0x6100000)
 
 
@@ -34,15 +36,30 @@ def efi_initrd(initrd):
             + entry('TRAILER!!!', 0, 0, b''))
 
 
-def payloads(stage, build, virt):
+def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False):
     name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
-    app = (build / 'AARCH64' / (name + '.efi')).read_bytes()
+    filename = f'AARCH64/{name}.efi'
+    if runtime_reset:
+        manifest = json.loads(GENERIC['recorded_file'](build, 'overlay-manifest.json'))
+        if manifest.get('runtime_reset') is not True:
+            raise ValueError('expected the EFI runtime reset firmware build')
+        app = GENERIC['recorded_file'](build, filename)
+    else:
+        app = (build / filename).read_bytes()
     marker = ('VIRT_EFI_RAM2 QEMU test only' if virt else 'UMI_EFI_RAM2 checking Umi RAM device')
     pe, = struct.unpack_from('<I', app, 60)
-    if (app[:2] != b'MZ' or app[pe:pe+6] != b'PE\0\0\x64\xaa' or
+    if (app[:2] != b'MZ' or pe + 94 > len(app) or app[pe:pe+6] != b'PE\0\0\x64\xaa' or
             struct.unpack_from('<H', app, pe + 24 + 68)[0] != 10 or marker.encode('utf-16le') not in app):
         raise ValueError(f'expected the {name} AArch64 EFI application')
     files = {'EFI/BOOT/BOOTAA64.EFI': app}
+    if kernel_evidence:
+        image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset)
+        identity = GENERIC['payload_id'](image, initrd)
+        if identity.encode('utf-16le') not in app:
+            raise ValueError('launcher was built for different kernel or initramfs bytes')
+        return {**files, 'LINUX.EFI': image, 'INITRD.GZ': initrd}
+    if 'EFI_RAM2 payload %s'.encode('utf-16le') in app:
+        raise ValueError('use an archival launcher with the stage FAT')
     for filename, expected in INPUTS.items():
         data = subprocess.check_output(['mtype', '-i', stage, '::/' + filename])
         if sha256(data).hexdigest() != expected:
@@ -76,7 +93,7 @@ def verify_fat(path, files):
         print(sha256(data).hexdigest(), filename)
 
 
-def wrap(control, fat):
+def wrap(control, fat, runtime_fd=None):
     base = control.read_bytes()
     if sha256(base).hexdigest() != CONTROL:
         raise ValueError('expected the handset-tested v4 recorder')
@@ -86,7 +103,13 @@ def wrap(control, fat):
     verify(base, TOOLS['ABL_CONTROL'], payload, dtb, old)
     if len(fat) != FAT_BYTES:
         raise ValueError('expected 80 MiB RAM FAT')
+    if runtime_fd is not None:
+        shim = payload[:-TOOLS['FD_SIZE']]
+        TOOLS['check_shim_fd'](shim, runtime_fd)
+        payload = shim + runtime_fd
+        kernel = gzip.compress(payload, mtime=0)
     header = bytearray(base[:4096])
+    struct.pack_into('<I', header, 8, len(kernel))
     struct.pack_into('<I', header, 16, len(fat))
     struct.pack_into('<Q', header, 1652, LAYOUT.dtb_offset)
     digest = sha1()
@@ -101,14 +124,27 @@ def wrap(control, fat):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('stage', 'build', 'output'):
-        parser.add_argument(name, type=Path)
+    parser.add_argument('stage', type=Path, nargs='?', help='archival stage FAT for RAM2 replay')
+    parser.add_argument('build', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--kernel-evidence', type=Path)
+    parser.add_argument('--busybox-deb', type=Path)
+    parser.add_argument('--runtime-reset', action='store_true', help='use the matching EFI runtime firmware build')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--umi', type=Path, help='v4 recorder for an Android RAM-only wrapper')
     mode.add_argument('--virt', action='store_true', help='QEMU-only FAT, no Android wrapper')
     parser.add_argument('--verify-only', action='store_true')
     args = parser.parse_args()
-    files = payloads(args.stage, args.build, args.virt)
+    if args.stage:
+        if args.kernel_evidence or args.busybox_deb:
+            parser.error('use either the archival stage FAT or the generic kernel and BusyBox inputs')
+    elif not args.kernel_evidence or not args.busybox_deb:
+        parser.error('without an archival stage FAT, --kernel-evidence and --busybox-deb are required')
+    if args.runtime_reset and not args.kernel_evidence:
+        parser.error('--runtime-reset requires the generic kernel inputs')
+    files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb, args.runtime_reset)
+    runtime_fd = (GENERIC['recorded_file'](args.build, 'SILICIUM_UEFI.fd')
+                  if args.runtime_reset and args.umi else None)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'boot.fat'
         if args.verify_only:
@@ -116,14 +152,14 @@ def main():
             if args.umi:
                 sections = runpy.run_path(str(HERE / 'package-dtb-control.py'))['sections']
                 fat = sections(image)[1]
-                if wrap(args.umi, fat) != image:
+                if wrap(args.umi, fat, runtime_fd) != image:
                     raise ValueError('unexpected wrapper changes')
             else:
                 fat = image
             path.write_bytes(fat)
         else:
             fat = make_fat(path, files)
-            image = wrap(args.umi, fat) if args.umi else fat
+            image = wrap(args.umi, fat, runtime_fd) if args.umi else fat
         verify_fat(path, files)
         if not args.verify_only:
             with args.output.open('xb') as out:

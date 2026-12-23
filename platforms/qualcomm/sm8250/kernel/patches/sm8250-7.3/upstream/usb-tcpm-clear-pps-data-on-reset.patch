@@ -1,0 +1,46 @@
+From 7acd7454a85cb00952d958c9bb6a966496b54647 Mon Sep 17 00:00:00 2001
+From: Kyle Tso <kyletso@google.com>
+Date: Thu, 3 Dec 2026 14:00:23 +0000
+Subject: usb: typec: tcpm: Clear pps_data in tcpm_reset_port()
+
+tcpm_reset_port() currently clears only port->pps_data.supported on
+port detach or reset, leaving port->pps_data.active and the remaining
+fields (min_volt, max_volt, max_curr, and req_*) stale from a prior
+PPS session.
+
+Because the TCPM power_supply getters check port->pps_data.active, the
+voltage and current limit properties continue reporting the previous
+PPS adapter's bounds even after detach. When a new source is attached
+and charging is enabled in SNK_DISCOVERY, POWER_SUPPLY_PROP_ONLINE
+also falsely reports TCPM_PSY_PPS_ONLINE instead of
+TCPM_PSY_FIXED_ONLINE (along with the stale PPS limits instead of the
+5V Type-C limits) until a new PD contract is accepted or
+SNK_HARD_RESET_SINK_OFF runs (if reached).
+
+Clear the entire port->pps_data structure in tcpm_reset_port(),
+matching SNK_HARD_RESET_SINK_OFF, before notifying port->psy.
+
+Fixes: 2eadc33f40d4 ("typec: tcpm: Add core support for sink side PPS")
+Cc: stable@kernel.org
+Reviewed-by: Amit Sunil Dhamne <amitsd@google.com>
+Reviewed-by: Badhri Jagan Sridharan <badhri@google.com>
+Signed-off-by: Kyle Tso <kyletso@google.com>
+Link: https://patch.msgid.link/20261203140023.2275666-1-kyletso@google.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+---
+ drivers/usb/typec/tcpm/tcpm.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index 4bbc833de19ba..588cadf415b7e 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -5197,7 +5197,7 @@ static void tcpm_reset_port(struct tcpm_port *port)
+ 	tcpm_typec_disconnect(port);
+ 	port->attached = false;
+ 	port->pd_capable = false;
+-	port->pps_data.supported = false;
++	memset(&port->pps_data, 0, sizeof(port->pps_data));
+ 	tcpm_set_partner_usb_comm_capable(port, false);
+ 
+ 	/*

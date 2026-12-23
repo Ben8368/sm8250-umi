@@ -13,6 +13,7 @@ fnos_kernel=${2:-}
 if [[ -n $fnos_kernel ]]; then
     fnos_kernel=$(realpath -e -- "$fnos_kernel")
 fi
+board_memory="$kernel/../hardware"
 cd "$work"
 rate=90
 export CSOT_LAB="${CSOT_LAB:-0}"
@@ -40,14 +41,19 @@ case $modem_profile in
     *) echo 'CSOT_MODEM must be 0 or 1' >&2; exit 2 ;;
 esac
 source "$kernel/profiles/csot/display-revisions.sh"
-case $CSOT_LAB in
-    0)
+case ${CSOT_GENERIC:-0}:$CSOT_LAB in
+    0:0)
         [[ -f $fnos_kernel/apply-compat.sh && -f $fnos_kernel/release-nas.config && -n $fnos_kernel ]] || {
             echo 'Native CSOT builds require the selected fnOS kernel inputs.' >&2; exit 2;
         }
         [[ $rx_profile == off ]] || { echo 'Wireless RX profiles require CSOT_LAB=1' >&2; exit 2; }
         out=kernel-out; localversion=-csot-sm8250 ;;
-    1)
+    1:0)
+        [[ -z $fnos_kernel && $rx_profile == off ]] || {
+            echo 'Generic CSOT builds take neither fnOS inputs nor wireless RX experiments.' >&2; exit 2;
+        }
+        out=generic-out; localversion=-csot-generic ;;
+    0:1)
         [[ -z $fnos_kernel ]] || { echo 'CSOT lab builds do not take fnOS kernel inputs.' >&2; exit 2; }
         out=csot-out; localversion=-csot-lab
         case $rx_profile in
@@ -55,7 +61,7 @@ case $CSOT_LAB in
             observe|link|epp|buck) fragments_rx="$kernel/drivers/power/wireless/wireless-rx-$rx_profile.config" ;;
             *) echo 'CSOT_RX_PROFILE must be off, observe, link, epp or buck' >&2; exit 2 ;;
         esac ;;
-    *) echo 'CSOT_LAB must be 0 or 1' >&2; exit 2 ;;
+    *) echo 'Select at most one of CSOT_GENERIC=1 and CSOT_LAB=1.' >&2; exit 2 ;;
 esac
 read -r linux_version linux_rev < kernel-source.tsv
 test "$(git -C linux rev-parse HEAD)" = "$linux_rev"
@@ -74,7 +80,9 @@ if [[ $out == csot-out ]]; then
     fragments+=("$kernel/drivers/power/wired/20-pps.config" "$kernel/drivers/nfc/40-nfc.config")
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
-    fragments+=("$kernel/profiles/csot/release-hardware.config" "$fnos_kernel/release-nas.config")
+    fragments+=("$kernel/profiles/csot/release-hardware.config")
+    if [[ -n $fnos_kernel ]]; then fragments+=("$fnos_kernel/release-nas.config"); fi
+    if [[ $out == generic-out ]]; then fragments+=("$kernel/profiles/csot/generic.config"); fi
     if [[ $touch_profile == st-fts ]]; then fragments+=("$kernel/drivers/touch/touch-st-fts.config"); fi
     if [[ $audio_profile == 1 ]]; then fragments+=("$kernel/drivers/audio/audio.config"); fi
     if [[ $modem_profile == 1 ]]; then fragments+=("$kernel/drivers/modem/modem.config"); fi
@@ -82,7 +90,15 @@ fi
 (cd source-inputs; python3 -B -m unittest tests.test_native_display.NativePanelTests.test_commands_fail_closed_reset_and_zero_brightness)
 printf '%s\n' "$linux_rev" > linux/.display-source-revision
 export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
-python3 "$here/stage.py" "$work"
+python3 "$here/stage.py" "$work" "$out"
+patch_manifest=${UMI_PATCH_MANIFEST:-$work/armbian-patches.tsv}
+if [[ $linux_version == 7.3.* ]]; then
+    # The display stager verifies the original Linux DSI host before adapting it.
+    bash "$platform/kernel/apply-upstream-drivers-7.3.sh" "$work/linux" "$patch_manifest"
+fi
+if [[ $patch_manifest != "$work/armbian-patches.tsv" ]]; then
+    cp -- "$patch_manifest" "$work/armbian-patches.tsv"
+fi
 if [[ $out == kernel-out ]]; then
     bash "$fnos_kernel/apply-compat.sh" "$work" "$platform"
 fi
@@ -97,6 +113,7 @@ git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
     | LC_ALL=C sort | sed 's/^/# removed: /' >> "$out/staged-source.sha256"
 {
     sha256sum -- main-boot/dtb main-boot/kernel.config
+    (cd "$board_memory"; sha256sum -- memory-map.json memory_map.py) | sed 's/  /  hardware\//'
     for input in "$kernel/drivers/display/csot/csot-panel-brightness.patch" "${fragments[@]}"; do
         digest=$(sha256sum < "$input")
         name=$input
@@ -151,6 +168,9 @@ dtb=$out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-umi-csot.dtb
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" qcom/sm8250-xiaomi-umi-csot.dtb
 python3 "$here/verify-dtb.py" "$dtb" "$rate" "$CSOT_LAB" "$rx_profile" "$touch_profile" "$audio_profile" "$modem_profile"
 python3 "$here/abl-display.py" "$dtb" "$out/boot-csot.dtb" source-inputs/kernel/umi-csot-dtbo-targets.txt main-boot/dtb
+if [[ $CSOT_LAB == 0 ]]; then
+    python3 -B "$board_memory/memory_map.py" "$out/boot-csot.dtb"
+fi
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" Image modules
 test "$(< "$out/include/config/kernel.release")" = "${linux_version}${localversion}"
 if find "$out" -type f -name 'btrfs.ko*' -print -quit | grep -q .; then

@@ -7,7 +7,6 @@ from shutil import copy2
 
 source = work / 'source-inputs'
 lab = os.environ.get('CSOT_LAB') == '1'
-out = work / ('csot-out' if lab else 'kernel-out')
 # Select the display and console settings from the integrated common config.
 # Its forced rescue command line is supplied by the fnOS boot packer instead.
 display_options = {

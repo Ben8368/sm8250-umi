@@ -62,6 +62,7 @@ uefi = json.loads(file("boot/loaders/edk2/source-lock.json").read_text(encoding=
 expect(all(re.fullmatch(sha, x) for x in [uefi["commit"], *uefi["submodules"].values(),
                                         *uefi["nested_submodules"].values()]), "invalid EDK2 source pin")
 expect(bool(re.fullmatch(hash256, uefi["device_dtb_sha256"])), "invalid EDK2 donor DTB digest")
+expect(bool(re.fullmatch(hash256, uefi["generic_probe_busybox"]["sha256"])), "invalid EFI probe BusyBox digest")
 linux_lock = file("platforms/qualcomm/sm8250/kernel/source.sh").read_text(encoding="utf-8")
 expect(re.search(rf"^umi_linux_locked_commit={sha}$", linux_lock, re.M), "invalid historical Linux commit")
 expect(re.search(rf"^umi_boot_donor_sha256={hash256}$", linux_lock, re.M), "invalid historical ABL donor digest")

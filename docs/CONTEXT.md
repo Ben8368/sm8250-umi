@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-04](implementation-plan.md) 的 [RAM2 真机](xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) 已在 Umi CSOT 经 EFI 启动至探针 PID 1 并收到 USB 报告。下一步核对最终内存图和 EFI 运行时复位异常，R-003 仍开放。
+1. [WP-04](implementation-plan.md) 已通过 [7.3.10 EFI 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)并关闭 R-003，仍缺 MEMRSV 真机样本。
 2. [WP-09/WP-10](implementation-plan.md)：WebDAV 首次开启等待与默认传输问题已完成设备运行时修复和单击复验，见[已知问题](known-issues.md)。新镜像冷启动、认证文件访问、FTPS 和配置存储后的 Docker 仍待验证。
 3. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。

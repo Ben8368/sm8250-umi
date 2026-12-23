@@ -25,6 +25,10 @@ elif [[ -n ${KERNEL_BUNDLE:-} ]]; then
 fi
 linux_source=$(resolve_umi_linux "${UMI_KERNEL_VERSION:-auto}" "$pin")
 read -r linux_version linux_commit <<< "$linux_source"
+if [[ ${CSOT_GENERIC:-0} == 1 && $linux_version != 7.3.* ]]; then
+    echo 'The generic CSOT profile requires Linux Stable 7.3.y.' >&2
+    exit 2
+fi
 mkdir -- "$work"
 cd -- "$work"
 
@@ -120,9 +124,6 @@ for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
     fi
     printf '%s\t%s\t%s\t%s\n' "$name" "$patch_sha" "$status" "$reason" >> "$patch_manifest"
 done
-if [[ $patch_manifest != "$work/armbian-patches.tsv" ]]; then
-    cp -- "$patch_manifest" "$work/armbian-patches.tsv"
-fi
 board="$repo/devices/xiaomi/umi/kernel"
 cp "$board"/dts/* linux/arch/arm64/boot/dts/qcom/
 cat >> linux/arch/arm64/boot/dts/qcom/Makefile <<'MAKEFILE'
@@ -130,7 +131,7 @@ cat >> linux/arch/arm64/boot/dts/qcom/Makefile <<'MAKEFILE'
 dtb-$(CONFIG_ARCH_QCOM) += sm8250-xiaomi-umi-csot.dtb
 MAKEFILE
 # Release and lab builds use the checked-in native display source snapshots.
-if [[ ${CSOT_LAB:-0} == 0 ]]; then
+if [[ ${CSOT_LAB:-0} == 0 && ${CSOT_GENERIC:-0} == 0 ]]; then
     exec bash "$board/scripts/build.sh" "$work" "$repo/distributions/fnos/kernel"
 fi
 exec bash "$board/scripts/build.sh" "$work"

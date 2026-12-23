@@ -110,6 +110,36 @@ The archived kernel lacks PL011 console support. The test uses ramfb and capture
 
 ### RAM2 from a read-only FAT
 
+For a new candidate, build the [generic CSOT kernel](../../../docs/xiaomi-umi/build.md#umi-内核入口) with `auto`. Pass its evidence directory and the locked Ubuntu ARM64 `busybox-static` package to a fresh pinned EDK2 checkout. Obtain the package through Ubuntu Noble’s signed ARM64 APT index. The packer verifies the package SHA-256 before extraction.
+
+```sh
+# From the repository root on Linux
+UMI_KERNEL_VERSION=auto bash tools/build/ci-build.sh generic "$KERNEL_WORK"
+EVIDENCE="$KERNEL_WORK/evidence"
+apt-get download busybox-static:arm64=1:1.36.1-6ubuntu3.1
+# Set BUSYBOX_DEB to the downloaded .deb. Use new destinations.
+UMI_EFI_KERNEL_EVIDENCE="$EVIDENCE" UMI_EFI_BUSYBOX_DEB="$BUSYBOX_DEB" \
+  bash tools/build/uefi.sh "$PINNED_UEFI_SOURCE" "$BUILD"
+uefi=boot/loaders/edk2
+args=(--kernel-evidence "$EVIDENCE" --busybox-deb "$BUSYBOX_DEB")
+python3 "$uefi/package-linux-efi.py" "$BUILD" virt.fat --virt "${args[@]}"
+python3 "$uefi/capture-linux-efi-qemu.py" --fat --outer virt.fat "$QEMU_EFI_FD" graphics
+python3 "$uefi/package-linux-efi.py" "$BUILD" Umi-Linux-EFI-73.img --umi "$V4" "${args[@]}"
+python3 "$uefi/package-linux-efi.py" "$BUILD" Umi-Linux-EFI-73.img --umi "$V4" "${args[@]}" --verify-only
+```
+
+Set V4 to the [handset-tested v4 recorder](../../../docs/xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md). The new candidate changes the EFI app, Linux Image and RAM initramfs in the wrapper FAT. The recorder supplies the existing BootShim, FD and CSOT DTB. The packer checks the Image against the build evidence and matches the launcher against the Image and initramfs digests. The RAM probe uses the pinned static BusyBox and built-in kernel drivers.
+
+The default generic probe uses `efi=debug,noruntime`. The USB report includes the final EFI descriptors, the FDT map size and descriptor size, the live FDT `/reserved-memory` tuples, and `/proc/iomem` between `UMI_EFI_MEMORY_BEGIN` and `UMI_EFI_MEMORY_END`. Match the descriptor count to map size divided by descriptor size before comparing against the fixed FDT reservations.
+
+#### Test EFI runtime reset
+
+Set `UMI_EFI_RUNTIME_RESET=1` for the generic firmware build and pass `--runtime-reset` to each packaging and readback command above. The Umi wrapper keeps the recorder's BootShim and DTB and takes the new FD from the build's `SHA256SUMS`. The generated profile binds `UmiRuntimeResetLib` to `ResetSystemRuntimeDxe`. At ReadyToBoot it publishes seven 4 KiB MMIO pages for the reset path, including the two SPMI channel-map pages and the primary PON read and write channels. With an identity map the library uses the published physical addresses. At a virtual-address-change event it converts each page independently. A failed publication or conversion leaves runtime access disabled in this library.
+
+The probe boots with `efi=debug tp_printk` and logs whether it armed `umi_efi_reset` and `umi_restart_fallback`. On Umi, capture the final EFI descriptors over ACM and recover the corresponding ramoops console after reboot. Check that the reset probe fired and that the native fallback did not run. If EFI reports a fault, retain the first faulting instruction and address when available. QEMU virt can exercise the Linux probes using its own firmware.
+
+#### Replay the archived RAM2 inputs
+
 Use the archived CSOT90 stage.fat and the [v4 recorder](../../../docs/xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md) with a fresh umiLinux build. From this directory on Linux, set BUILD to the DEBUG_CLANGPDB directory and use new output names.
 
 ```sh
@@ -170,7 +200,7 @@ Both apps retain the fixed checks and require a single enabled dynamic request i
 
 `FIT` reports the lowest aligned window entirely inside one RAM tuple and outside fixed and MEMRSV ranges. Each page needs exactly one EfiConventionalMemory descriptor in the pre-exit snapshot. Runtime, special-purpose, read-protected and read-only pages are excluded. Adjacent descriptors may cover one window. The probe never allocates the candidate or edits the FDT. Linux may see different free memory and choose another address.
 
-Run `python3 test-fdt-reservations.py "$source_dir"` here with a C compiler, dtc and libfdt-dev. Add `--wrapper-dtb EXTRACTED_DTB` to test the static wrapper tree with the observed RAM banks. The host projection includes the unallocated DXE heap. QEMU uses synthetic RAM and checks both a fit and a changed alignment.
+Run `python3 test-fdt-reservations.py "$source_dir"` here with a C compiler, dtc and libfdt-dev. Add `--wrapper-dtb EXTRACTED_DTB` to check the [shared board memory description](../../../devices/xiaomi/umi/hardware/README.md) and test the static wrapper tree with the observed RAM banks. The host projection includes the unallocated DXE heap. QEMU uses synthetic RAM and checks both a fit and a changed alignment.
 
 For a controlled comparison, run `python3 package-ram-diag.py --relay CORRECTED_V3_RECORDER DEBUG_CLANGPDB NEW_RECORDER.img` with the 25d3aea0… input. This keeps the tested BootShim, corrected FD and CSOT DTB. The older b20ae5b9… input retains the original map defects. To test a replacement FD separately, use `package-fdt-publish.py --relay` with the 6727cae1… landscape wrapper. Follow the [replay procedure](usb-replay.md) using the new recorder. Check the screen ID, v4 banner, both summaries, constraints and candidate before interpreting a PASS.
 
@@ -198,9 +228,10 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 | Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
 | GOP and physical keys | On CSOT, the FDT app showed a readable 90° counterclockwise landscape view, advanced through three range pages, and returned to the portrait boot menu when Volume Up was pressed on the final page |
 | UEFI splash and firmware boot menu landscape | Passed on the CSOT handset via temporary boot: photos confirm the Project Silicium splash and the boot device menu upright in landscape. |
-| Memory map | [RAM1 on CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-ram1-20261223/device.md) allocated the 32 MiB fastrpc pool at 0xde000000. Final EFI map review and physical MEMRSV coverage remain open |
+| Memory map | [7.3.10 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reported 76 final EFI descriptors, matching types across all 21 fixed DT tuples, and a 32 MiB dynamic fastrpc pool at 0xde000000. Physical MEMRSV coverage remains open |
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
-| Linux EFI Stub, DTB, initramfs, ExitBootServices | [RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) reached /umi-efi PID 1 and reported over USB ACM with efi=noruntime. Final memory map, runtime reset and fnOS boot through EFI remain open |
+| Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1 and reported over USB ACM with efi=noruntime. [QEMU virt](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/README.md) covered the outer FAT fixture. fnOS boot through EFI remains open |
+| EFI Runtime reset | [7.3.10 Runtime RAM candidate on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) verified seven Runtime MMIO pages and performed a cold reboot to the installed system. Warm reset and shutdown remain open |
 | UFS DXE / block I/O / ESP / GRUB | Not implemented |
 | Persistent install and OTA kernel selection | Not implemented |
 

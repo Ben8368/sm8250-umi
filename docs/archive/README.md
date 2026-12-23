@@ -8,6 +8,11 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [linux-next 驱动审计与 7.3.10 回移](research/2026-12-23-linux-next-umi.md) | 上游提交、Umi 适用性、首批回移与构建范围 |
+| 2026-12-23 | [R-003 关闭：EFI Runtime 冷重启复验](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) | Umi CSOT 的 7.3.10 候选以 EFI 完成冷重启，覆盖恒等映射路径；虚址转换有主机夹具覆盖 |
+| 2026-12-23 | [EFI Runtime 复位首轮](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/first-attempt.md) | Umi 运行时 MMIO 七页与保留区验证通过，EFI 返回后经 Linux 后备路径重启 |
+| 2026-12-23 | [RAM2 7.3.10 真机](../xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) | Umi CSOT 临时启动至 PID 1，USB 捕获最终 EFI 表并核对保留区 |
+| 2026-12-23 | [RAM2 通用 7.3.y 候选](../xiaomi-umi/evidence/uefi-linux-73-20261223/README.md) | 7.3.10 编译、Umi 候选回读与 DTBO 预检，QEMU 到探针 PID 1 并输出最终 EFI 内存图 |
 | 2026-12-23 | [RAM2 真机](../xiaomi-umi/evidence/uefi-linux-ram2-20261223/device.md) | Umi CSOT 从 RAM FAT 经 EFI 进入独立 initramfs，探针 PID 1 通过 USB ACM 回报 |
 | 2026-12-23 | [RAM1 真机](../xiaomi-umi/evidence/uefi-linux-ram1-20261223/device.md) 与 [RAM2 对照](../xiaomi-umi/evidence/uefi-linux-ram2-20261223/README.md) | Umi 经 EFI 进入内核，外层 FAT 干扰解包，修正版在 QEMU 进入 PID 1 |
 | 2026-12-23 | [UEFI RAM1 从 FAT 启动](../xiaomi-umi/evidence/uefi-linux-ram1-20261223/README.md) | Umi 包离线预检和 QEMU virt 到探针 PID 1 |
