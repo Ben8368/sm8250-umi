@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+[Defines]
+  INF_VERSION = 0x0001001B
+  BASE_NAME = UmiRuntimeResetLib
+  FILE_GUID = 46D362CD-BE6A-4595-84E1-87FA2E376D07
+  MODULE_TYPE = DXE_RUNTIME_DRIVER
+  LIBRARY_CLASS = HwResetSystemLib|DXE_RUNTIME_DRIVER
+  CONSTRUCTOR = UmiRuntimeResetInitialize
+
+[Sources]
+  UmiRuntimeReset.c
+  UmiRuntimeReset.h
+  UmiResetSystem.c
+  UmiSpmi.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  umiLinuxPkg/umiLinux.dec
+
+[LibraryClasses]
+  ArmSmcLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DxeServicesTableLib
+  IoLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+
+[Guids]
+  gEfiEventReadyToBootGuid

@@ -123,7 +123,7 @@ static EFI_STATUS EFIAPI handle_protocol(EFI_HANDLE handle, EFI_GUID *guid, VOID
   return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI crc32(VOID *data, UINTN bytes, UINT32 *crc) {
-  *crc = bytes == INITRD_BYTES ? 0x3A1D02AA : 0xEF5F3219;
+  *crc = bytes == INITRD_BYTES ? INITRD_CRC : KERNEL_CRC;
   return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI load_image(BOOLEAN policy, EFI_HANDLE parent,

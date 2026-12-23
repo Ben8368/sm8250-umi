@@ -50,11 +50,15 @@ ABL_CONTROL = next(layout for layout in LAYOUTS if layout.name == "v2-4096-abl-a
 CONTROL_SHA256 = "0f2032a10e131650c15e32a26c9d276dd66d7ba2f0c06260083f46806d103d76"
 
 
-def check_inputs(shim: bytes, fd: bytes, dtb: bytes, ramdisk: bytes) -> None:
+def check_shim_fd(shim: bytes, fd: bytes) -> None:
     if len(shim) < 64 or len(shim) % 16 or len(fd) != FD_SIZE:
         raise ValueError("expected a 16-byte-aligned BootShim and a 3 MiB Umi FD")
     if shim[56:60] != b"ARM\x64" or struct.unpack_from("<QQ", shim, 8) != (FD_BASE, len(shim) + len(fd)):
         raise ValueError("BootShim ARM64 header does not describe the Umi FD payload")
+
+
+def check_inputs(shim: bytes, fd: bytes, dtb: bytes, ramdisk: bytes) -> None:
+    check_shim_fd(shim, fd)
     lock = json.loads(Path(__file__).with_name("source-lock.json").read_text(encoding="utf-8"))
     if hashlib.sha256(dtb).hexdigest() != lock["device_dtb_sha256"]:
         raise ValueError("expected the pinned Umi CSOT DTB")

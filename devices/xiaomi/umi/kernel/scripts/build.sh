@@ -40,14 +40,19 @@ case $modem_profile in
     *) echo 'CSOT_MODEM must be 0 or 1' >&2; exit 2 ;;
 esac
 source "$kernel/profiles/csot/display-revisions.sh"
-case $CSOT_LAB in
-    0)
+case ${CSOT_GENERIC:-0}:$CSOT_LAB in
+    0:0)
         [[ -f $fnos_kernel/apply-compat.sh && -f $fnos_kernel/release-nas.config && -n $fnos_kernel ]] || {
             echo 'Native CSOT builds require the selected fnOS kernel inputs.' >&2; exit 2;
         }
         [[ $rx_profile == off ]] || { echo 'Wireless RX profiles require CSOT_LAB=1' >&2; exit 2; }
         out=kernel-out; localversion=-csot-sm8250 ;;
-    1)
+    1:0)
+        [[ -z $fnos_kernel && $rx_profile == off ]] || {
+            echo 'Generic CSOT builds take neither fnOS inputs nor wireless RX experiments.' >&2; exit 2;
+        }
+        out=generic-out; localversion=-csot-generic ;;
+    0:1)
         [[ -z $fnos_kernel ]] || { echo 'CSOT lab builds do not take fnOS kernel inputs.' >&2; exit 2; }
         out=csot-out; localversion=-csot-lab
         case $rx_profile in
@@ -55,7 +60,7 @@ case $CSOT_LAB in
             observe|link|epp|buck) fragments_rx="$kernel/drivers/power/wireless/wireless-rx-$rx_profile.config" ;;
             *) echo 'CSOT_RX_PROFILE must be off, observe, link, epp or buck' >&2; exit 2 ;;
         esac ;;
-    *) echo 'CSOT_LAB must be 0 or 1' >&2; exit 2 ;;
+    *) echo 'Select at most one of CSOT_GENERIC=1 and CSOT_LAB=1.' >&2; exit 2 ;;
 esac
 read -r linux_version linux_rev < kernel-source.tsv
 test "$(git -C linux rev-parse HEAD)" = "$linux_rev"
@@ -74,7 +79,9 @@ if [[ $out == csot-out ]]; then
     fragments+=("$kernel/drivers/power/wired/20-pps.config" "$kernel/drivers/nfc/40-nfc.config")
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
-    fragments+=("$kernel/profiles/csot/release-hardware.config" "$fnos_kernel/release-nas.config")
+    fragments+=("$kernel/profiles/csot/release-hardware.config")
+    if [[ -n $fnos_kernel ]]; then fragments+=("$fnos_kernel/release-nas.config"); fi
+    if [[ $out == generic-out ]]; then fragments+=("$kernel/profiles/csot/generic.config"); fi
     if [[ $touch_profile == st-fts ]]; then fragments+=("$kernel/drivers/touch/touch-st-fts.config"); fi
     if [[ $audio_profile == 1 ]]; then fragments+=("$kernel/drivers/audio/audio.config"); fi
     if [[ $modem_profile == 1 ]]; then fragments+=("$kernel/drivers/modem/modem.config"); fi
@@ -82,7 +89,7 @@ fi
 (cd source-inputs; python3 -B -m unittest tests.test_native_display.NativePanelTests.test_commands_fail_closed_reset_and_zero_brightness)
 printf '%s\n' "$linux_rev" > linux/.display-source-revision
 export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
-python3 "$here/stage.py" "$work"
+python3 "$here/stage.py" "$work" "$out"
 if [[ $out == kernel-out ]]; then
     bash "$fnos_kernel/apply-compat.sh" "$work" "$platform"
 fi

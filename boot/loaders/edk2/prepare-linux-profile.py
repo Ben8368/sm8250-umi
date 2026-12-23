@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shutil
 import struct
 import subprocess
@@ -122,7 +123,14 @@ def prepare_landscape(source: Path, target: Path, overlay: Path, dsc: Path, fdf:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="clean clone fetched with fetch-source.sh")
+    parser.add_argument("--kernel-evidence", type=Path, help="evidence from the generic CSOT kernel build")
+    parser.add_argument("--busybox-deb", type=Path, help="pinned Ubuntu ARM64 busybox-static package")
+    parser.add_argument("--runtime-reset", action="store_true", help="enable the Umi EFI runtime reset candidate")
     args = parser.parse_args()
+    if bool(args.kernel_evidence) != bool(args.busybox_deb):
+        parser.error("--kernel-evidence and --busybox-deb are required together")
+    if args.runtime_reset and not args.kernel_evidence:
+        parser.error("--runtime-reset requires the generic kernel inputs")
     source = args.source.resolve(strict=True)
     lock_path = Path(__file__).with_name("source-lock.json")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -170,6 +178,18 @@ def main() -> int:
         **{f"{app}/{path.name}": sha256(path)
            for app in (*apps, landscape.name, publisher) for path in sorted((overlay / app).iterdir())},
     }
+    payload_header = None
+    if args.kernel_evidence:
+        payload = runpy.run_path(str(Path(__file__).with_name("linux-efi-payload.py")))
+        image, initrd = payload["generic_payload"](args.kernel_evidence, args.busybox_deb, args.runtime_reset)
+        payload_header = payload["payload_header"](image, initrd, args.runtime_reset)
+        inputs["linux_efi_payload"] = payload["payload_id"](image, initrd)
+        inputs["linux_efi_header"] = hashlib.sha256(payload_header.encode()).hexdigest()
+    if args.runtime_reset:
+        reset_helper = Path(__file__).with_name("prepare-runtime-reset.py")
+        reset_overlay = overlay / "UmiRuntimeResetLib"
+        inputs["runtime_reset_generator"] = sha256(reset_helper)
+        inputs.update({f"{reset_overlay.name}/{path.name}": sha256(path) for path in sorted(reset_overlay.iterdir())})
     if any(path.exists() or path.is_symlink() for path in (target, linux_config, device_dtb)):
         if manifest_path.is_file():
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -335,8 +355,12 @@ def main() -> int:
     shutil.copytree(overlay / publisher, target / "Drivers" / publisher)
     for app in apps:
         shutil.copytree(overlay / app, target / "Application" / app)
+    if payload_header:
+        (target / "Application/LinuxFdtDiag/LinuxPayload.h").write_text(payload_header, encoding="utf-8")
 
     prepare_landscape(source, target, landscape, linux_dsc, linux_fdf, linux_apriori, linux_dxe, apriori_order)
+    if args.runtime_reset:
+        runpy.run_path(str(reset_helper))["prepare"](source, target, reset_overlay, linux_dsc, replace_once)
 
     manifests = [
         linux_dsc,
@@ -367,6 +391,7 @@ def main() -> int:
         "submodules": lock["submodules"],
         "nested_submodules": lock.get("nested_submodules", {}),
         "profile": "umiLinux",
+        "runtime_reset": args.runtime_reset,
         "scope": "Umi diagnostic UEFI BootShim and FD",
         "device_dtb_source": str(device_dtb_source),
         "device_dtb_sha256": device_dtb_sha256,

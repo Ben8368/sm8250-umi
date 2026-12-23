@@ -12,6 +12,7 @@
 [Sources]
   UmiLinuxBoot.c
   LinuxBoot.h
+  LinuxPayload.h
   LinuxBoot.c
   LinuxTree.c
   LinuxFdtDiag.c

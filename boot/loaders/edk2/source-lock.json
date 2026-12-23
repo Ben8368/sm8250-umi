@@ -5,6 +5,14 @@
   "license": "BSD-2-Clause-Patent",
   "license_file": "LICENSE",
   "device_dtb_sha256": "7a053c857c4d9254fe1a370b951a7b5ed1d662bf7ff4197e5b51d7f9b50d6862",
+  "generic_probe_busybox": {
+    "package": "busybox-static:arm64",
+    "version": "1:1.36.1-6ubuntu3.1",
+    "repository": "https://ports.ubuntu.com/ubuntu-ports",
+    "archive": "pool/main/b/busybox/busybox-static_1.36.1-6ubuntu3.1_arm64.deb",
+    "sha256": "d96535e0402c011e0ee43449799df2f4504d44b842e4f2b3a6cbc845508eaafc",
+    "license": "GPL-2.0-only"
+  },
   "submodules": {
     "Binaries": "a1501e0c2e642d6ac0d8f52c85af2a67b75a7799",
     "Common/Mu": "b8d46c71610318e36a661819e1e3c0b8bdda413a",

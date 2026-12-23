@@ -46,7 +46,7 @@ jobs:
       - name: Build and verify selected kernel profile
         run: bash tools/build/ci-build.sh "$PROFILE" "$RUNNER_TEMP/umi"
       - name: Test Umi RAM Recovery protocol and built-in kernel support
-        if: ${{ env.PROFILE != 'lab' }}
+        if: ${{ startsWith(env.PROFILE, 'csot') }}
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"
@@ -55,7 +55,7 @@ jobs:
             bash devices/xiaomi/umi/boot/abl/recovery/test-linux.sh "$evidence/kernel/.config"
           } 2>&1 | tee "$evidence/recovery-test.log"
       - name: Verify NAS modules in the packaged Umi kernel
-        if: ${{ env.PROFILE != 'lab' }}
+        if: ${{ startsWith(env.PROFILE, 'csot') }}
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/umi/evidence"

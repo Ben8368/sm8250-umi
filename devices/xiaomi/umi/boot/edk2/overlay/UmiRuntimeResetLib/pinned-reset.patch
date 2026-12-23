@@ -1,0 +1,155 @@
+--- a/UmiResetSystem.c
++++ b/UmiResetSystem.c
+@@ -13,6 +13,7 @@
+ #include <Library/IoLib.h>
+ #include <Library/TimerLib.h>
+ #include <Library/UmiSpmiLib.h>
++#include "UmiRuntimeReset.h"
+
+ // Live DT /soc/restart@c264000, reg-names "tcsr-boot-misc-detect".
+ // This is passed to secure scm_io_write(), never accessed as direct MMIO.
+@@ -90,12 +91,20 @@
+   UINT8 Spare;
+   UINT32 Mask;
+   UINT32 PsHold;
++  UINTN PsHoldAddress;
++  UINTN CookieAddress;
+   UINTN Result;
+   EFI_STATUS Status;
+   BOOLEAN Interrupts;
+   BOOLEAN Sdi;
+   BOOLEAN NativeDload;
+   BOOLEAN Changed = FALSE;
++
++  PsHoldAddress = UmiResetMmio (UMI_PSHOLD);
++  CookieAddress = UmiResetMmio (UMI_IMEM_COOKIE);
++  if (PsHoldAddress == 0 || CookieAddress == 0) {
++    return;
++  }
+
+   // No other CPUs are started by this menu firmware. Prevent the button
+   // observer and touch callbacks from issuing SPMI during reset preparation.
+@@ -108,7 +117,7 @@
+   if (EFI_ERROR (Status)) {
+     goto Abort;
+   }
+-  PsHold = MmioRead32 (0x0C264000);
++  PsHold = MmioRead32 (PsHoldAddress);
+   DEBUG ((DEBUG_ERROR, "UMI reset: rev=%02x subtype=%02x ctl=%02x en=%02x spare=%02x PS_HOLD=%08x type=%u\n",
+           Revision, Subtype, Control, Enable, Spare, PsHold, Type));
+   if ((Subtype != 4) || (PsHold != 1) ||
+@@ -157,13 +166,13 @@
+     Status = EFI_DEVICE_ERROR;
+     goto Abort;
+   }
+-  MmioWrite32 (0x146BF65C, 0x77665501);
++  MmioWrite32 (CookieAddress, 0x77665501);
+   MemoryFence ();
+   DEBUG ((DEBUG_ERROR, "UMI reset: normal target recorded; deasserting PS_HOLD\n"));
+   ScmCall (0x82000902 | Mask, 1, 0, 0, &Result);
+   // Linux's direct MMIO fall-through if the supported secure call returns.
+   // No SPMI access after this point: the arbiter may already be halted.
+-  MmioWrite32 (0x0C264000, 0);
++  MmioWrite32 (PsHoldAddress, 0);
+   MicroSecondDelay (1000000);
+   DEBUG ((DEBUG_ERROR, "UMI reset: PS_HOLD did not complete reset\n"));
+   CpuDeadLoop ();
+--- a/UmiSpmi.c
++++ b/UmiSpmi.c
+@@ -12,46 +12,70 @@
+ #include <Library/IoLib.h>
+ #include <Library/TimerLib.h>
+ #include <Library/UmiSpmiLib.h>
++#include "UmiRuntimeReset.h"
++
++EFI_STATUS
++UmiSpmiFindApid (UINT16 Ppid, BOOLEAN Write, UINTN *Apid)
++{
++  UINTN Core = UmiResetMmio (UMI_SPMI_CORE);
++  UINTN Ownership = UmiResetMmio (UMI_SPMI_OWNERSHIP);
++  UINTN Index;
++  UINTN MappingAddress;
++  UINT32 Mapping;
++  UINT32 Owner;
++  UINT32 SelectedOwner = 7;
++
++  if (Core == 0 || Ownership == 0 || MmioRead32 (Core) != 0x50010000) {
++    return EFI_UNSUPPORTED;
++  }
++  *Apid = 512;
++  for (Index = 0; Index < 512; Index++) {
++    MappingAddress = UmiResetMmio (UMI_SPMI_CORE + 0x900 + Index * 4);
++    if (MappingAddress == 0) {
++      return EFI_UNSUPPORTED;
++    }
++    Mapping = MmioRead32 (MappingAddress);
++    if ((Mapping == 0) || (((Mapping >> 8) & 0xFFF) != Ppid)) {
++      continue;
++    }
++    Owner = MmioRead32 (Ownership + Index * 4) & 7;
++    if ((*Apid == 512) || (Owner == 0)) {
++      *Apid = Index;
++      SelectedOwner = Owner;
++    }
++  }
++  if (*Apid == 512) {
++    return EFI_NOT_FOUND;
++  }
++  if (Write && (SelectedOwner != 0)) {
++    return EFI_ACCESS_DENIED;
++  }
++  return EFI_SUCCESS;
++}
+
+ STATIC EFI_STATUS
+ Transfer (UINT8 Sid, UINT16 Address, UINT8 *Value, BOOLEAN Write)
+ {
+   UINTN Index;
+-  UINTN Apid = 512;
++  UINTN Apid;
+   UINTN Channel;
+-  UINT32 Mapping;
+-  UINT32 Owner;
+-  UINT32 SelectedOwner = 7;
+   UINT32 Status;
+-  UINT16 Ppid;
+   BOOLEAN Interrupts;
+-  EFI_STATUS Result = EFI_TIMEOUT;
++  EFI_STATUS Result;
+
+   if ((Sid > 15) || (Value == NULL)) {
+     return EFI_INVALID_PARAMETER;
+   }
+-  if (MmioRead32 (0x0C440000) != 0x50010000) {
++  Result = UmiSpmiFindApid (((UINT16)Sid << 8) | (Address >> 8), Write, &Apid);
++  if (EFI_ERROR (Result)) {
++    return Result;
++  }
++  Channel = UmiResetMmio (Write ? UMI_SPMI_WRITE + Apid * 0x10000 :
++                                 UMI_SPMI_OBSERVER + Apid * 0x80);
++  if (Channel == 0) {
+     return EFI_UNSUPPORTED;
+   }
+-  Ppid = ((UINT16)Sid << 8) | (Address >> 8);
+-  for (Index = 0; Index < 512; Index++) {
+-    Mapping = MmioRead32 (0x0C440900 + Index * 4);
+-    if ((Mapping == 0) || (((Mapping >> 8) & 0xFFF) != Ppid)) {
+-      continue;
+-    }
+-    Owner = MmioRead32 (0x0C40A700 + Index * 4) & 7;
+-    if ((Apid == 512) || (Owner == 0)) {
+-      Apid = Index;
+-      SelectedOwner = Owner;
+-    }
+-  }
+-  if (Apid == 512) {
+-    return EFI_NOT_FOUND;
+-  }
+-  if (Write && (SelectedOwner != 0)) {
+-    return EFI_ACCESS_DENIED;
+-  }
+-  Channel = Write ? 0x0C600000 + Apid * 0x10000 : 0x0E600000 + Apid * 0x80;
++  Result = EFI_TIMEOUT;
+   Interrupts = SaveAndDisableInterrupts ();
+   if (Write) {
+     MmioWrite32 (Channel + 0x10, *Value);

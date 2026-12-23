@@ -12,9 +12,7 @@
 #include <Protocol/LoadFile2.h>
 #include <Protocol/SimpleFileSystem.h>
 #include "LinuxBoot.h"
-
-#define INITRD_BYTES  12514016U
-#define KERNEL_BYTES  51403264U
+#include "LinuxPayload.h"
 
 #pragma pack(1)
 typedef struct {
@@ -174,9 +172,9 @@ StageKernel (EFI_HANDLE Parent, EFI_HANDLE Device, EFI_HANDLE *Child)
     return Status;
   }
 
-  Status = ReadPayload (Root, L"\\INITRD.GZ", INITRD_BYTES, 0x3A1D02AA, &mInitrd);
+  Status = ReadPayload (Root, L"\\INITRD.GZ", INITRD_BYTES, INITRD_CRC, &mInitrd);
   if (!EFI_ERROR (Status)) {
-    Status = ReadPayload (Root, L"\\LINUX.EFI", KERNEL_BYTES, 0xEF5F3219, &Kernel);
+    Status = ReadPayload (Root, L"\\LINUX.EFI", KERNEL_BYTES, KERNEL_CRC, &Kernel);
   }
 
   Root->Close (Root);
@@ -216,6 +214,9 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
   }
 
   Print (L"EFI_RAM2 reading LINUX.EFI and INITRD.GZ\r\n");
+#ifdef PAYLOAD_ID
+  Print (L"EFI_RAM2 payload %s\r\n", PAYLOAD_ID);
+#endif
   Stage = L"RAM FAT or LoadImage";
   Status = StageKernel (Parent, Device, &Child);
   if (EFI_ERROR (Status)) {

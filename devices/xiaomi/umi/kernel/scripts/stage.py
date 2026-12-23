@@ -7,6 +7,7 @@ from pathlib import Path
 
 kernel = Path(__file__).resolve().parents[1]
 work = Path(sys.argv[1]).resolve()
+out = work / sys.argv[2]
 linux = work / 'linux'
 linux_rev = (work / 'kernel-source.tsv').read_text().split()[1]
 inputs = work / 'source-inputs'

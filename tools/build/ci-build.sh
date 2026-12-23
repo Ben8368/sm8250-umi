@@ -8,12 +8,12 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     exit 0
 fi
 profile=${1:?specify a Umi kernel profile}
-case $profile in csot|csot-touch|csot-audio|csot-touch-audio|csot-touch-audio-lte|lab) ;; *) exit 2 ;; esac
+case $profile in csot|csot-touch|csot-audio|csot-touch-audio|csot-touch-audio-lte|generic|lab) ;; *) exit 2 ;; esac
 [[ $# == 2 ]] || { echo "Usage: $0 PROFILE NEW_NATIVE_WORK_DIR" >&2; exit 2; }
 work=$(realpath -m -- "$2")
 case $work in /mnt/*) echo 'Use a native Linux filesystem for kernel builds.' >&2; exit 2 ;; esac
 package=false
-if [[ $profile != lab && ${PACKAGE_UMI_KERNEL:-false} == true ]]; then
+if [[ $profile == csot* && ${PACKAGE_UMI_KERNEL:-false} == true ]]; then
     package=true
 fi
 if [[ -n ${UMI_LINUX_PIN:-} ]]; then
@@ -67,7 +67,7 @@ fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     printf '%s\t%s\t%s\t%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/evidence/actions.tsv"
 fi
-unset CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
+unset CSOT_GENERIC CSOT_LAB CSOT_TOUCH CSOT_AUDIO CSOT_MODEM
 if [[ $profile != lab ]]; then
     unset CSOT_RX_PROFILE
 fi
@@ -76,6 +76,7 @@ case $profile in
     csot-audio) export CSOT_AUDIO=1 ;;
     csot-touch-audio) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 ;;
     csot-touch-audio-lte) export CSOT_TOUCH=st-fts CSOT_AUDIO=1 CSOT_MODEM=1 ;;
+    generic) export CSOT_GENERIC=1 ;;
 esac
 fetch "$boot"
 if [[ $package == true ]]; then
@@ -99,6 +100,9 @@ fi
 # The project builders verify source revisions and baseline SHA-256 before use.
 UMI_PATCH_MANIFEST="$work/evidence/armbian-patches.tsv" bash tools/build/kernel.sh "$work/$boot" "$work/kernel"
 kernel_out=$work/kernel/kernel-out
+if [[ $profile == generic ]]; then
+    kernel_out=$work/kernel/generic-out
+fi
 if [[ $profile == lab ]]; then
     kernel_out=$work/kernel/csot-out
     install -m644 "$kernel_out/wireless-rx-profile" "$work/evidence/wireless-rx-profile"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "LinuxBoot.h"
+#include "LinuxPayload.h"
 #include "LandscapeConsole.h"
 #include <Library/BaseMemoryLib.h>
 #include <Library/DevicePathLib.h>
@@ -14,7 +15,7 @@ STATIC CONST EFI_GUID mRamGuid = {
 };
 
 STATIC CHAR16 mOptions[] =
-  L"rdinit=/umi-efi umi_efi=ram2 efi=noruntime panic=10 console=tty0 loglevel=7 "
+  L"rdinit=/umi-efi umi_efi=ram2 " EFI_MODE L" panic=10 console=tty0 loglevel=7 "
   L"pd_ignore_unused clk_ignore_unused regulator_ignore_unused "
   L"fbcon=font:TER16x32,rotate:3 pstore.backend=ramoops swiotlb=2048";
 
