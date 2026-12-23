@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-04](implementation-plan.md) 已通过 [7.3.10 EFI 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)与[温复位](xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)，R-003 已关闭，仍缺 MEMRSV 真机样本。
+1. [WP-04](implementation-plan.md) 已通过 [7.3.10 EFI 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)、[温复位](xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)及[关机与 fnOS RAM 启动](xiaomi-umi/evidence/uefi-power-fnos-20261223.md)。R-003 已关闭，MEMRSV 真机样本和持久启动仍待验证。
 2. [WP-09/WP-10](implementation-plan.md)：WebDAV 首次开启等待与默认传输问题已完成设备运行时修复和单击复验，见[已知问题](known-issues.md)。新镜像冷启动、认证文件访问、FTPS 和配置存储后的 Docker 仍待验证。
 3. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。

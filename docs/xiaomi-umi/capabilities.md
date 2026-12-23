@@ -42,7 +42,7 @@
 | camera-fingerprint-ir | 摄像头、指纹、红外 | 不支持 | [入口](README.md) | 当前未启用 |
 | suspend | 休眠与深度待机 | 不支持 | [入口](README.md) | 为 NAS 常开主动屏蔽 |
 | edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[v4 真机记录](evidence/uefi-fastrpc-v4-20261223/README.md) | CSOT v4 完整回放通过，退出前 21 个固定元组通过，fastrpc 存在 4 MiB 对齐的 32 MiB 候选窗口，未实际分配，实机无 MEMRSV 样本 |
-| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 实验性 | [7.3.10 RAM 启动](evidence/uefi-linux-73-20261223/device.md)、[EFI 冷重启](evidence/uefi-runtime-reset-20261223/device.md)、[EFI 温复位](evidence/uefi-runtime-warm-20261223/reset.md)、[6.18.65 真机](evidence/uefi-linux-ram2-20261223/device.md) | CSOT 经独立 initramfs 到探针 PID 1，最终 EFI 表与 21 个固定保留区通过核对。7.3.10 Runtime 候选冷重启与温复位通过 L3。关机、经 EFI 启动 fnOS 和持久安装待验 |
+| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 实验性 | [7.3.10 RAM 启动](evidence/uefi-linux-73-20261223/device.md)、[EFI 冷重启](evidence/uefi-runtime-reset-20261223/device.md)、[EFI 温复位](evidence/uefi-runtime-warm-20261223/reset.md)、[EFI 关机与 fnOS](evidence/uefi-power-fnos-20261223.md) | CSOT 的冷重启、温复位、关机与 fnOS 根卷挂载已实测。fnOS 启动时部分服务超时，完整服务健康与持久安装待验证 |
 | uboot-native | U-Boot、FIT、extlinux、GRUB | 已规划 | [启动架构](../architecture/boot-architecture.md) | 未集成，无实现与测试 |
 | debian-ubuntu | 独立 Debian、Ubuntu 发行版适配 | 不支持 | [产品范围](../PRODUCT.md)、[官方 ISO 审计](uefi/official-arm-iso-audit.md) | 不单独适配；Debian 系路径由 fnOS ARM64 覆盖（官方 ISO 元数据标识 Debian 13），无独立镜像工作流 |
 | debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |

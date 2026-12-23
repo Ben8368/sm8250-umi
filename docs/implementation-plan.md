@@ -7,7 +7,7 @@
 | WP-01 | 6.18.67 `csot-90` 真机内核验收 | 授权；Actions 产物（30 天保留）或同源本地构建 | L3 记录绑定源码 SHA、Linux SHA、包 SHA-256；关闭 R-001 |
 | WP-02 | WebDAV/FTP TLS 真机端到端验收 | WP-01 的新镜像 | WebDAV、FTPS 访问记录；关闭 R-002 |
 | WP-03 | 从最终 DTB 与镜像核实 GPU OPP、热管理、电量上限默认值 | 无（仅主机） | 结果写入能力表；关闭 R-004、R-005 |
-| WP-04 | UEFI 最终内存图与运行时复位 | 真机授权 | [7.3.10 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)与[温复位](xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)通过，R-003 已关闭。MEMRSV 实机样本待验 |
+| WP-04 | UEFI 最终内存图与运行时复位 | 真机授权 | [7.3.10 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)、[温复位](xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)及[关机与 fnOS RAM 启动](xiaomi-umi/evidence/uefi-power-fnos-20261223.md)通过，R-003 已关闭。MEMRSV 实机样本与持久启动待验 |
 | WP-05 | 新镜像的 fnOS 用户态与 OTA 验收 | WP-01 | 分别记录，不互相代替 |
 | WP-06 | 首个本仓库 Release | WP-01、WP-05；本地提升工具 | 标签、源码与真机证据齐备；更新 README 事实标记 |
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
