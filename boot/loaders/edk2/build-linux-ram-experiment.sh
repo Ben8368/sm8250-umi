@@ -6,6 +6,9 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   echo "usage: $0 PINNED_UEFI_SOURCE_DIR [NEW_OUTPUT_DIR]"
   echo 'Set UMI_EFI_KERNEL_EVIDENCE and UMI_EFI_BUSYBOX_DEB together for a generic CSOT kernel.'
   echo 'Set UMI_EFI_RUNTIME_RESET=1 for the EFI runtime reset candidate.'
+  echo 'Set UMI_EFI_RUNTIME_WARM=1 with UMI_EFI_RUNTIME_RESET=1 for a warm reset probe.'
+  echo 'Set UMI_EFI_RUNTIME_SHUTDOWN=1 with UMI_EFI_RUNTIME_RESET=1 for a shutdown probe.'
+  echo 'For native fnOS set UMI_EFI_FNOS_BOOT, UMI_EFI_FNOS_SHA256 and UMI_EFI_FNOS_ROOT_UUID.'
   exit 0
 fi
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -19,7 +22,32 @@ fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source_dir=$(cd -- "$1" && pwd)
+if [[ ${UMI_EFI_RUNTIME_WARM:-0} == 1 && ${UMI_EFI_RUNTIME_RESET:-0} != 1 ]]; then
+  echo 'UMI_EFI_RUNTIME_WARM requires UMI_EFI_RUNTIME_RESET=1' >&2
+  exit 2
+fi
+if [[ ${UMI_EFI_RUNTIME_SHUTDOWN:-0} == 1 &&
+      ( ${UMI_EFI_RUNTIME_RESET:-0} != 1 || ${UMI_EFI_RUNTIME_WARM:-0} == 1 ) ]]; then
+  echo 'UMI_EFI_RUNTIME_SHUTDOWN requires runtime reset and excludes warm reset' >&2
+  exit 2
+fi
 profile_args=()
+if [[ -n ${UMI_EFI_FNOS_BOOT:-} || -n ${UMI_EFI_FNOS_SHA256:-} || -n ${UMI_EFI_FNOS_ROOT_UUID:-} ]]; then
+  if [[ -n ${UMI_EFI_KERNEL_EVIDENCE:-} || -n ${UMI_EFI_BUSYBOX_DEB:-} ]]; then
+    echo 'fnOS and generic kernel inputs are mutually exclusive' >&2
+    exit 2
+  fi
+  profile_args=(--fnos-boot "$(realpath -e -- "${UMI_EFI_FNOS_BOOT:?missing fnOS boot image}")"
+    --fnos-boot-sha256 "${UMI_EFI_FNOS_SHA256:?missing fnOS boot digest}"
+    --fnos-root-uuid "${UMI_EFI_FNOS_ROOT_UUID:?missing fnOS root UUID}")
+  if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} ]]; then
+    profile_args+=(--fnos-esp-uuid "$UMI_EFI_FNOS_ESP_UUID")
+  fi
+fi
+if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} && -z ${UMI_EFI_FNOS_BOOT:-} ]]; then
+  echo 'UMI_EFI_FNOS_ESP_UUID requires native fnOS inputs' >&2
+  exit 2
+fi
 if [[ -n ${UMI_EFI_KERNEL_EVIDENCE:-} || -n ${UMI_EFI_BUSYBOX_DEB:-} ]]; then
   profile_args=(--kernel-evidence "$(realpath -e -- "${UMI_EFI_KERNEL_EVIDENCE:?missing generic kernel evidence}")"
                 --busybox-deb "$(realpath -e -- "${UMI_EFI_BUSYBOX_DEB:?missing pinned BusyBox package}")")
@@ -53,14 +81,25 @@ cd "$source_dir"
     printf 'Actions run: %s, attempt: %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
   fi
   sha256sum "$script_dir"/{source-lock.json,prepare-linux-profile.py,package-ram-experiment.py,build-linux-ram-experiment.sh,verify-source.sh}
-  if ((${#profile_args[@]})); then
+  if [[ -n ${UMI_EFI_KERNEL_EVIDENCE:-} ]]; then
     cat "${profile_args[1]}/kernel-source.tsv"
     sha256sum "${profile_args[1]}/SHA256SUMS" "${profile_args[3]}" \
       "$script_dir"/{linux-efi-payload.py,efi-probe.sh,efi-memory-probe.sh}
   fi
+  if [[ -n ${UMI_EFI_FNOS_BOOT:-} ]]; then
+    sha256sum "${profile_args[1]}" "$script_dir/fnos-efi-payload.py"
+  fi
   if [[ ${UMI_EFI_RUNTIME_RESET:-0} == 1 ]]; then
     profile_args+=(--runtime-reset)
     sha256sum "$script_dir"/{prepare-runtime-reset.py,efi-runtime-probe.sh}
+  fi
+  if [[ ${UMI_EFI_RUNTIME_WARM:-0} == 1 ]]; then
+    profile_args+=(--runtime-warm)
+    sha256sum "$script_dir/efi-runtime-warm.sh"
+  fi
+  if [[ ${UMI_EFI_RUNTIME_SHUTDOWN:-0} == 1 ]]; then
+    profile_args+=(--runtime-shutdown)
+    sha256sum "$script_dir/efi-runtime-shutdown.sh"
   fi
   sha256sum Resources/MuPatches/{AsmMacroLib,Auth-Service,Boot-Manager,Timer,Usb-Bus}.patch
   python3 -u "$script_dir/prepare-linux-profile.py" "$source_dir" "${profile_args[@]}"

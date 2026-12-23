@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 TOOLS = runpy.run_path(str(HERE / 'package-ram-experiment.py'))
 INPUTS = runpy.run_path(str(HERE / 'capture-linux-efi-qemu.py'))['INPUTS']
 GENERIC = runpy.run_path(str(HERE / 'linux-efi-payload.py'))
+NATIVE = runpy.run_path(str(HERE / 'fnos-efi-payload.py'))
 CONTROL = 'b1f8e87a220edf8fadd022c57068c439653f041f42ef551517dc136ac462c288'
 PROBE_SHA = '7142ca0a7a67e0072f5075d828d56d604aeac76744b8ef1e31716a26f8222632'
 FAT_BYTES = GENERIC['FAT_BYTES']
@@ -36,13 +37,23 @@ def efi_initrd(initrd):
             + entry('TRAILER!!!', 0, 0, b''))
 
 
-def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False):
+def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False, runtime_warm=False,
+             runtime_shutdown=False, native_inputs=None, esp_uuid=None):
     name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
     filename = f'AARCH64/{name}.efi'
     if runtime_reset:
         manifest = json.loads(GENERIC['recorded_file'](build, 'overlay-manifest.json'))
         if manifest.get('runtime_reset') is not True:
             raise ValueError('expected the EFI runtime reset firmware build')
+        if manifest.get('runtime_warm', False) != runtime_warm:
+            raise ValueError('firmware build has a different runtime reset action')
+        if manifest.get('runtime_shutdown', False) != runtime_shutdown:
+            raise ValueError('firmware build has a different runtime shutdown action')
+        expected_native = native_inputs[1:] if native_inputs else (None, None)
+        if (manifest.get('fnos_boot_sha256'), manifest.get('fnos_root_uuid')) != expected_native:
+            raise ValueError('firmware build has different fnOS inputs')
+        if manifest.get('fnos_esp_uuid') != esp_uuid:
+            raise ValueError('firmware build has a different ESP selector')
         app = GENERIC['recorded_file'](build, filename)
     else:
         app = (build / filename).read_bytes()
@@ -52,8 +63,14 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
             struct.unpack_from('<H', app, pe + 24 + 68)[0] != 10 or marker.encode('utf-16le') not in app):
         raise ValueError(f'expected the {name} AArch64 EFI application')
     files = {'EFI/BOOT/BOOTAA64.EFI': app}
+    if native_inputs:
+        image, initrd, _ = NATIVE['payload'](*native_inputs)
+        if GENERIC['payload_id'](image, initrd).encode('utf-16le') not in app:
+            raise ValueError('launcher was built for different native payload bytes')
+        return {**files, 'LINUX.EFI': image, 'INITRD.GZ': initrd}
     if kernel_evidence:
-        image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset)
+        image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset, runtime_warm,
+                                                  runtime_shutdown)
         identity = GENERIC['payload_id'](image, initrd)
         if identity.encode('utf-16le') not in app:
             raise ValueError('launcher was built for different kernel or initramfs bytes')
@@ -130,19 +147,41 @@ def main():
     parser.add_argument('--kernel-evidence', type=Path)
     parser.add_argument('--busybox-deb', type=Path)
     parser.add_argument('--runtime-reset', action='store_true', help='use the matching EFI runtime firmware build')
+    parser.add_argument('--runtime-warm', action='store_true', help='use the warm reset probe')
+    parser.add_argument('--runtime-shutdown', action='store_true', help='use the shutdown probe')
+    parser.add_argument('--fnos-boot', type=Path, help='native fnOS Android boot image')
+    parser.add_argument('--fnos-boot-sha256', help='expected native boot image SHA-256')
+    parser.add_argument('--fnos-root-uuid', help='UUID of the intended Btrfs root')
+    parser.add_argument('--fnos-esp-uuid', help='GPT partition UUID embedded in the launcher')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--umi', type=Path, help='v4 recorder for an Android RAM-only wrapper')
     mode.add_argument('--virt', action='store_true', help='QEMU-only FAT, no Android wrapper')
     parser.add_argument('--verify-only', action='store_true')
     args = parser.parse_args()
+    native_inputs = (args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
+    if any(native_inputs) and not all(native_inputs):
+        parser.error('all three fnOS inputs are required')
+    if args.fnos_esp_uuid and args.umi:
+        parser.error('use package-fnos-esp.py for a physical ESP launcher')
+    if args.fnos_esp_uuid and not args.fnos_boot:
+        parser.error('--fnos-esp-uuid requires fnOS inputs')
+    if args.fnos_boot and (args.stage or args.kernel_evidence or args.busybox_deb or not args.runtime_reset
+                           or args.runtime_warm or args.runtime_shutdown):
+        parser.error('fnOS requires runtime reset and excludes other payloads')
     if args.stage:
         if args.kernel_evidence or args.busybox_deb:
             parser.error('use either the archival stage FAT or the generic kernel and BusyBox inputs')
-    elif not args.kernel_evidence or not args.busybox_deb:
+    elif not args.fnos_boot and (not args.kernel_evidence or not args.busybox_deb):
         parser.error('without an archival stage FAT, --kernel-evidence and --busybox-deb are required')
-    if args.runtime_reset and not args.kernel_evidence:
-        parser.error('--runtime-reset requires the generic kernel inputs')
-    files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb, args.runtime_reset)
+    if args.runtime_reset and not (args.kernel_evidence or args.fnos_boot):
+        parser.error('--runtime-reset requires generic kernel or fnOS inputs')
+    if args.runtime_warm and not args.runtime_reset:
+        parser.error('--runtime-warm requires --runtime-reset')
+    if args.runtime_shutdown and (not args.runtime_reset or args.runtime_warm):
+        parser.error('--runtime-shutdown requires --runtime-reset and excludes --runtime-warm')
+    files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb,
+                     args.runtime_reset, args.runtime_warm, args.runtime_shutdown,
+                     native_inputs if args.fnos_boot else None, args.fnos_esp_uuid)
     runtime_fd = (GENERIC['recorded_file'](args.build, 'SILICIUM_UEFI.fd')
                   if args.runtime_reset and args.umi else None)
     with tempfile.TemporaryDirectory() as tmp:

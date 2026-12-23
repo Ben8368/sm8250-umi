@@ -13,6 +13,7 @@
   UmiLinuxBoot.c
   LinuxBoot.h
   LinuxPayload.h
+  LinuxEsp.h
   LinuxBoot.c
   LinuxTree.c
   LinuxFdtDiag.c

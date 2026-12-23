@@ -36,6 +36,10 @@ jobs:
           python3 -B boot/loaders/edk2/test-fdt-reservations.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-linux-boot.py "$RUNNER_TEMP/edk2"
           python3 -B boot/loaders/edk2/test-fdt-replay.py
+          python3 -B boot/loaders/edk2/test-runtime-warm.py
+          python3 -B boot/loaders/edk2/test-runtime-shutdown.py
+          python3 -B boot/loaders/edk2/test-fnos-efi-payload.py
+          python3 -B boot/loaders/edk2/test-fnos-esp.py
       - name: Exercise EFI diagnostics in QEMU virt (not Umi or Linux boot)
         run: |
           boot/loaders/edk2/test-diagnostics-qemu.sh "$RUNNER_TEMP/edk2" \

@@ -2,6 +2,7 @@
 // Separate QEMU fixture. Never put this application in an Android wrapper.
 #include "LinuxBoot.h"
 #include "LinuxPayload.h"
+#include "LinuxEsp.h"
 #include <Guid/Fdt.h>
 #include <Library/FdtLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -9,7 +10,11 @@
 #include <Library/UefiLib.h>
 #include <Protocol/LoadedImage.h>
 
+#ifdef FNOS_EFI
+STATIC CHAR16 mOptions[] = VIRT_NATIVE_OPTIONS;
+#else
 STATIC CHAR16 mOptions[] = VIRT_CONSOLE L" rdinit=/umi-efi umi_efi=ram2 " EFI_MODE L" loglevel=7 panic=5";
+#endif
 
 STATIC EFI_STATUS
 CheckVirt (VOID)
@@ -48,5 +53,11 @@ VirtBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
     return Status;
   }
 
+#ifdef FNOS_ESP
+  Status = CheckNativeEsp (Self->DeviceHandle);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+#endif
   return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), CheckVirt, FALSE);
 }

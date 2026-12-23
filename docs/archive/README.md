@@ -8,6 +8,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-23 | [EFI 关机与 fnOS RAM 启动](../xiaomi-umi/evidence/uefi-power-fnos-20261223.md)、[ESP 原型](../xiaomi-umi/evidence/uefi-esp-prototype-20261223.md) | Umi 关机与根卷启动，及文件型 GPT/FAT32 和 QEMU 交付验证 |
+| 2026-12-23 | [UEFI 运行时温复位主机验证](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/host.md)、[RAM 启动](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/device.md)与[复位复核](../xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) | 7.3.10 候选编译、封装回读、QEMU 跟踪及 Umi EFI 温复位 |
 | 2026-12-23 | [linux-next 驱动审计与 7.3.10 回移](research/2026-12-23-linux-next-umi.md) | 上游提交、Umi 适用性、首批回移与构建范围 |
 | 2026-12-23 | [R-003 关闭：EFI Runtime 冷重启复验](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md) | Umi CSOT 的 7.3.10 候选以 EFI 完成冷重启，覆盖恒等映射路径；虚址转换有主机夹具覆盖 |
 | 2026-12-23 | [EFI Runtime 复位首轮](../xiaomi-umi/evidence/uefi-runtime-reset-20261223/first-attempt.md) | Umi 运行时 MMIO 七页与保留区验证通过，EFI 返回后经 Linux 后备路径重启 |
