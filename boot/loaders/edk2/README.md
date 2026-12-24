@@ -313,16 +313,27 @@ the QMP PHY. An inactive link is refused. Cold initialization remains open.
 The Qualcomm firmware workaround can use a stage-1 context with translation
 disabled when BYPASS reads back as FAULT. The implementation follows the
 [Linux Qualcomm SMMU workaround](https://github.com/torvalds/linux/blob/v7.3/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c#L455-L475).
-It requires an exclusively reserved, quiesced context bank with no stale
-translations, supplied by the platform
-owner through `UMI_EFI_UFS_RESERVED_CONTEXT_BANK` alongside
+It requires a reserved context bank supplied by the platform owner through
+`UMI_EFI_UFS_RESERVED_CONTEXT_BANK` alongside
 `UMI_EFI_UFS_HANDOFF_IDENTITY=1`. No Umi bank has been established as
 reserved, so the option is unset by default. Do not infer ownership from
-an empty stream table. The driver checks the register layout, existing
-references and disabled state, then restores the context after removing
-its temporary routes. Host tests exercise the workaround with a synthetic
-bank. This does not establish hardware ownership or validate the workaround
-on a handset.
+an empty stream table. Before changing the bank the driver logs `SCTLR`,
+`CBAR`, `CBA2R` and `ID2`, checks the register layout and existing
+references, and requires the U-Boot `qcom-hyp-smmu` idle-bank shape:
+reset `CBAR` type, or stage-1 disabled with VMID `0xff`. It saves the
+original `SCTLR`, disables the bank, writes `CBAR=0x10000`, and verifies
+both readbacks. On release it disables the bank and restores `CBAR`; if the
+firmware refuses to clear a zero original `CBAR` from `0x10000`, the driver
+leaves `SCTLR` disabled in the same bypass state used by the Qualcomm Linux
+driver and continues. Other context mismatches are logged and returned as
+errors rather than entering `CpuDeadLoop()`. When restoring a substituted
+FAULT route, the readback check accepts a retained `CBNDX` field instead of
+requiring all 32 bits to match. Controller stop waits up to one second,
+logs registers on timeout, and returns an error if SMMU restoration fails.
+Host tests cover nonzero and zero original `SCTLR`, failed readbacks,
+retained `CBNDX`, bypass-`CBAR` retention, and route rollback. This does not
+establish hardware ownership; the bank 73 handset run is recorded in the
+[bank 73 probe evidence](../../../docs/xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md).
 
 With native fnOS inputs and no ESP UUID, the firmware volume registers
 **Umi UFS GPT probe (RAM)**. Use the native [RAM packaging and readback](#ram2-from-a-read-only-fat)

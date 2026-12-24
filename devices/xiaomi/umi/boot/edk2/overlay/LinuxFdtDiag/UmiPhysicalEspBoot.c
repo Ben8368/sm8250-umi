@@ -212,8 +212,8 @@ PhysicalEspBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
   }
   StopStatus = Control->Stop ();
   if (EFI_ERROR (StopStatus) && StopStatus != EFI_NOT_STARTED) {
-    DEBUG ((DEBUG_ERROR, "UmiEsp: cannot stop UFS DMA\n"));
-    CpuDeadLoop ();
+    DEBUG ((DEBUG_ERROR, "UmiEsp: cannot stop UFS DMA %r\n", StopStatus));
+    return StopStatus;
   }
   return Status;
 #else

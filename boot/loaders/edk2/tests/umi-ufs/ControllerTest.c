@@ -9,7 +9,8 @@
 static UINT32 Registers[UMI_UFS_SIZE / 4];
 static UINT32 SmmuRegisters[SMMU_WINDOW_SIZE / 4];
 static unsigned Writes, Stuck, Lane, UicFailure, RejectRoute, RejectBypass, MatchEnables;
-static unsigned QcomQuirk, RejectTranslated, RejectCbar, RejectSecondRoute;
+static unsigned QcomQuirk, RetainCbndx, RejectTranslated, RejectCbar, RejectSecondRoute, RejectSctlr;
+static unsigned StuckCbar;
 static unsigned StuckTransferList;
 EFI_GUID gEfiDevicePathProtocolGuid, gEdkiiUfsHcPlatformProtocolGuid, gEdkiiUfsHostControllerProtocolGuid;
 UINT8 MmioRead8(UINTN a) { return (UINT8)(Registers[(a - UMI_UFS_BASE) / 4] >> (((a - UMI_UFS_BASE) % 4) * 8)); }
@@ -25,10 +26,12 @@ VOID MmioWrite32(UINTN a, UINT32 v) {
     if (a >= SMMU_BASE + SMMU_SMR && a < SMMU_BASE + SMMU_S2CR && (v & 0x80000000U)) MatchEnables++;
     if (RejectSecondRoute && a == SMMU_BASE + SMMU_SMR + 4 && (v & 0x80000000U)) return;
     if (RejectCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0x10000U) return;
+    if (StuckCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0) return;
+    if (RejectSctlr && a == SMMU_BASE + (4 + 3) * SMMU_PAGE_SIZE && v == 0) return;
     if (a >= SMMU_BASE + SMMU_S2CR && a < SMMU_BASE + SMMU_SIZE) {
       if (RejectBypass && (v & 0x30000U) == 0x10000U) return;
       if (QcomQuirk && (v & 0x30000U) == 0x20000U) return;
-      if (QcomQuirk && (v & 0x30000U) == 0x10000U) v = 0x20000U;
+      if (QcomQuirk && (v & 0x30000U) == 0x10000U) v = RetainCbndx ? ((v & ~0x30000U) | 0x20000U) : 0x20000U;
       else if (RejectTranslated && (v & 0x30000U) == 0) return;
     }
     if (!(RejectRoute && a == SMMU_BASE + SMMU_SMR && (v & 0x80000000U))) {
@@ -130,37 +133,83 @@ int main(void) {
   UmiUfsReleaseIdentity();
   assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
 #if UMI_UFS_RESERVED_CONTEXT_BANK == 3
-  // The reserved bank is stage-1 capable, disabled and not referenced.
+  assert(UmiSmmuBankLooksIdle(0) && UmiSmmuBankLooksIdle(0x100FFU));
+  assert(!UmiSmmuBankLooksIdle(0x10000U) && !UmiSmmuBankLooksIdle(0x20000U) &&
+         !UmiSmmuBankLooksIdle(0x30000U) && !UmiSmmuBankLooksIdle(0x10005U));
+  for (RetainCbndx = 0; RetainCbndx < 2; RetainCbndx++) {
+    UINT32 SctlrOrig = RetainCbndx ? 0x1079A712U : 0;
+    // The reserved bank is stage-1 capable, not referenced, and may carry
+    // firmware state; Linux clears SCTLR before programming CBAR.
+    SmmuRegisters[SMMU_ID0 / 4] = (1U << 30) | (1U << 27) | 4U;
+    SmmuRegisters[SMMU_ID1 / 4] = (1U << 28) | 4U;
+    SmmuRegisters[SMMU_SMR / 4] = SmmuRegisters[(SMMU_SMR + 4) / 4] = 0;
+    SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x20000U;
+    SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] = 0x100FFU;
+    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = SctlrOrig;
+    QcomQuirk = 1;
+    SmmuRegisters[SMMU_ID1 / 4] |= 1U << 31;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+    SmmuRegisters[SMMU_ID1 / 4] &= ~(1U << 31);
+    SmmuRegisters[(SMMU_SMR + 8) / 4] = 0x80000012U;
+    SmmuRegisters[(SMMU_S2CR + 8) / 4] = 3;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
+    SmmuRegisters[(SMMU_SMR + 8) / 4] = 0;
+    SmmuRegisters[(SMMU_S2CR + 8) / 4] = 0;
+    SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] = 0x10000U;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] = 0x100FFU;
+    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 0x1079A712U;
+    RejectSctlr = 1;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == 0x1079A712U);
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x100FFU);
+    RejectSctlr = 0;
+    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = SctlrOrig;
+    RejectCbar = 1;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    RejectCbar = 0;
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x100FFU);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == SctlrOrig);
+    RejectTranslated = 1;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    RejectTranslated = 0;
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x100FFU);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == SctlrOrig);
+    RejectSecondRoute = 1;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    assert(SmmuRegisters[SMMU_SMR / 4] == 0 &&
+           SmmuRegisters[SMMU_S2CR / 4] == (RetainCbndx ? 0x200FFU : 0x20000U));
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x100FFU);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == SctlrOrig);
+    RejectSecondRoute = 0;
+    assert(UmiUfsAcquireIdentity() && mQcomQuirk && mContextPrepared);
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x10000U);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == 0);
+    assert(SmmuRegisters[SMMU_S2CR / 4] == 3 && SmmuRegisters[(SMMU_S2CR + 4) / 4] == 3);
+    UmiUfsReleaseIdentity();
+    assert(!mContextPrepared && !mQcomQuirk);
+    assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x100FFU);
+    assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == SctlrOrig);
+    assert(SmmuRegisters[SMMU_S2CR / 4] == (RetainCbndx ? 0x200FFU : 0x20000U));
+    assert(SmmuRegisters[(SMMU_S2CR + 4) / 4] == (RetainCbndx ? 0x200FFU : 0x20000U));
+  }
+  // Firmware can refuse to clear a programmed bypass CBAR. A lone bypass
+  // state with SCTLR disabled matches what the Qualcomm Linux driver expects.
   SmmuRegisters[SMMU_ID0 / 4] = (1U << 30) | (1U << 27) | 4U;
   SmmuRegisters[SMMU_ID1 / 4] = (1U << 28) | 4U;
+  SmmuRegisters[SMMU_SMR / 4] = SmmuRegisters[(SMMU_SMR + 4) / 4] = 0;
   SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x20000U;
+  SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] = 0;
+  SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 0x1079A712U;
   QcomQuirk = 1;
-  SmmuRegisters[SMMU_ID1 / 4] |= 1U << 31;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
-  SmmuRegisters[SMMU_ID1 / 4] &= ~(1U << 31);
-  SmmuRegisters[(SMMU_SMR + 8) / 4] = 0x80000012U;
-  SmmuRegisters[(SMMU_S2CR + 8) / 4] = 3;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
-  SmmuRegisters[(SMMU_SMR + 8) / 4] = 0;
-  SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 1;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
-  SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = 0;
-  RejectCbar = 1;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
-  RejectCbar = 0;
-  RejectTranslated = 1;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
-  RejectTranslated = 0;
-  RejectSecondRoute = 1;
-  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
-  assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x20000U);
-  RejectSecondRoute = 0;
-  assert(UmiUfsAcquireIdentity() && mQcomQuirk && mContextPrepared);
+  StuckCbar = 1;
+  assert(UmiUfsAcquireIdentity() && mContextPrepared);
   assert(SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x10000U);
-  assert(SmmuRegisters[SMMU_S2CR / 4] == 3 && SmmuRegisters[(SMMU_S2CR + 4) / 4] == 3);
-  UmiUfsReleaseIdentity();
-  assert(!mContextPrepared && !mQcomQuirk && SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0);
-  assert(SmmuRegisters[SMMU_S2CR / 4] == 0x20000U && SmmuRegisters[(SMMU_S2CR + 4) / 4] == 0x20000U);
+  assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == 0);
+  assert(UmiUfsReleaseIdentity());
+  assert(!mContextPrepared && SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] == 0x10000U);
+  assert(SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] == 0);
+  StuckCbar = 0;
   QcomQuirk = 0;
   SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x123;
 #endif
