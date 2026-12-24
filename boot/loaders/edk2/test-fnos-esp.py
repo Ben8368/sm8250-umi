@@ -18,6 +18,48 @@ PACK = runpy.run_path(str(HERE / 'package-linux-efi.py'))
 
 
 class EspLayoutTest(unittest.TestCase):
+    def test_fat_mirrors(self):
+        # Isolate the metadata gate before the external payload checker.
+        for sector in (512, 4096):
+            with self.subTest(sector=sector), tempfile.TemporaryDirectory() as tmp:
+                fat = Path(tmp) / 'esp.fat'
+                sectors = ESP['esp_size'](sector) // sector
+                reserved = 32
+                length = (sectors * 4 + sector - 1) // sector
+                boot = bytearray(sector)
+                struct.pack_into('<HBHB', boot, 11, sector, 1, reserved, 2)
+                struct.pack_into('<III', boot, 28, 1024**2 // sector, sectors, length)
+                struct.pack_into('<H', boot, 50, 6)
+                end = (reserved + 2 * length) * sector
+                with fat.open('wb') as stream:
+                    stream.write(boot)
+                    stream.seek(6 * sector)
+                    stream.write(boot)
+                    stream.truncate(end)
+                calls = []
+                pack = {'verify_fat': lambda path, files, expected_size: calls.append(path)}
+                ESP['verify_esp'](fat, {}, sector, pack)
+                for offset in (reserved * sector, end - 1):
+                    with fat.open('r+b') as stream:
+                        stream.seek(offset)
+                        stream.write(b'\x01')
+                    with self.assertRaisesRegex(ValueError, 'allocation table'):
+                        ESP['verify_esp'](fat, {}, sector, pack)
+                    with fat.open('r+b') as stream:
+                        stream.seek(offset)
+                        stream.write(b'\x00')
+                with fat.open('r+b') as stream:
+                    stream.truncate(end - 1)
+                with self.assertRaisesRegex(ValueError, 'truncated'):
+                    ESP['verify_esp'](fat, {}, sector, pack)
+                for table_size, flags in ((1, 0), (length, 0x80)):
+                    with fat.open('r+b') as stream:
+                        stream.seek(36)
+                        stream.write(struct.pack('<IH', table_size, flags))
+                    with self.assertRaisesRegex(ValueError, 'geometry'):
+                        ESP['verify_esp'](fat, {}, sector, pack)
+                self.assertEqual(calls, [fat])
+
     @unittest.skipUnless(all(shutil.which(tool) for tool in ('mkfs.fat', 'fsck.fat', 'mmd', 'mdir', 'mattrib')),
                          'requires dosfstools and mtools')
     def test_empty_wrapper_rejects_hidden_fallback_directory(self):
