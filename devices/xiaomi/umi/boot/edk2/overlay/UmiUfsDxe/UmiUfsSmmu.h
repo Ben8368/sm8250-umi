@@ -14,3 +14,12 @@ UmiSmmuBypass (UINT32 S2cr)
 {
   return ((S2cr >> 16) & 3) == 1;
 }
+
+// U-Boot's qcom-hyp-smmu treats the reset type or a disabled stage-1 bank
+// with VMID 0xff as available. This is a heuristic, not proof of ownership.
+STATIC BOOLEAN
+UmiSmmuBankLooksIdle (UINT32 Cbar)
+{
+  return (Cbar & 0x30000U) == 0 ||
+         ((Cbar & 0x30000U) == 0x10000U && (Cbar & 0xFFU) == 0xFFU);
+}

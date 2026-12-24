@@ -117,25 +117,34 @@ STATIC EFI_STATUS EFIAPI
 StopUfs (VOID)
 {
   UINTN Retry;
+  BOOLEAN Restored;
   if (!mAdopted) {
     return mStopped ? EFI_SUCCESS : EFI_NOT_STARTED;
   }
   MmioWrite32 (UMI_UFS_BASE + UTRLRSR, 0);
   MmioWrite32 (UMI_UFS_BASE + UTMRLRSR, 0);
   MmioWrite32 (UMI_UFS_BASE + HCE, 0);
-  for (Retry = 0; Retry < 1000; Retry++) {
+  for (Retry = 0; Retry < 10000; Retry++) {
     if ((MmioRead32 (UMI_UFS_BASE + HCE) & BIT0) == 0 &&
         (MmioRead32 (UMI_UFS_BASE + UTRLRSR) & BIT0) == 0 &&
         (MmioRead32 (UMI_UFS_BASE + UTMRLRSR) & BIT0) == 0) {
       MemoryFence ();
-      UmiUfsReleaseIdentity ();
+      Restored = UmiUfsReleaseIdentity ();
       mAdopted = FALSE;
       mStopped = TRUE;
+      if (!Restored) {
+        DEBUG ((DEBUG_ERROR, "UmiUfs: DMA stopped but SMMU restoration failed\n"));
+        return EFI_DEVICE_ERROR;
+      }
       DEBUG ((DEBUG_ERROR, "UmiUfs: DMA stopped and SMMU routes restored\n"));
       return EFI_SUCCESS;
     }
-    MicroSecondDelay (1);
+    MicroSecondDelay (100);
   }
+  DEBUG ((DEBUG_ERROR, "UmiUfs: DMA stop timeout HCE=%08x HCS=%08x UTRLRSR=%08x UTMRLRSR=%08x UTRLDBR=%08x UTMRLDBR=%08x\n",
+          MmioRead32 (UMI_UFS_BASE + HCE), MmioRead32 (UMI_UFS_BASE + HCS),
+          MmioRead32 (UMI_UFS_BASE + UTRLRSR), MmioRead32 (UMI_UFS_BASE + UTMRLRSR),
+          MmioRead32 (UMI_UFS_BASE + UTRLDBR), MmioRead32 (UMI_UFS_BASE + UTMRLDBR)));
   return EFI_TIMEOUT;
 }
 
@@ -149,7 +158,6 @@ StopDmaAtExit (EFI_EVENT Event, VOID *Context)
   EFI_STATUS Status = StopUfs ();
   if (EFI_ERROR (Status) && Status != EFI_NOT_STARTED) {
     DEBUG ((DEBUG_ERROR, "UmiUfs: cannot stop DMA at ExitBootServices\n"));
-    CpuDeadLoop ();
   }
 }
 

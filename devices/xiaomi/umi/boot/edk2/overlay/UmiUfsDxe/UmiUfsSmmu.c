@@ -13,8 +13,10 @@
 #define SMMU_SIZE  0x1000U
 #define SMMU_ID0   0x20U
 #define SMMU_ID1   0x24U
+#define SMMU_ID2   0x28U
 #define SMMU_SMR   0x800U
 #define SMMU_S2CR  0xC00U
+#define SMMU_CBA2R 0x800U
 #define SMMU_WINDOW_SIZE 0x100000U
 #define SMMU_PAGE_SIZE 0x1000U
 
@@ -26,6 +28,8 @@ STATIC struct {
 STATIC UINTN mRouteCount;
 STATIC BOOLEAN mQcomQuirk;
 STATIC BOOLEAN mContextPrepared;
+STATIC UINTN mSctlrAddress;
+STATIC UINT32 mOriginalSctlr;
 STATIC UINTN mCbarAddress;
 STATIC UINT32 mOriginalCbar;
 
@@ -64,7 +68,8 @@ STATIC BOOLEAN
 UmiUfsPrepareContext (UINT32 Id, UINT32 Count)
 {
   UINT32 Id1, Bank = UMI_UFS_RESERVED_CONTEXT_BANK, Banks, S2Banks, Pages, Index, Smr, S2cr;
-  UINTN CbAddress;
+  UINT32 Sctlr, Cbar, Cba2r;
+  UINTN CbAddress, CbarAddress;
   Id1 = MmioRead32 (SMMU_BASE + SMMU_ID1);
   DEBUG ((DEBUG_ERROR, "UmiUfs: Qualcomm context policy bank=%u ID1=%08x\n", Bank, Id1));
   if (Bank == 0xFFFFFFFFU || Count > 128 || (Id & (1U << 30)) == 0) {
@@ -88,56 +93,108 @@ UmiUfsPrepareContext (UINT32 Id, UINT32 Count)
     }
   }
   CbAddress = SMMU_BASE + (Pages + Bank) * SMMU_PAGE_SIZE;
-  if (!UmiUfsMapSmmuPage (SMMU_BASE + SMMU_PAGE_SIZE) || !UmiUfsMapSmmuPage (CbAddress) ||
-      MmioRead32 (CbAddress) != 0) {
+  CbarAddress = SMMU_BASE + SMMU_PAGE_SIZE + Bank * 4;
+  if (!UmiUfsMapSmmuPage (SMMU_BASE + SMMU_PAGE_SIZE) || !UmiUfsMapSmmuPage (CbAddress)) {
     return FALSE;
   }
-  mCbarAddress = SMMU_BASE + SMMU_PAGE_SIZE + Bank * 4;
-  mOriginalCbar = MmioRead32 (mCbarAddress);
+  Sctlr = MmioRead32 (CbAddress);
+  Cbar = MmioRead32 (CbarAddress);
+  Cba2r = MmioRead32 (SMMU_BASE + SMMU_PAGE_SIZE + SMMU_CBA2R + Bank * 4);
+  DEBUG ((DEBUG_ERROR, "UmiUfs: bank %u SCTLR=%08x CBAR=%08x CBA2R=%08x ID2=%08x\n",
+          Bank, Sctlr, Cbar, Cba2r, MmioRead32 (SMMU_BASE + SMMU_ID2)));
+  if (!UmiSmmuBankLooksIdle (Cbar)) {
+    DEBUG ((DEBUG_ERROR, "UmiUfs: reserved context bank %u CBAR does not look idle\n", Bank));
+    return FALSE;
+  }
+  mSctlrAddress = CbAddress;
+  mCbarAddress = CbarAddress;
+  mOriginalSctlr = Sctlr;
+  mOriginalCbar = Cbar;
   mContextPrepared = TRUE;
+  // Linux's Qualcomm SMMU workaround disables the reserved bank before
+  // switching it to stage-1 translation with stage-2 bypass.
+  MmioWrite32 (mSctlrAddress, 0);
+  MemoryFence ();
+  if (MmioRead32 (mSctlrAddress) != 0) {
+    DEBUG ((DEBUG_ERROR, "UmiUfs: context bank %u SCTLR disable failed SCTLR=%08x\n",
+            Bank, MmioRead32 (mSctlrAddress)));
+    return FALSE;
+  }
   MmioWrite32 (mCbarAddress, 0x10000U);
   MemoryFence ();
   if (MmioRead32 (mCbarAddress) != 0x10000U) {
+    DEBUG ((DEBUG_ERROR, "UmiUfs: context bank %u CBAR write failed CBAR=%08x\n",
+            Bank, MmioRead32 (mCbarAddress)));
     return FALSE;
   }
   DEBUG ((DEBUG_ERROR, "UmiUfs: prepared reserved context bank %u\n", Bank));
   return TRUE;
 }
 
-VOID
+BOOLEAN
 UmiUfsReleaseIdentity (VOID)
 {
+  BOOLEAN Restored = TRUE;
+
   while (mRouteCount != 0) {
     UINT32 Index = mRoutes[--mRouteCount].Index;
+    UINT32 Original = mRoutes[mRouteCount].S2cr;
+    UINT32 RestoredS2cr;
+    BOOLEAN Substituted = FALSE;
     // Disable the temporary match before restoring the original routing.
     MmioWrite32 (SMMU_BASE + SMMU_SMR + Index * 4, mRoutes[mRouteCount].Smr);
     MemoryFence ();
-    MmioWrite32 (SMMU_BASE + SMMU_S2CR + Index * 4, mRoutes[mRouteCount].S2cr);
+    MmioWrite32 (SMMU_BASE + SMMU_S2CR + Index * 4, Original);
     MemoryFence ();
-    if (mQcomQuirk && (mRoutes[mRouteCount].S2cr & 0x30000U) == 0x20000U &&
-        MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4) != mRoutes[mRouteCount].S2cr) {
+    if (mQcomQuirk && (Original & 0x30000U) == 0x20000U &&
+        MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4) != Original) {
       // Quirky firmware may ignore FAULT writes. BYPASS with CBNDX=0xff
       // requests the firmware's FAULT substitute.
-      MmioWrite32 (SMMU_BASE + SMMU_S2CR + Index * 4,
-                   (mRoutes[mRouteCount].S2cr & ~0x300FFU) | 0x100FFU);
+      MmioWrite32 (SMMU_BASE + SMMU_S2CR + Index * 4, (Original & ~0x300FFU) | 0x100FFU);
       MemoryFence ();
+      Substituted = TRUE;
     }
+    RestoredS2cr = MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4);
+    // The substitute may keep CBNDX bits; a FAULT route ignores CBNDX.
     if (MmioRead32 (SMMU_BASE + SMMU_SMR + Index * 4) != mRoutes[mRouteCount].Smr ||
-        MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4) != mRoutes[mRouteCount].S2cr) {
-      DEBUG ((DEBUG_ERROR, "UmiUfs: SMMU route restoration failed\n"));
-      CpuDeadLoop ();
+        (Substituted ? (RestoredS2cr & 0x30000U) : RestoredS2cr) !=
+        (Substituted ? (Original & 0x30000U) : Original)) {
+      DEBUG ((DEBUG_ERROR, "UmiUfs: SMMU route restoration failed index=%u SMR=%08x S2CR=%08x\n",
+              Index, MmioRead32 (SMMU_BASE + SMMU_SMR + Index * 4), RestoredS2cr));
+      Restored = FALSE;
     }
   }
   if (mContextPrepared) {
+    UINT32 RestoredCbar;
+    MmioWrite32 (mSctlrAddress, 0);
+    MemoryFence ();
     MmioWrite32 (mCbarAddress, mOriginalCbar);
     MemoryFence ();
-    if (MmioRead32 (mCbarAddress) != mOriginalCbar) {
-      DEBUG ((DEBUG_ERROR, "UmiUfs: context restoration failed\n"));
-      CpuDeadLoop ();
+    RestoredCbar = MmioRead32 (mCbarAddress);
+    if (RestoredCbar != mOriginalCbar) {
+      if (mOriginalCbar == 0 && RestoredCbar == 0x10000U) {
+        // Firmware may keep the Linux-compatible bypass configuration. Leave
+        // SCTLR disabled; the Qualcomm Linux driver programs the same state.
+        DEBUG ((DEBUG_ERROR, "UmiUfs: reserved context bank left at bypass CBAR=%08x SCTLR=0\n",
+                RestoredCbar));
+      } else {
+        DEBUG ((DEBUG_ERROR, "UmiUfs: context restoration failed CBAR=%08x expected=%08x\n",
+                RestoredCbar, mOriginalCbar));
+        Restored = FALSE;
+      }
+    } else {
+      MmioWrite32 (mSctlrAddress, mOriginalSctlr);
+      MemoryFence ();
+      if (MmioRead32 (mSctlrAddress) != mOriginalSctlr) {
+        DEBUG ((DEBUG_ERROR, "UmiUfs: context restoration failed SCTLR=%08x expected=%08x\n",
+                MmioRead32 (mSctlrAddress), mOriginalSctlr));
+        Restored = FALSE;
+      }
     }
     mContextPrepared = FALSE;
   }
   mQcomQuirk = FALSE;
+  return Restored;
 }
 
 BOOLEAN
