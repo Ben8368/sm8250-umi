@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-04/WP-12](implementation-plan.md)：[MEMRSV 实机样本](xiaomi-umi/evidence/uefi-memrsv-20261224.md)已校验；[DMA 归属复核](archive/research/2026-12-24-umi-ufs-dma-ownership.md)后已完成[恢复加固与 bank 73 真机 GPT 探针](xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md)，真机 GPT 与 EFI 启动已验；物理 ESP、持久安装与平台独占待验。
+1. [WP-04/WP-12](implementation-plan.md)：[MEMRSV 实机样本](xiaomi-umi/evidence/uefi-memrsv-20261224.md)已校验；[DMA 归属复核](archive/research/2026-12-24-umi-ufs-dma-ownership.md)后，[真机主备 GPT 校验与 RAM EFI 交接](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)已验；物理 ESP、持久安装与平台独占待验。
 2. [WP-09/WP-10](implementation-plan.md)：WebDAV 首次开启等待与默认传输问题已完成设备运行时修复和单击复验，见[已知问题](known-issues.md)。新镜像冷启动、认证文件访问、FTPS 和配置存储后的 Docker 仍待验证。
 3. [WP-03](implementation-plan.md)：从最终 DTB 核实 GPU OPP 与热管理默认值（仅主机）。

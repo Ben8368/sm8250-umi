@@ -405,8 +405,9 @@ checks route restoration before calling `StartImage`. On failure it restores
 the FDT, removes the provider and unloads the child. The exit event remains
 a fallback for other paths.
 The UFS pass-through rejects writes, including automatic GPT repair. The
-bank 73 run above covered the primary header and RAM EFI handoff.
-The two-copy check still needs a handset run. Physical ESP boot still requires handset evidence.
+[two-copy handset run](../../../docs/xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)
+verified both GPT copies and DMA shutdown before the RAM EFI handoff.
+Physical ESP boot still requires handset evidence.
 
 ### Read-only Umi SMMU survey
 
