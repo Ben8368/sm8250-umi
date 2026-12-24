@@ -121,6 +121,9 @@ cd "$source_dir"
     profile_args+=(--runtime-shutdown)
     sha256sum "$script_dir/efi-runtime-shutdown.sh"
   fi
+  if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} && ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 ]]; then
+    sha256sum "$script_dir/physical-esp-capability.py"
+  fi
   sha256sum Resources/MuPatches/{AsmMacroLib,Auth-Service,Boot-Manager,Timer,Usb-Bus}.patch
   python3 -u "$script_dir/prepare-linux-profile.py" "$source_dir" "${profile_args[@]}"
   export CLANGPDB_AARCH64_PREFIX=${CLANGPDB_AARCH64_PREFIX:-aarch64-linux-gnu-}
@@ -138,6 +141,11 @@ if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} ||
       ( ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 && -n ${UMI_EFI_FNOS_BOOT:-} ) ]]; then
   cp Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64/UmiPhysicalEspBoot.efi "$output_dir/AARCH64/"
 fi
+capability_files=()
+if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} && ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 ]]; then
+  python3 "$script_dir/physical-esp-capability.py" "$output_dir"
+  capability_files+=(physical-esp-capability.json)
+fi
 cmp Mu-umiLinux-0.bin <(cat BootShim/BootShim.bin "$fd")
 {
   ramdisk="$output_dir/ram-fat.img"
@@ -154,6 +162,7 @@ cmp Mu-umiLinux-0.bin <(cat BootShim/BootShim.bin "$fd")
 (
   cd "$output_dir"
   sha256sum BootShim.bin SILICIUM_UEFI.fd umiLinux.dtb ram-fat.img README.TXT \
-    overlay-manifest.json BUILDLOG_umiLinuxPkg.txt build.log audit.log Mu-umiLinux-*.img AARCH64/*.efi > SHA256SUMS
+    overlay-manifest.json BUILDLOG_umiLinuxPkg.txt build.log audit.log Mu-umiLinux-*.img AARCH64/*.efi \
+    "${capability_files[@]}" > SHA256SUMS
   sha256sum -c SHA256SUMS
 )

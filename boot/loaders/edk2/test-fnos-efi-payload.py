@@ -96,12 +96,24 @@ class NativePayloadTest(unittest.TestCase):
             launcher.parent.mkdir()
             manifest_path = build / 'overlay-manifest.json'
 
-            def record(marker):
-                launcher.write_bytes(image + (identity + marker).encode('utf-16le'))
+            capability = runpy.run_path(str(HERE / 'physical-esp-capability.py'))
+            fd = build / 'SILICIUM_UEFI.fd'
+            fd.write_bytes(b'firmware volume v1')
+
+            def record(marker, gate=False):
+                launcher.write_bytes(image + (identity + marker).encode('utf-16le') +
+                                     (capability['MARKER'] if gate else b''))
                 manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                record_path = build / capability['RECORD']
+                paths = [manifest_path, launcher, fd]
+                if gate:
+                    capability['main'](build)
+                    paths.append(record_path)
+                elif record_path.exists():
+                    record_path.unlink()
                 (build / 'SHA256SUMS').write_text(''.join(
                     f'{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(build).as_posix()}\n'
-                    for path in (manifest_path, launcher)), encoding='utf-8')
+                    for path in paths), encoding='utf-8')
 
             inputs = dict(runtime_reset=True, native_inputs=(boot, digest, ROOT))
             files = {'LINUX.EFI': image, 'INITRD.GZ': initrd}
@@ -111,11 +123,23 @@ class NativePayloadTest(unittest.TestCase):
                 payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
             manifest['fnos_esp_uuid'] = ROOT
             record('Umi UFS GPT verified; DMA stopped')
-            with self.assertRaisesRegex(ValueError, 'UmiPhysicalEspBoot'):
+            with self.assertRaisesRegex(ValueError, 'pre-start quiesce'):
                 payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
             record('Umi physical ESP selected')
+            with self.assertRaisesRegex(ValueError, 'pre-start quiesce'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
+            record('Umi physical ESP selected', gate=True)
             self.assertEqual(payloads(None, build, False, **inputs, esp_uuid=ROOT), files)
             self.assertEqual(payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True), {})
+            # Even a rechecksummed older FD cannot be paired with the new launcher.
+            fd.write_bytes(b'older firmware volume')
+            sums = build / 'SHA256SUMS'
+            lines = sums.read_text().splitlines()
+            sums.write_text('\n'.join(
+                f'{sha256(fd.read_bytes()).hexdigest()}  {fd.name}' if line.endswith('  ' + fd.name) else line
+                for line in lines) + '\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
             manifest['umi_ufs_handoff_identity'] = False
             record('Umi physical ESP selected')
             with self.assertRaisesRegex(ValueError, 'requires the Umi UFS handoff'):

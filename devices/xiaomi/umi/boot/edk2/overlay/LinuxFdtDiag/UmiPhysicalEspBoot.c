@@ -132,6 +132,11 @@ BootEsp (EFI_HANDLE Parent, EFI_STATUS (EFIAPI *Quiesce)(VOID))
   EFI_STATUS Status;
   UINTN      Count, Index, Matches;
 
+#ifdef UMI_UFS_PROBE
+  if (Quiesce == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+#endif
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                     NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -157,6 +162,10 @@ BootEsp (EFI_HANDLE Parent, EFI_STATUS (EFIAPI *Quiesce)(VOID))
     return Matches == 0 ? EFI_NOT_FOUND : EFI_NO_MAPPING;
   }
 
+#ifdef UMI_UFS_PROBE
+  // Packaging checks this versioned capability in the built launcher.
+  Print (L"UMI_PHYSICAL_ESP_PRESTART_QUIESCE_V1\r\n");
+#endif
   Print (L"Umi physical ESP selected\r\n");
   DEBUG ((DEBUG_ERROR, "UmiEsp: selected UFS partition\n"));
   Status = LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, Quiesce, FALSE);

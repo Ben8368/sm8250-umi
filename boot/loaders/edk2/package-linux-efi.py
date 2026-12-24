@@ -17,6 +17,7 @@ TOOLS = runpy.run_path(str(HERE / 'package-ram-experiment.py'))
 INPUTS = runpy.run_path(str(HERE / 'capture-linux-efi-qemu.py'))['INPUTS']
 GENERIC = runpy.run_path(str(HERE / 'linux-efi-payload.py'))
 NATIVE = runpy.run_path(str(HERE / 'fnos-efi-payload.py'))
+CAPABILITY = runpy.run_path(str(HERE / 'physical-esp-capability.py'))
 CONTROL = 'b1f8e87a220edf8fadd022c57068c439653f041f42ef551517dc136ac462c288'
 PROBE_SHA = '7142ca0a7a67e0072f5075d828d56d604aeac76744b8ef1e31716a26f8222632'
 FAT_BYTES = GENERIC['FAT_BYTES']
@@ -57,8 +58,10 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
             raise ValueError('firmware build has a different ESP selector')
         fv_launcher = (not virt and native_inputs is not None and
                        manifest.get('umi_ufs_handoff_identity') is True)
-        if umi_wrapper and esp_uuid and not fv_launcher:
-            raise ValueError('a physical ESP RAM wrapper requires the Umi UFS handoff firmware build')
+        if not virt and esp_uuid:
+            if not fv_launcher:
+                raise ValueError('a physical ESP requires the Umi UFS handoff firmware build')
+            CAPABILITY['verify'](build, GENERIC['recorded_file'])
         if fv_launcher:
             name = 'UmiPhysicalEspBoot'
             marker = 'Umi physical ESP selected' if esp_uuid else 'Umi UFS GPT verified; DMA stopped'

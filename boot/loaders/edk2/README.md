@@ -168,7 +168,12 @@ installation and OTA kernel selection remain unverified. The RAM image must not
 be flashed as an installation image.
 
 With the UFS handoff adapter enabled, build the two halves from the same
-firmware directory. Use a test partition UUID for local files. The Umi
+firmware directory. The build records the versioned pre-start quiesce
+capability against the FD, launcher and overlay manifest in
+`physical-esp-capability.json`. Packaging and verification require this
+record and reject older launchers or mixed firmware outputs. Rebuild older
+directories with the current build script. The record checks build integrity
+and is not a signature. Use a test partition UUID for local files. The Umi
 firmware volume supplies the launcher, so the RAM FAT is empty and the
 file-only GPT fixture contains just `LINUX.EFI` and `INITRD.GZ` on its ESP.
 This keeps a RAM copy or the removable-media fallback from satisfying the
