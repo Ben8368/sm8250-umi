@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi UFS 恢复加固与 bank 73 真机 GPT 探针](../xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md) | SMMU 恢复加固、库 73 真机 GPT 读取与 EFI 交接 |
 | 2026-12-24 | [Umi UFS DMA 接管与上下文库归属复核](research/2026-12-24-umi-ufs-dma-ownership.md) | 同机型 XNU 接管、厂商与 Mu 接口、DXE 流表回放 |
 | 2026-12-24 | [Umi UFS GPT 探针与 ESP 候选](../xiaomi-umi/evidence/uefi-ufs-gpt-ram-20261224.md) | 两种固件主机构建、RAM 镜像和文件型 ESP 回读 |
 | 2026-12-24 | [Umi UEFI 固件 DMA 接口核查](research/2026-12-24-umi-uefi-dma.md) | 锁定源码、固件卷及 UFS 映射接入条件 |
