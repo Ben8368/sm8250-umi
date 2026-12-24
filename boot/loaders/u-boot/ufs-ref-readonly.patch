@@ -1,0 +1,113 @@
+--- a/drivers/clk/qcom/clock-rpmh.c
++++ b/drivers/clk/qcom/clock-rpmh.c
+@@ -48,6 +48,7 @@
+ static const struct udevice_id qcom_rpmh_clk_ids[] = {
+ 	{ .compatible = "qcom,sa8775p-rpmh-clk", .data = TCXO_DIV2_RATE },
+ 	{ .compatible = "qcom,sc7280-rpmh-clk", .data = TCXO_DIV2_RATE },
++	{ .compatible = "qcom,sm8250-rpmh-clk", .data = TCXO_DIV2_RATE },
+ 	{ .compatible = "qcom,sm8550-rpmh-clk", .data = TCXO_DIV2_RATE },
+ 	{ .compatible = "qcom,sm8650-rpmh-clk", .data = TCXO_DIV2_RATE },
+ 	{ }
+--- a/drivers/clk/clk-stub.c
++++ b/drivers/clk/clk-stub.c
+@@ -56,7 +56,6 @@
+ 	{ .compatible = "qcom,sdm845-rpmh-clk" },
+ 	{ .compatible = "qcom,sm6350-rpmh-clk" },
+ 	{ .compatible = "qcom,sm8150-rpmh-clk" },
+-	{ .compatible = "qcom,sm8250-rpmh-clk" },
+ 	{ }
+ };
+ 
+--- a/drivers/ufs/ufs-uclass.c
++++ b/drivers/ufs/ufs-uclass.c
+@@ -1900,53 +1900,36 @@
+ 	return ufs_get_bref_clk_from_hz(freq);
+ }
+ 
+-static int ufshcd_set_dev_ref_clk(struct ufs_hba *hba)
+-{
++/* The Umi diagnostic profile only reads the device reference clock attribute. */
++static int ufshcd_check_dev_ref_clk(struct ufs_hba *hba)
++{
++	struct clk *ref_clk;
++	unsigned long hz;
++	u32 host_freq, device_freq;
+ 	int err;
+-	struct clk *ref_clk;
+-	u32 host_ref_clk_freq;
+-	u32 dev_ref_clk_freq;
+-
+-	/* get ref_clk */
++
+ 	ref_clk = devm_clk_get(hba->dev, "ref_clk");
+-	if (IS_ERR((const void *)ref_clk)) {
+-		err = PTR_ERR(ref_clk);
+-		goto out;
+-	}
+-
+-	host_ref_clk_freq = ufshcd_parse_dev_ref_clk_freq(hba, ref_clk);
+-	if (host_ref_clk_freq == REF_CLK_FREQ_INVAL)
+-		dev_err(hba->dev,
+-			"invalid ref_clk setting = %ld\n", clk_get_rate(ref_clk));
+-
+-	if (host_ref_clk_freq == REF_CLK_FREQ_INVAL)
+-		goto out;
++	if (IS_ERR((const void *)ref_clk))
++		return PTR_ERR(ref_clk);
++
++	hz = clk_get_rate(ref_clk);
++	host_freq = ufs_get_bref_clk_from_hz(hz);
++	if (host_freq == REF_CLK_FREQ_INVAL) {
++		dev_err(hba->dev, "invalid ref_clk setting = %lu\n", hz);
++		return -EINVAL;
++	}
+ 
+ 	err = ufshcd_query_attr_retry(hba, UPIU_QUERY_OPCODE_READ_ATTR,
+-				      QUERY_ATTR_IDN_REF_CLK_FREQ, 0, 0, &dev_ref_clk_freq);
+-
+-	if (err) {
+-		dev_err(hba->dev, "failed reading bRefClkFreq. err = %d\n", err);
+-		goto out;
+-	}
+-
+-	if (dev_ref_clk_freq == host_ref_clk_freq)
+-		goto out; /* nothing to update */
+-
+-	err = ufshcd_query_attr_retry(hba, UPIU_QUERY_OPCODE_WRITE_ATTR,
+-				      QUERY_ATTR_IDN_REF_CLK_FREQ, 0, 0, &host_ref_clk_freq);
+-
+-	if (err) {
+-		dev_err(hba->dev, "bRefClkFreq setting to %lu Hz failed\n",
+-			ufs_ref_clk_freqs[host_ref_clk_freq].freq_hz);
+-		goto out;
+-	}
+-
+-	dev_dbg(hba->dev, "bRefClkFreq setting to %lu Hz succeeded\n",
+-		ufs_ref_clk_freqs[host_ref_clk_freq].freq_hz);
+-
+-out:
+-	return err;
++				      QUERY_ATTR_IDN_REF_CLK_FREQ, 0, 0, &device_freq);
++	if (err)
++		return err;
++
++	printf("UFS ref clock nominal=%lu Hz host=%u device=%u (read only)\n",
++	       hz, host_freq, device_freq);
++	if (host_freq != device_freq)
++		return -EINVAL;
++
++	return 0;
+ }
+ 
+ /**
+@@ -2176,7 +2159,9 @@
+ 		return ret;
+ 	}
+ 
+-	ufshcd_set_dev_ref_clk(hba);
++	ret = ufshcd_check_dev_ref_clk(hba);
++	if (ret)
++		dev_warn(hba->dev, "reference clock check failed: %d (not updated)\n", ret);
+ 
+ 	if (ufshcd_get_max_pwr_mode(hba)) {
+ 		dev_err(hba->dev,

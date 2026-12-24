@@ -1,0 +1,126 @@
+--- a/drivers/power/regulator/qcom-rpmh-regulator.c
++++ b/drivers/power/regulator/qcom-rpmh-regulator.c
+@@ -865,4 +865,6 @@
+ 
+ static const struct rpmh_vreg_init_data pm8150l_vreg_data[] = {
++	RPMH_VREG("bob",    "bob%s1",  &pmic5_bob,       "vdd-bob"),
++	RPMH_VREG("smps8",  "smp%s8",  &pmic5_hfsmps510, "vdd-s8"),
+ 	RPMH_VREG("ldo1",   "ldo%s1",  &pmic5_pldo_lv,   "vdd-l1-l8"),
+ 	RPMH_VREG("ldo4",   "ldo%s4",  &pmic5_pldo,      "vdd-l4-l5-l6"),
+@@ -1051,4 +1053,8 @@
+ 		       init_data->supply_name, dev->name, ret);
+ 
++	if (!ret && priv->supply &&
++	    (!strcmp(dev->name, "ldoa17") || !strcmp(dev->name, "ldoa6")))
++		printf("UFS supply %s parent=%s\n", dev->name, priv->supply->name);
++
+ 	priv->hw_data = init_data->hw_data;
+ 	priv->enabled = -EINVAL;
+--- a/drivers/interconnect/qcom/Makefile
++++ b/drivers/interconnect/qcom/Makefile
+@@ -8,2 +8,3 @@
+ obj-$(CONFIG_$(PHASE_)INTERCONNECT_QCOM_SC7280) += sc7280.o
+ obj-$(CONFIG_$(PHASE_)INTERCONNECT_QCOM_SM8650) += sm8650.o
++obj-$(CONFIG_$(PHASE_)INTERCONNECT_QCOM_RPMH) += sm8250-ufs.o
+--- a/drivers/interconnect/qcom/icc-rpmh.c
++++ b/drivers/interconnect/qcom/icc-rpmh.c
+@@ -33,7 +33,5 @@
+ 
+ 	qp = to_qcom_provider(node->dev->parent);
+-	qcom_icc_bcm_voter_commit(qp->voter);
+-
+-	return 0;
++	return qcom_icc_bcm_voter_commit(qp->voter);
+ }
+ 
+@@ -86,5 +84,5 @@
+ 	unsigned int idx = spec->args[0];
+ 
+-	if (idx >= priv->xlate_num_nodes) {
++	if (idx >= priv->xlate_num_nodes || !priv->xlate_nodes[idx]) {
+ 		pr_err("%s: invalid index %u\n", __func__, idx);
+ 		return ERR_PTR(-EINVAL);
+@@ -161,12 +159,17 @@
+ {
+ 	struct qcom_icc_provider *qp = dev_get_plat(dev);
+-	int i;
++	int i, ret;
+ 
+ 	qp->voter = of_bcm_voter_get(qp->dev, NULL);
++	if (!qp->voter)
++		return -ENODEV;
+ 	if (IS_ERR(qp->voter))
+ 		return PTR_ERR(qp->voter);
+ 
+-	for (i = 0; i < qp->desc->num_bcms; i++)
+-		qcom_icc_bcm_init(qp->desc->bcms[i], dev);
++	for (i = 0; i < qp->desc->num_bcms; i++) {
++		ret = qcom_icc_bcm_init(qp->desc->bcms[i], dev);
++		if (ret)
++			return ret;
++	}
+ 
+ 	return 0;
+--- a/drivers/ufs/ufs-qcom.c
++++ b/drivers/ufs/ufs-qcom.c
+@@ -590,12 +590,15 @@
+ 	/* enable regulators */
+ 	err = regulator_set_enable(priv->vcc, true);
++	printf("UFS power vcc enable=%d\n", err);
+ 	if (err && err != -ENOSYS)
+ 		dev_warn(hba->dev, "failed to enable regulator vcc-supply:%d\n", err);
+ 
+ 	err = regulator_set_enable(priv->vccq, true);
++	printf("UFS power vccq enable=%d\n", err);
+ 	if (err && err != -ENOSYS)
+ 		dev_warn(hba->dev, "failed to enable regulator vccq-supply:%d\n", err);
+ 
+ 	err = regulator_set_enable(priv->vccq2, true);
++	printf("UFS power vccq2 enable=%d\n", err);
+ 	if (err && err != -ENOSYS)
+ 		dev_warn(hba->dev, "failed to enable regulator vccq2-supply:%d\n", err);
+@@ -658,17 +661,25 @@
+ };
+ 
++static void umi_ufs_vote(struct udevice *dev, const char *name, u32 peak)
++{
++	struct icc_path *path = of_icc_get(dev, name);
++	int ret;
++
++	if (IS_ERR_OR_NULL(path)) {
++		dev_warn(dev, "ICC %s lookup=%ld\n", name, path ? PTR_ERR(path) : -ENOENT);
++		return;
++	}
++
++	ret = icc_set_bw(path, 0, peak);
++	printf("UFS ICC %s peak=%u vote=%d\n", name, peak, ret);
++}
++
+ static int ufs_qcom_probe(struct udevice *dev)
+ {
+ 	struct ufs_qcom_priv *priv = dev_get_priv(dev);
+-	struct icc_path *path;
+ 	int ret;
+ 
+-	path = of_icc_get(dev, "ufs-ddr");
+-	if (!IS_ERR(path))
+-		icc_set_bw(path, 0, UFS_DDR_MAX_BANDWIDTH);
+-
+-	path = of_icc_get(dev, "cpu-ufs");
+-	if (!IS_ERR(path))
+-		icc_set_bw(path, 0, UFS_CPU_MAX_BANDWIDTH);
++	umi_ufs_vote(dev, "ufs-ddr", UFS_DDR_MAX_BANDWIDTH);
++	umi_ufs_vote(dev, "cpu-ufs", UFS_CPU_MAX_BANDWIDTH);
+ 
+ 	/* get resets */
+--- a/drivers/ufs/ufs-uclass.c
++++ b/drivers/ufs/ufs-uclass.c
+@@ -517,4 +517,8 @@
+ 		/* check if device is detected by inter-connect layer */
+ 		if (!ret && !ufshcd_is_device_present(hba)) {
++			dev_err(hba->dev, "UFS HCS=%08x IS=%08x UICARG2=%08x\n",
++				ufshcd_readl(hba, REG_CONTROLLER_STATUS),
++				ufshcd_readl(hba, REG_INTERRUPT_STATUS),
++				ufshcd_readl(hba, REG_UIC_COMMAND_ARG_2));
+ 			dev_err(hba->dev, "%s: Device not present\n", __func__);
+ 			ret = -ENXIO;

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Platform | [`platforms/qualcomm/sm8250`](../../platforms/qualcomm/sm8250) | Linux Stable selection, SoC patch stack, source snapshots and packaging utilities |
 | Device | [`devices/xiaomi/umi`](../../devices/xiaomi/umi) | Board metadata, DTS, CSOT staging, Umi services, rootfs overlay, ABL preflight and EDK2 hardware overlay |
-| Boot | [`boot`](../../boot) | Android v2 packer; experimental EDK2 build, source lock, package, diagnostics and tests |
+| Boot | [`boot`](../../boot) | Android v2 packer, experimental EDK2 builds and diagnostics, U-Boot USB serial probe |
 | Distribution | [`distributions/fnos`](../../distributions/fnos) | Locked UEFI ISO userland, rootfs and initramfs assembly, OTA integration |
 | Host entry points | [`tools`](../../tools) | Source/build/verify frontends, provenance/promotion and explicitly manual device tooling |
 
