@@ -4,15 +4,23 @@ set -euo pipefail
 
 ncm=/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0
 [[ -r $ncm/ifname && $(< "$ncm/ifname") == umiusb0 && -d /sys/class/net/umiusb0 ]] || exit 1
-host=$(< "$ncm/host_addr")
+# configfs may include a trailing NUL after the address and newline.
+IFS= read -r host < "$ncm/host_addr" || [[ -n $host ]]
 [[ $host =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || exit 1
 
 # Explicitly activate the setup profile if udev/NCM carrier detection did not
 # autoconnect it. Do not disturb an existing vendor profile or the OVS path.
+setup_uuid=2b2c397a-9dae-4e23-afca-d930aa1a5df4
 if ! ip link show dev umiusb0-ovs >/dev/null 2>&1; then
 	active=$(nmcli -g GENERAL.CONNECTION dev show umiusb0)
 	if [[ -z $active || $active == -- ]]; then
-		nmcli --wait 15 connection up uuid 2b2c397a-9dae-4e23-afca-d930aa1a5df4 ifname umiusb0
+		# fnOS can switch the physical profile to DHCP before creating
+		# its OVS port. Only force the original static setup profile.
+		method=$(nmcli -g ipv4.method connection show uuid "$setup_uuid")
+		if [[ $method == manual ]] && ! ip link show dev umiusb0-ovs >/dev/null 2>&1; then
+			nmcli --wait 15 connection up uuid "$setup_uuid" ifname umiusb0 ||
+				ip link show dev umiusb0-ovs >/dev/null 2>&1
+		fi
 	fi
 fi
 

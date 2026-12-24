@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Read-only inspection of the Umi apps SMMU global registers.
 #include <PiDxe.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/DxeServicesTableLib.h>
 #include <Library/IoLib.h>
@@ -11,14 +12,35 @@
 #define SMMU_SMR   0x800U
 #define SMMU_S2CR  0xC00U
 
+// CRC input is a sequence of little-endian UINT32s on Umi. Both copies
+// describe one snapshot, even when a stream changes during debug output.
+STATIC VOID
+PrintSurvey (UINT32 *Words, UINT32 Length, UINT32 Copy)
+{
+  UINT32 Offset, Smr, Matches;
+
+  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY v2.%u begin\n", Copy));
+  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY v2.%u CR0=%08x ID0=%08x ID1=%08x\n",
+          Copy, Words[0], Words[1], Words[2]));
+  for (Offset = 3; Offset < Length; Offset += 3) {
+    Smr = Words[Offset + 1];
+    Matches = (UmiSurveyMatches (Smr, 0xE0) ? 1U : 0U) |
+              (UmiSurveyMatches (Smr, 0x4E0) ? 2U : 0U);
+    DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY v2.%u slot=%u SMR=%08x S2CR=%08x UFS=%u\n",
+            Copy, Words[Offset], Smr, Words[Offset + 2], Matches));
+  }
+  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY v2.%u end groups=%u active=%u crc32=%08x\n",
+          Copy, Words[1] & 0xFFU, Length / 3 - 1, CalculateCrc32 (Words, Length * sizeof (UINT32))));
+}
+
 EFI_STATUS EFIAPI
 UmiSmmuSurveyEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 {
   EFI_GCD_MEMORY_SPACE_DESCRIPTOR Desc;
   EFI_STATUS Status;
-  UINT32 Id0, Id1, Cr0, Count, Index, Smr, S2cr, Matches, Active = 0;
+  UINT32 Words[3 + 3 * UMI_SURVEY_MAX_GROUPS];
+  UINT32 Count, Index, Smr, Length = 3;
 
-  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY begin\n"));
   Status = gDS->GetMemorySpaceDescriptor (SMMU_BASE, &Desc);
   if (EFI_ERROR (Status)) {
     goto Failed;
@@ -41,11 +63,12 @@ UmiSmmuSurveyEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
     goto Failed;
   }
 
-  Cr0 = MmioRead32 (SMMU_BASE);
-  Id0 = MmioRead32 (SMMU_BASE + 0x20);
-  Id1 = MmioRead32 (SMMU_BASE + 0x24);
-  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY CR0=%08x ID0=%08x ID1=%08x\n", Cr0, Id0, Id1));
-  if (!UmiSurveyLayout (Id0, Cr0, &Count)) {
+  Words[0] = MmioRead32 (SMMU_BASE);
+  Words[1] = MmioRead32 (SMMU_BASE + 0x20);
+  Words[2] = MmioRead32 (SMMU_BASE + 0x24);
+  if (!UmiSurveyLayout (Words[1], Words[0], &Count)) {
+    DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY unsupported CR0=%08x ID0=%08x ID1=%08x\n",
+            Words[0], Words[1], Words[2]));
     Status = EFI_UNSUPPORTED;
     goto Failed;
   }
@@ -54,14 +77,12 @@ UmiSmmuSurveyEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
     if ((Smr & 0x80000000U) == 0) {
       continue;
     }
-    S2cr = MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4);
-    Matches = (UmiSurveyMatches (Smr, 0xE0) ? 1U : 0U) |
-              (UmiSurveyMatches (Smr, 0x4E0) ? 2U : 0U);
-    DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY slot=%u SMR=%08x S2CR=%08x UFS=%u\n",
-            Index, Smr, S2cr, Matches));
-    Active++;
+    Words[Length++] = Index;
+    Words[Length++] = Smr;
+    Words[Length++] = MmioRead32 (SMMU_BASE + SMMU_S2CR + Index * 4);
   }
-  DEBUG ((DEBUG_ERROR, "UMI_SMMU_SURVEY end groups=%u active=%u\n", Count, Active));
+  PrintSurvey (Words, Length, 1);
+  PrintSurvey (Words, Length, 2);
   return EFI_SUCCESS;
 
 Failed:
