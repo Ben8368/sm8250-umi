@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Standalone RAM-only probe. The Linux EFI stub owns ExitBootServices.
+// Stage the payload in RAM. The Linux EFI stub owns ExitBootServices.
 #include <Uefi.h>
 #include <Guid/LinuxEfiInitrdMedia.h>
 #include <Library/BaseMemoryLib.h>
@@ -196,7 +196,7 @@ StageKernel (EFI_HANDLE Parent, EFI_HANDLE Device, EFI_HANDLE *Child)
 
 EFI_STATUS
 LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 OptionsSize,
-             EFI_STATUS (*Audit)(VOID), BOOLEAN RequireOuter)
+             EFI_STATUS (*Audit)(VOID), EFI_STATUS (EFIAPI *Quiesce)(VOID), BOOLEAN RequireOuter)
 {
   EFI_STATUS                 Status, Removed;
   LINUX_TREE                 Tree = { 0 };
@@ -217,7 +217,7 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
 #ifdef PAYLOAD_ID
   Print (L"EFI_RAM2 payload %s\r\n", PAYLOAD_ID);
 #endif
-  Stage = L"RAM FAT or LoadImage";
+  Stage = L"payload staging or LoadImage";
   Status = StageKernel (Parent, Device, &Child);
   if (EFI_ERROR (Status)) {
     goto Done;
@@ -244,6 +244,11 @@ LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 Optio
   if (!EFI_ERROR (Status)) {
     Stage = L"Linux FDT copy";
     Status = PublishLinuxTree (&Tree, RequireOuter);
+  }
+
+  if (!EFI_ERROR (Status) && Quiesce != NULL) {
+    Stage = L"storage quiesce";
+    Status = Quiesce ();
   }
 
   if (!EFI_ERROR (Status)) {

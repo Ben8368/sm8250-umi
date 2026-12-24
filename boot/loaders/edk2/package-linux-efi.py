@@ -38,10 +38,10 @@ def efi_initrd(initrd):
 
 
 def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False, runtime_warm=False,
-             runtime_shutdown=False, native_inputs=None, esp_uuid=None):
+             runtime_shutdown=False, native_inputs=None, esp_uuid=None, *, umi_wrapper=False):
     name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
     marker = ('VIRT_EFI_RAM2 QEMU test only' if virt else 'UMI_EFI_RAM2 checking Umi RAM device')
-    gpt_ram = False
+    fv_launcher = False
     if runtime_reset:
         manifest = json.loads(GENERIC['recorded_file'](build, 'overlay-manifest.json'))
         if manifest.get('runtime_reset') is not True:
@@ -55,11 +55,13 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
             raise ValueError('firmware build has different fnOS inputs')
         if manifest.get('fnos_esp_uuid') != esp_uuid:
             raise ValueError('firmware build has a different ESP selector')
-        gpt_ram = (not virt and native_inputs is not None and esp_uuid is None and
-                   manifest.get('umi_ufs_handoff_identity') is True)
-        if gpt_ram:
+        fv_launcher = (not virt and native_inputs is not None and
+                       manifest.get('umi_ufs_handoff_identity') is True)
+        if umi_wrapper and esp_uuid and not fv_launcher:
+            raise ValueError('a physical ESP RAM wrapper requires the Umi UFS handoff firmware build')
+        if fv_launcher:
             name = 'UmiPhysicalEspBoot'
-            marker = 'Umi UFS GPT verified; DMA stopped'
+            marker = 'Umi physical ESP selected' if esp_uuid else 'Umi UFS GPT verified; DMA stopped'
         filename = f'AARCH64/{name}.efi'
         app = GENERIC['recorded_file'](build, filename)
     else:
@@ -68,11 +70,14 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
     if (app[:2] != b'MZ' or pe + 94 > len(app) or app[pe:pe+6] != b'PE\0\0\x64\xaa' or
             struct.unpack_from('<H', app, pe + 24 + 68)[0] != 10 or marker.encode('utf-16le') not in app):
         raise ValueError(f'expected the {name} AArch64 EFI application')
-    files = {} if gpt_ram else {'EFI/BOOT/BOOTAA64.EFI': app}
+    files = {} if fv_launcher else {'EFI/BOOT/BOOTAA64.EFI': app}
     if native_inputs:
         image, initrd, _ = NATIVE['payload'](*native_inputs)
         if GENERIC['payload_id'](image, initrd).encode('utf-16le') not in app:
             raise ValueError('launcher was built for different native payload bytes')
+        if umi_wrapper and esp_uuid:
+            # The firmware-volume launcher must find both files on the UFS ESP.
+            return {}
         return {**files, 'LINUX.EFI': image, 'INITRD.GZ': initrd}
     if kernel_evidence:
         image, initrd = GENERIC['generic_payload'](kernel_evidence, busybox_deb, runtime_reset, runtime_warm,
@@ -106,14 +111,14 @@ def make_fat(path, files):
     return path.read_bytes()
 
 
-def verify_fat(path, files):
-    if path.stat().st_size != FAT_BYTES:
-        raise ValueError('wrong RAM FAT size')
+def verify_fat(path, files, *, expected_size=FAT_BYTES):
+    if path.stat().st_size != expected_size:
+        raise ValueError('wrong FAT size')
     subprocess.run(['fsck.fat', '-n', path], check=True)
     if 'EFI/BOOT/BOOTAA64.EFI' not in files:
-        roots = subprocess.check_output(['mdir', '-b', '-i', path, '::/'], text=True).splitlines()
+        roots = subprocess.check_output(['mdir', '-a', '-b', '-i', path, '::/'], text=True).splitlines()
         if sorted(roots) != sorted('::/' + name for name in files):
-            raise ValueError('unexpected files or directories in UFS GPT probe RAM FAT')
+            raise ValueError('unexpected files or directories in firmware-volume launcher FAT')
     for filename, expected in files.items():
         data = subprocess.check_output(['mtype', '-i', path, '::/' + filename])
         if data != expected:
@@ -172,8 +177,6 @@ def main():
     native_inputs = (args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
     if any(native_inputs) and not all(native_inputs):
         parser.error('all three fnOS inputs are required')
-    if args.fnos_esp_uuid and args.umi:
-        parser.error('use package-fnos-esp.py for a physical ESP launcher')
     if args.fnos_esp_uuid and not args.fnos_boot:
         parser.error('--fnos-esp-uuid requires fnOS inputs')
     if args.fnos_boot and (args.stage or args.kernel_evidence or args.busybox_deb or not args.runtime_reset
@@ -192,7 +195,8 @@ def main():
         parser.error('--runtime-shutdown requires --runtime-reset and excludes --runtime-warm')
     files = payloads(args.stage, args.build, args.virt, args.kernel_evidence, args.busybox_deb,
                      args.runtime_reset, args.runtime_warm, args.runtime_shutdown,
-                     native_inputs if args.fnos_boot else None, args.fnos_esp_uuid)
+                     native_inputs if args.fnos_boot else None, args.fnos_esp_uuid,
+                     umi_wrapper=args.umi is not None)
     runtime_fd = (GENERIC['recorded_file'](args.build, 'SILICIUM_UEFI.fd')
                   if args.runtime_reset and args.umi else None)
     with tempfile.TemporaryDirectory() as tmp:

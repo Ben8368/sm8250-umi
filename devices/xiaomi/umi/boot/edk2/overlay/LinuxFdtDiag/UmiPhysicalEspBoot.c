@@ -124,7 +124,7 @@ FindRamFilesystem (EFI_HANDLE *Selected)
 
 #ifdef FNOS_ESP
 STATIC EFI_STATUS
-BootEsp (EFI_HANDLE Parent)
+BootEsp (EFI_HANDLE Parent, EFI_STATUS (EFIAPI *Quiesce)(VOID))
 {
   STATIC CHAR16 Options[] = UMI_NATIVE_OPTIONS;
   EFI_HANDLE *Handles, Selected;
@@ -159,7 +159,7 @@ BootEsp (EFI_HANDLE Parent)
 
   Print (L"Umi physical ESP selected\r\n");
   DEBUG ((DEBUG_ERROR, "UmiEsp: selected UFS partition\n"));
-  Status = LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, FALSE);
+  Status = LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, Quiesce, FALSE);
   DEBUG ((DEBUG_ERROR, "UmiEsp: launch returned %r\n", Status));
   return Status;
 }
@@ -182,7 +182,7 @@ BootRam (EFI_HANDLE Parent, UMI_UFS_CONTROL_PROTOCOL *Control)
     return Status;
   }
   DEBUG ((DEBUG_ERROR, "UmiEsp: booting fnOS from read-only RAM FAT\n"));
-  return LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, TRUE);
+  return LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, NULL, TRUE);
 }
 #endif
 
@@ -205,7 +205,7 @@ PhysicalEspBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
     DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read failed %r\n", Status));
   } else {
 #ifdef FNOS_ESP
-    Status = BootEsp (Parent);
+    Status = BootEsp (Parent, Control->Stop);
 #else
     Status = BootRam (Parent, Control);
 #endif
@@ -217,6 +217,6 @@ PhysicalEspBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
   }
   return Status;
 #else
-  return BootEsp (Parent);
+  return BootEsp (Parent, NULL);
 #endif
 }

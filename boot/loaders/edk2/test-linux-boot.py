@@ -24,6 +24,7 @@ def test(source, sanitize=False):
         subprocess.run(command, check=True)
         for scenario in ('return-success', 'return-error', 'return-oom', 'pre-entry-oom',
                          'reused-handle', 'no-images', 'audit-failure', 'publish-failure',
+                         'quiesce-success', 'quiesce-failure',
                          'restore-failure', 'provider-failure', 'lookup-failure',
                          'identity-failure', 'unload-failure', 'tree-validation'):
             subprocess.run([exe, scenario], check=True, timeout=10)

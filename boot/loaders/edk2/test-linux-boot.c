@@ -38,7 +38,7 @@ static EFI_HANDLE provider = (EFI_HANDLE)(UINTN)0x5678;
 static EFI_HANDLE *live_handles;
 static EFI_LOADED_IMAGE_PROTOCOL image, replacement;
 static BOOLEAN child_live, provider_live, copy_freed;
-static unsigned unloads, starts;
+static unsigned unloads, starts, quiesces;
 static jmp_buf stopped;
 
 static int mode(const char *name) { return strcmp(scenario, name) == 0; }
@@ -162,6 +162,7 @@ static EFI_STATUS EFIAPI start_image(EFI_HANDLE handle, UINTN *bytes, CHAR16 **d
   UINTN size = 0;
   assert(handle == child && child_live && provider_live);
   assert(current_tree != original);
+  assert(quiesces == mode("quiesce-success"));
   int chosen = fdt_path_offset(current_tree, "/chosen");
   assert(fdt_getprop(current_tree, chosen, "linux,initrd-start", &length) == NULL);
   assert(fdt_getprop(current_tree, chosen, "linux,initrd-end", &length) == NULL);
@@ -208,6 +209,13 @@ static EFI_STATUS EFIAPI stall(UINTN microseconds) {
   longjmp(stopped, 1);
 }
 static EFI_STATUS audit(VOID) { return mode("audit-failure") ? EFI_COMPROMISED_DATA : EFI_SUCCESS; }
+
+static EFI_STATUS EFIAPI quiesce(VOID) {
+  assert(child_live && provider_live && current_tree == tree_copy && mInitrd != NULL);
+  assert(starts == 0);
+  ++quiesces;
+  return mode("quiesce-failure") ? EFI_TIMEOUT : EFI_SUCCESS;
+}
 
 static void make_tree(void) {
   assert(fdt_create_empty_tree(original, sizeof(original)) == 0);
@@ -262,16 +270,22 @@ int main(int argc, char **argv) {
                         mode("lookup-failure") || mode("identity-failure") || mode("unload-failure");
     if (setjmp(stopped) == 0) {
       CHAR16 options[] = L"rdinit=/umi-efi";
-      EFI_STATUS status = LaunchProbe(NULL, NULL, options, sizeof(options), audit, TRUE);
+      BOOLEAN requires_quiesce = mode("quiesce-success") || mode("quiesce-failure") || mode("publish-failure");
+      EFI_STATUS status = LaunchProbe(NULL, NULL, options, sizeof(options), audit,
+                                      requires_quiesce ? quiesce : NULL, TRUE);
       assert(!must_stop);
       EFI_STATUS expected = EFI_LOAD_ERROR;
       if (mode("return-success")) expected = EFI_ABORTED;
       if (mode("return-oom") || mode("pre-entry-oom") || mode("publish-failure")) expected = EFI_OUT_OF_RESOURCES;
       if (mode("audit-failure")) expected = EFI_COMPROMISED_DATA;
+      if (mode("quiesce-failure")) expected = EFI_TIMEOUT;
       assert(status == expected);
       assert(current_tree == original && !provider_live && mInitrd == NULL);
       assert(!tree_copy || copy_freed);
-      assert(unloads == (mode("pre-entry-oom") || mode("audit-failure") || mode("publish-failure")));
+      assert(quiesces == (mode("quiesce-success") || mode("quiesce-failure")));
+      assert(!mode("quiesce-failure") || starts == 0);
+      assert(unloads == (mode("pre-entry-oom") || mode("audit-failure") || mode("publish-failure") ||
+                         mode("quiesce-failure")));
     } else {
       assert(must_stop);
       // Release allocations retained by the intentionally halted launcher.

@@ -12,6 +12,7 @@ static unsigned Writes, Stuck, Lane, UicFailure, RejectRoute, RejectBypass, Matc
 static unsigned QcomQuirk, RetainCbndx, RejectTranslated, RejectCbar, RejectSecondRoute, RejectSctlr;
 static unsigned StuckCbar;
 static unsigned StuckTransferList;
+static UINTN StuckCbarAddress = SMMU_BASE + SMMU_PAGE_SIZE + 12;
 EFI_GUID gEfiDevicePathProtocolGuid, gEdkiiUfsHcPlatformProtocolGuid, gEdkiiUfsHostControllerProtocolGuid;
 UINT8 MmioRead8(UINTN a) { return (UINT8)(Registers[(a - UMI_UFS_BASE) / 4] >> (((a - UMI_UFS_BASE) % 4) * 8)); }
 uint16_t MmioRead16(UINTN a) { return (uint16_t)(MmioRead8(a) | (MmioRead8(a + 1) << 8)); }
@@ -26,7 +27,7 @@ VOID MmioWrite32(UINTN a, UINT32 v) {
     if (a >= SMMU_BASE + SMMU_SMR && a < SMMU_BASE + SMMU_S2CR && (v & 0x80000000U)) MatchEnables++;
     if (RejectSecondRoute && a == SMMU_BASE + SMMU_SMR + 4 && (v & 0x80000000U)) return;
     if (RejectCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0x10000U) return;
-    if (StuckCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0) return;
+    if (StuckCbar && a == StuckCbarAddress && v == 0) return;
     if (RejectSctlr && a == SMMU_BASE + (4 + 3) * SMMU_PAGE_SIZE && v == 0) return;
     if (a >= SMMU_BASE + SMMU_S2CR && a < SMMU_BASE + SMMU_SIZE) {
       if (RejectBypass && (v & 0x30000U) == 0x10000U) return;
@@ -78,6 +79,50 @@ static EFI_STATUS Uic(EDKII_UFS_HC_DRIVER_INTERFACE *i, EDKII_UIC_COMMAND *c) {
   c->Arg3 = Lane;
   return UicFailure ? EFI_DEVICE_ERROR : EFI_SUCCESS;
 }
+#if UMI_UFS_RESERVED_CONTEXT_BANK != 3
+// Model the visible Umi geometry. A host test cannot establish ownership.
+static void test_bank73_handoff(void) {
+  UINT32 *smr = &SmmuRegisters[SMMU_SMR / 4];
+  UINT32 *s2cr = &SmmuRegisters[SMMU_S2CR / 4];
+  UINT32 *cbar = &SmmuRegisters[SMMU_PAGE_SIZE / 4 + 73];
+  UINT32 *sctlr = &SmmuRegisters[(128 + 73) * SMMU_PAGE_SIZE / 4];
+  memset(SmmuRegisters, 0, sizeof(SmmuRegisters));
+  SmmuRegisters[SMMU_ID0 / 4] = 0x4C017E57U;
+  SmmuRegisters[SMMU_ID1 / 4] = 0x6000004AU;
+  SmmuRegisters[SMMU_ID2 / 4] = 0x5111U;
+  smr[4] = 0x84020820U;
+  s2cr[4] = 4;
+  s2cr[0] = s2cr[1] = 0x20000U;
+  *sctlr = 0x1839A710U;
+  QcomQuirk = 1;
+#if UMI_UFS_RESERVED_CONTEXT_BANK == 73
+  // A non-UFS translation in the last slot must veto adoption as well.
+  smr[86] = 0x800004A0U;
+  s2cr[86] = 73;
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && !mRouteCount);
+  assert(*sctlr == 0x1839A710U && *cbar == 0 && smr[86] == 0x800004A0U && s2cr[86] == 73);
+  smr[86] = s2cr[86] = 0;
+  StuckCbarAddress = SMMU_BASE + SMMU_PAGE_SIZE + 73 * 4;
+  for (StuckCbar = 0; StuckCbar <= 1; StuckCbar++) {
+    assert(UmiUfsAcquireIdentity() && mContextPrepared && mRouteCount == 2);
+    assert(*sctlr == 0 && *cbar == 0x10000U && s2cr[0] == 73 && s2cr[1] == 73);
+    assert(UmiUfsReleaseIdentity() && !mRouteCount && !mContextPrepared);
+    assert(!smr[0] && !smr[1] && s2cr[0] == 0x20000U && s2cr[1] == 0x20000U);
+    assert(smr[4] == 0x84020820U && s2cr[4] == 4);
+    assert(*cbar == (StuckCbar ? 0x10000U : 0));
+    assert(*sctlr == (StuckCbar ? 0 : 0x1839A710U));
+  }
+  // A retained bypass configuration does not authorize a second acquisition.
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && !mRouteCount);
+  puts("bank 73 mock: reference veto, exact restore, retained bypass and retry checked");
+#else
+  assert(!UmiUfsAcquireIdentity() && !mContextPrepared && !mRouteCount);
+  assert(*cbar == 0 && *sctlr == 0x1839A710U);
+  puts("bank 73 mock: unreserved profile refused");
+#endif
+}
+#endif
+
 int main(void) {
   EDKII_UFS_HC_DRIVER_INTERFACE interface = { NULL, Uic };
   UINT32 value = 0x12345678;
@@ -251,6 +296,9 @@ int main(void) {
   Writes = 0;
   assert(StopUfs() == EFI_SUCCESS && Writes == 0);
   assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, HCE, 1, &value) == EFI_NOT_READY && Writes == 0);
+#if UMI_UFS_RESERVED_CONTEXT_BANK != 3
+  test_bank73_handoff();
+#endif
   puts("Umi UFS controller tests passed");
   return 0;
 }

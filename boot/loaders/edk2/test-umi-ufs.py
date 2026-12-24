@@ -148,7 +148,8 @@ with tempfile.TemporaryDirectory() as directory:
     controller_flags = ["-DUMI_CONTROLLER_TEST", "-Wno-unused-parameter"]
     for test, flags in (("DmaTest", []), ("ControllerTest", controller_flags),
                         ("SurveyTest", [*controller_flags, "-Wno-unused-function"]),
-                        ("ControllerTest", [*controller_flags, "-DUMI_UFS_RESERVED_CONTEXT_BANK=3"])):
+                        ("ControllerTest", [*controller_flags, "-DUMI_UFS_RESERVED_CONTEXT_BANK=3"]),
+                        ("ControllerTest", [*controller_flags, "-DUMI_UFS_RESERVED_CONTEXT_BANK=73"])):
         exe = root / test
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                         "-I", str(root), "-I", str(DRIVER), "-I", str(DRIVER.parent / "UmiSmmuSurveyDxe"),

@@ -47,7 +47,7 @@ UmiBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
   if (EFI_ERROR (Status)) {
     return Status;
   }
-  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), AuditLinuxHandoff, FALSE);
+  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), AuditLinuxHandoff, NULL, FALSE);
 #else
   Path = DevicePathFromHandle (Self->DeviceHandle);
   if ((Path == NULL) || (DevicePathType (Path) != HARDWARE_DEVICE_PATH) ||
@@ -65,6 +65,6 @@ UmiBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
     return EFI_UNSUPPORTED;
   }
 
-  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), AuditLinuxHandoff, TRUE);
+  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), AuditLinuxHandoff, NULL, TRUE);
 #endif
 }
