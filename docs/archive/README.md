@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi U-Boot 串口与 UFS 探测](../xiaomi-umi/evidence/uboot-serial-ufs-20261224.md) | ABL 临时启动和 USB ACM 交互，UFS 链路失败及复位脚对照 |
 | 2026-12-24 | [Umi 主备 GPT 真机校验](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) | 物理 UFS 双表比对、DMA 停止与同次 RAM EFI 交接 |
 | 2026-12-24 | [Umi 4 KiB ESP 主机回读](../xiaomi-umi/evidence/uefi-esp-4kn-20261224.md) | GPT、FAT32、双扇区规格 QEMU EFI 交付 |
 | 2026-12-24 | [bank 73 独占与交还复核](research/2026-12-24-umi-bank73-handoff.md) | DXE 可见路由、Linux 采样与主机故障注入 |
