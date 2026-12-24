@@ -24,7 +24,7 @@
 #ifdef UMI_UFS_PROBE
 STATIC EFI_GUID mControlGuid = UMI_UFS_CONTROL_GUID;
 
-// Read and verify the primary GPT header through the physical UFS Block I/O driver.
+// Read and verify both GPT copies through the physical UFS Block I/O driver.
 STATIC EFI_STATUS
 ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
 {
@@ -32,10 +32,9 @@ ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
   EFI_DEVICE_PATH_PROTOCOL *Path;
   UMI_UFS_CONTROL_PROTOCOL *DiskControl;
   EFI_BLOCK_IO_PROTOCOL *Block;
-  EFI_PARTITION_TABLE_HEADER *Header;
+  VOID *Buffer;
   EFI_STATUS Status, Result = EFI_NOT_FOUND;
   UINTN Count, Index, Size, Alignment, Pages;
-  UINT32 Expected, Actual;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -51,31 +50,22 @@ ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
     }
     Size = Block->Media->BlockSize;
     Alignment = Block->Media->IoAlign;
-    if (Size < sizeof (*Header) || Size > SIZE_64KB || Block->Media->LastBlock < 2 ||
+    if ((Size != 512 && Size != 4096) || Block->Media->LastBlock < 2 ||
         Alignment > SIZE_64KB || (Alignment != 0 && (Alignment & (Alignment - 1)) != 0)) {
       continue;
     }
-    Pages = EFI_SIZE_TO_PAGES (Size);
-    Header = AllocateAlignedPages (Pages, Alignment > EFI_PAGE_SIZE ? Alignment : EFI_PAGE_SIZE);
-    if (Header == NULL) {
+    Pages = EFI_SIZE_TO_PAGES (2 * UMI_GPT_ARRAY_LIMIT);
+    Buffer = AllocateAlignedPages (Pages, Alignment > EFI_PAGE_SIZE ? Alignment : EFI_PAGE_SIZE);
+    if (Buffer == NULL) {
       Result = EFI_OUT_OF_RESOURCES;
       continue;
     }
-    Status = Block->ReadBlocks (Block, Block->Media->MediaId, PRIMARY_PART_HEADER_LBA, Size, Header);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "UmiEsp: UFS block read failed %r\n", Status));
-    }
-    if (!EFI_ERROR (Status) && IsPrimaryGptHeader (Header, (UINT32)Size, Block->Media->LastBlock)) {
-      Expected = Header->Header.CRC32;
-      Header->Header.CRC32 = 0;
-      Status = gBS->CalculateCrc32 (Header, Header->Header.HeaderSize, &Actual);
-      if (!EFI_ERROR (Status) && Actual == Expected) {
-        Result = EFI_SUCCESS;
-        DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read verified\n"));
-      }
-    }
-    FreeAlignedPages (Header, Pages);
-    if (!EFI_ERROR (Result)) {
+    Result = VerifyUfsGpt (Block, Buffer);
+    FreeAlignedPages (Buffer, Pages);
+    if (EFI_ERROR (Result)) {
+      DEBUG ((DEBUG_ERROR, "UmiEsp: UFS GPT verification failed %r\n", Result));
+    } else {
+      DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read verified\n"));
       break;
     }
   }
