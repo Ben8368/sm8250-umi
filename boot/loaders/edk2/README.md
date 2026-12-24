@@ -326,7 +326,9 @@ bank. This does not establish hardware ownership or validate the workaround
 on a handset.
 
 With native fnOS inputs, the experimental UFS option attempts to read and check
-the primary GPT header through physical Block I/O. If no matching ESP exists,
+the primary GPT header through physical Block I/O. The probe checks the
+header CRC and room for both partition entry arrays. It does not read the
+arrays or the backup header itself. If no matching ESP exists,
 it can launch fnOS from the known read-only RAM FAT. Successful execution
 would validate UFS reads and the separate EFI handoff without installing files.
 The experimental UFS pass-through permits only discovery and read commands.
@@ -339,9 +341,11 @@ firmware builds do not establish either hardware result.
 Set `UMI_EFI_SMMU_SURVEY=1` to include the survey DXE driver. It is mutually
 exclusive with `UMI_EFI_UFS_HANDOFF_IDENTITY`. For a temporary fnOS RAM
 wrapper, supply the native fnOS inputs and runtime reset, leaving the ESP UUID
-unset. The driver reads only the global SMMU register page. It reports ID0,
-ID1, CR0 and valid SMR/S2CR entries between `UMI_SMMU_SURVEY begin` and
-`UMI_SMMU_SURVEY end`. The `UFS` mask uses bit 0 for SID 0xE0 and bit 1
+unset. The driver reads only the global SMMU register page. It logs the
+same snapshot twice, tagging every line with `UMI_SMMU_SURVEY v2.1` or
+`UMI_SMMU_SURVEY v2.2`. Each copy has its own begin and end markers.
+CRC32 covers little-endian 32-bit CR0, ID0, ID1 followed by each active
+slot index, SMR and S2CR in ascending order. The `UFS` mask uses bit 0 for SID 0xE0 and bit 1
 for SID 0x4E0. An `incomplete` marker means the layout or mapping was
 unsupported. No context-bank registers or stream routes are written.
 
@@ -349,10 +353,32 @@ The survey reports the non-secure view at DXE time. It cannot establish
 ownership of a context bank or access to secure-world mappings. Do not choose
 a bank solely because the survey shows no reference to it.
 
-After collecting ramoops, run `python3 verify-umi-smmu-survey.py LOG` from
-this directory. The validator requires a complete, consistent frame and
-rejects damaged markers or mismatched slot counts. A failed validation leaves
-individual readable records as partial observations only.
+For one boot's ramoops, run `python3 verify-umi-smmu-survey.py --require-crc LOG`
+from this directory. Retain the original log and the reported copy status.
+One complete, consistent copy suffices. Conflicting valid copies fail and
+the validator never splices partial copies. Omit the flag only to inspect
+legacy frames without CRC. The [damaged device log](../../../docs/xiaomi-umi/evidence/uefi-smmu-survey-20261223.md)
+remains a partial observation.
+
+#### Temporary fnOS relay without SSH
+
+For the debug image with current-boot ACM journal replay, run
+`python3 prepare-fnos-survey.py BOOT SHA256 ROOT_UUID BUSYBOX_DEB INTERMEDIATE`
+from this directory. Use the pinned ARM64 BusyBox package. Supply the resulting
+intermediate file and its printed digest as the native fnOS build and packaging
+inputs above, with runtime reset and the survey enabled. Use only the final
+RAM wrapper for temporary boot. Keep both inputs local. Never flash the
+intermediate image.
+
+The initramfs hook runs before udev moves /dev. It filters v2 records from
+the previous systemd archive and a read-only pstore mount into the kernel log,
+then preloads QRTR before the Wi-Fi probe. It does not install files on the
+root volume. Normal fnOS startup can replace the archive. Keep a single ACM
+replay and check each source separately with
+`python3 verify-umi-smmu-survey.py --relay current LOG` and
+`python3 verify-umi-smmu-survey.py --relay archive LOG`. Both require CRC.
+The archive alone cannot identify its boot. Compare QRTR registration, the
+ath11k warning, udev and OVS timing against the [baseline](../../../docs/xiaomi-umi/evidence/uefi-survey-v2-20261224-retry.md).
 
 ## Acceptance gates
 
@@ -368,6 +394,7 @@ individual readable records as partial observations only.
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1. [Native fnOS](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) mounted its root and entered systemd over EFI |
 | EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md), [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) and [shutdown](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) were tested on Umi CSOT |
+| Read-only SMMU survey | [Both copies passed CRC on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md). No visible UFS match or evidence of an exclusive context bank |
 | UFS DXE / block I/O / ESP / GRUB | [Umi active-link adapter build](../../../docs/xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) and host handoff/DMA tests passed. The [temporary handset test](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md) failed at SMMU routing. The subsequent readback guard is host-verified only. Cold initialization, physical boot and GRUB remain unverified |
 | Persistent install and OTA kernel selection | Not implemented |
 

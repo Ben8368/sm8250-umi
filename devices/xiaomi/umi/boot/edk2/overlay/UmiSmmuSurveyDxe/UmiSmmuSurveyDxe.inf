@@ -17,6 +17,7 @@
   MdePkg/MdePkg.dec
 
 [LibraryClasses]
+  BaseLib
   UefiDriverEntryPoint
   DxeServicesTableLib
   IoLib

@@ -4,8 +4,10 @@
 import os
 from pathlib import Path
 import runpy
+import struct
 import subprocess
 import tempfile
+from zlib import crc32
 
 HERE = Path(__file__).resolve().parent
 TEST = HERE / "tests/umi-ufs"
@@ -93,6 +95,46 @@ def test_survey_log():
 
 test_survey_log()
 
+
+def test_survey_dxe(exe):
+    verify = runpy.run_path(str(HERE / "verify-umi-smmu-survey.py"))["verify"]
+    output = subprocess.check_output([exe], text=True)
+    first, second = (''.join(line for line in output.splitlines(True) if tag in line)
+                     for tag in ('v2.1', 'v2.2'))
+    result, detail = verify(output, require_crc=True)
+    assert result[-1] == {4: (0x84020820, 4, 0)} and 'v2.1 and v2.2' in detail
+    bad_end = first.replace('SURVEY v2.1 end groups', 'SUBVEY v2.1 edd grotps')
+    bad_slot = second.replace('00000004', '00000005')
+    assert verify(bad_end + second, True)[0] == verify(first + bad_slot, True)[0] == result
+    changed = crc32(struct.pack('<6I', 0x00250406, 0x4C017E57, 0x6000004A, 4, 0x84020820, 5))
+    conflict = bad_slot.replace('b41e5c6c', f'{changed:08x}')
+    assert verify(conflict, True)[0] != result
+    def relay(tag, frame):
+        prefix = f'[  9.0] umi kernel: UMI_RELAY {tag} '
+        lines = frame.splitlines()
+        return ''.join(prefix + line + '\n' for line in [*lines, f'records={len(lines)}'])
+
+    journal = relay('archive', conflict) + relay('current', output)
+    assert verify(journal, relay='current')[0] == result
+    assert verify(journal, relay='archive')[0] != result
+    for invalid in (journal + journal, journal.replace('records=8', 'records=7'),
+                    relay('archive', first), relay('current', bad_slot)):
+        try:
+            verify(invalid, relay='current')
+        except ValueError:
+            continue
+        raise AssertionError('invalid relay accepted')
+    for damaged in (bad_end + bad_slot, first + conflict, output + output, journal,
+                    first.replace('v2.1 ', '').split(' crc32=')[0],
+                    first.replace('UFS=0', 'UFS=2'), second.replace('active=1', 'active=0')):
+        try:
+            verify(damaged, require_crc=True)
+        except ValueError:
+            continue
+        raise AssertionError('invalid survey accepted')
+    print('Umi SMMU DXE snapshot and CRC replay tests passed')
+
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for name in ("Uefi.h", "PiDxe.h", "Protocol/UfsHostController.h", "Library/BaseLib.h",
@@ -105,9 +147,13 @@ with tempfile.TemporaryDirectory() as directory:
         path.write_text(f'#include "{(TEST / "Host.h").as_posix()}"\n', encoding="utf-8")
     controller_flags = ["-DUMI_CONTROLLER_TEST", "-Wno-unused-parameter"]
     for test, flags in (("DmaTest", []), ("ControllerTest", controller_flags),
+                        ("SurveyTest", [*controller_flags, "-Wno-unused-function"]),
                         ("ControllerTest", [*controller_flags, "-DUMI_UFS_RESERVED_CONTEXT_BANK=3"])):
         exe = root / test
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                         "-I", str(root), "-I", str(DRIVER), "-I", str(DRIVER.parent / "UmiSmmuSurveyDxe"),
                         str(TEST / f"{test}.c"), "-o", str(exe)], check=True)
-        subprocess.run([str(exe)], check=True)
+        if test == "SurveyTest":
+            test_survey_dxe(exe)
+        else:
+            subprocess.run([str(exe)], check=True)

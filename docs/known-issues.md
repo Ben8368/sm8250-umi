@@ -2,6 +2,20 @@
 
 本文件记录真机确认的问题、源码修复状态及真机复验边界。旧镜像的失败记录保留；源码修复只在对应新镜像完成全量刷写并按明确范围复验后，计入该范围的真机结果，不外推到未测试功能。原始设备日志留在本地，不随本文件提交。
 
+## 2026-12-24 fnOS RAM 启动等待网络超时
+
+首次调查的重试日志中，NetworkManager 审计将 `umi-usb-setup` 的 `ipv4.method`
+更新和重新激活归到 fnOS `network_service` 的同一 PID，底层 `umiusb0` 紧接着开始
+DHCP。[首次调查重试记录](xiaomi-umi/evidence/uefi-survey-v2-20261224-retry.md)
+
+QRTR 复测中，OVS 内部接口 `umiusb0-ovs` 已取得管理地址，SSH 和 HTTP 均可访问。
+底层连接仍启用自动 IPv4 和无限重试，每 45 秒因未取得 DHCP 地址退出后重新激活，
+符合 `NetworkManager-wait-online` 持续等待启动完成的条件。
+[真机复测](xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md) · [NetworkManager 等待条件](https://networkmanager.dev/docs/api/latest/NetworkManager-wait-online.service.html)
+
+当前 USB 脚本仅在项目静态配置仍适用时主动激活它。此改动有主机回归覆盖，
+设备上仍需复验。后续修正底层 DHCP 重试时，需覆盖 OVS 开、关及 USB 重插时的连接归属。
+
 ## 2026-12-22 WebDAV 首次开启报错与无监听
 
 Umi CSOT 上，关闭后首次开启时，WebUI 开关回到关闭，后台仍在 15 秒后启动

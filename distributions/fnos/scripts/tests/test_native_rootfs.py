@@ -238,6 +238,9 @@ class NativeRootfsTests(unittest.TestCase):
                           (root / native.DONOR_RESIZE_GUARD).read_text().splitlines())
             self.assertFalse((root / native.NATIVE_WANTS / native.USB_ACM_UNIT).is_symlink())
             self.assertTrue((root / native.USB_ACM_RULE).is_file())
+            wifi_config = root / "etc/modprobe.d/80-umi-wifi.conf"
+            self.assertIn("softdep ath11k_pci pre: qrtr", wifi_config.read_text().splitlines())
+            self.assertEqual(wifi_config.stat().st_mode & 0o777, 0o644)
             usb_unit = (root / "usr/lib/systemd/system/umi-usb-acm.service").read_text()
             self.assertIn("BindsTo=sys-class-udc-a600000.usb.device", usb_unit)
             self.assertIn("After=systemd-modules-load.service sys-kernel-config.mount "

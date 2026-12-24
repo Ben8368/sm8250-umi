@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi UEFI 固件 DMA 接口核查](research/2026-12-24-umi-uefi-dma.md) | 锁定源码、固件卷及 UFS 映射接入条件 |
 | 2026-12-23 | [Umi UFS DXE 临时启动验证](../xiaomi-umi/evidence/uefi-ufs-device-20261223.md) | 真机 SMMU 接管失败，修正后的主机构建通过 |
 | 2026-12-23 | [Umi UFS Qualcomm 兼容路径](../xiaomi-umi/evidence/uefi-ufs-qcom-20261223.md) | 默认与合成上下文配置构建、主机回滚测试通过，真机未验证 |
 | 2026-12-23 | [Umi UFS 接管候选构建](../xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) | 活动链路适配、主机回归与固件卷检查，真机未测 |
@@ -43,6 +44,10 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi SMMU v2 与 QRTR 复测](../xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md) | 两份 CRC 通过，USB、SSH、HTTP 恢复，等待网络超时 |
+| 2026-12-24 | [Umi fnOS 登录与 OVS 重试](../xiaomi-umi/evidence/uefi-survey-v2-20261224-retry.md) | 第四张照片与串口记录，多用户目标已到达，网络仍异常 |
+| 2026-12-24 | [Umi SMMU v2 启动后续](../xiaomi-umi/evidence/uefi-survey-v2-20261224-followup.md) | 三张照片与同次串口回放，确认 OVS 启动超时 |
+| 2026-12-24 | [Umi SMMU v2 调查镜像](../xiaomi-umi/evidence/uefi-survey-v2-20261224.md) | EFI 进入 fnOS systemd，调查帧待取回 |
 | 2026-12-23 | [Umi SMMU 只读调查](../xiaomi-umi/evidence/uefi-smmu-survey-20261223.md) | 固件构建通过，真机日志完整帧校验失败 |
 | 2026-12-22 | [Umi 7.3 CSOT OTA 实测](../xiaomi-umi/evidence/ota-20261222-1011-1202/README.md) | 1.2.1011 升级至 1.2.1202 的分区、硬件与耗时记录 |
 | 2026-12-22 | [Umi CSOT VA-API 与 WebDAV](../xiaomi-umi/evidence/vaapi-webdav-20261222.md) | 1080p H.264 逐帧比较与 WebDAV 运行时观察 |

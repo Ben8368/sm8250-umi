@@ -32,6 +32,7 @@ python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_k
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_charge_recorder.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_sparse_image.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_build_acceptance.py
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_native_usb.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_webdav_transports.py
 python3 -B boot/loaders/edk2/test-fdt-replay.py
 python3 -B boot/loaders/edk2/test-runtime-warm.py

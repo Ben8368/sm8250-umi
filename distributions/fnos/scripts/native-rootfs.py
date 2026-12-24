@@ -75,6 +75,7 @@ CONSOLE_FILES = {
 }
 NATIVE_SUPPORT_FILES = {
     DONOR_RESIZE_GUARD: 0o644,
+    "etc/modprobe.d/80-umi-wifi.conf": 0o644,
     "usr/local/libexec/umi-reconcile-module-loads": 0o755,
     f"usr/lib/systemd/system/{ROOT_GROW_UNIT}": 0o644,
     f"usr/lib/systemd/system/{RECORDER_UNIT}": 0o644,

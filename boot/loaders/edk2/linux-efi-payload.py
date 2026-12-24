@@ -72,18 +72,22 @@ def shutdown_script(script):
     return script.replace(old, new).replace(timer, helper + b'\n' + timer)
 
 
+def pinned_busybox(deb):
+    lock = json.loads((HERE / 'source-lock.json').read_text())['generic_probe_busybox']
+    if sha256(deb.read_bytes()).hexdigest() != lock['sha256']:
+        raise ValueError('expected the pinned Ubuntu ARM64 busybox-static .deb')
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run(['dpkg-deb', '-x', deb, directory], check=True)
+        return (Path(directory) / 'usr/bin/busybox').read_bytes()
+
+
 def generic_initrd(deb, version, commit, image_sha, runtime_reset=False, runtime_warm=False,
                    runtime_shutdown=False):
     if runtime_warm and not runtime_reset:
         raise ValueError('warm reset requires the EFI runtime reset candidate')
     if runtime_shutdown and (not runtime_reset or runtime_warm):
         raise ValueError('shutdown requires runtime reset and excludes warm reset')
-    lock = json.loads((HERE / 'source-lock.json').read_text())['generic_probe_busybox']
-    if sha256(deb.read_bytes()).hexdigest() != lock['sha256']:
-        raise ValueError('expected the pinned Ubuntu ARM64 busybox-static .deb')
-    with tempfile.TemporaryDirectory() as directory:
-        subprocess.run(['dpkg-deb', '-x', deb, directory], check=True)
-        busybox = (Path(directory) / 'usr/bin/busybox').read_bytes()
+    busybox = pinned_busybox(deb)
 
     script = (ABL / 'umi-ram-probe.sh').read_bytes()
     marker = b'\nsetup_acm &'

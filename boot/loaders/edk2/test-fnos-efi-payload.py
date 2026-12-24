@@ -34,6 +34,28 @@ def fixture(cmdline):
 
 
 class NativePayloadTest(unittest.TestCase):
+    def test_temporary_survey(self):
+        probe = runpy.run_path(str(HERE / 'prepare-fnos-survey.py'))
+        order = probe['ORDER']
+        expected = probe['EXPECTED']
+        files = [(order, expected), ('scripts/init-bottom/udev', b'udev'),
+                 ('usr/sbin/modprobe', b'kmod'), ('usr/lib/modules/test/kernel/net/qrtr/qrtr.ko', b'module')]
+
+        def archive(members):
+            return gzip.compress(b''.join(probe['entry'](path, i, 0o100644, data)
+                                          for i, (path, data) in enumerate(members, 1))
+                                 + probe['entry']('TRAILER!!!', 0, 0, b''))
+
+        result = probe['instrument'](archive(files), b'bb')
+        entries = {f.name: f.raw for f in probe['entries'](gzip.decompress(result))}
+        self.assertIn(probe['CALL'] + expected, entries[order])
+        self.assertIn(b'UMI_RELAY', entries['umi-survey/probe'])
+        self.assertIn(b'bb', entries['umi-survey/busybox'])
+        for invalid in (result, archive(files[:-1]), archive(files + files),
+                        archive([(order, b'changed'), *files[1:]]), archive(files) * 2):
+            with self.assertRaises(ValueError):
+                probe['instrument'](invalid, b'bb')
+
     def test_native_payload(self):
         cmd = f'console=tty0 root=UUID={ROOT} rootfstype=btrfs rootflags=subvolid=5 rootwait'
         with tempfile.TemporaryDirectory() as tmp:

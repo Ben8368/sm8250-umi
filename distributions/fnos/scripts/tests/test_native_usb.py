@@ -19,6 +19,42 @@ spec.loader.exec_module(capture)
 
 
 class NativeUsbTests(unittest.TestCase):
+    def test_setup_activation_respects_ovs_and_vendor_profiles(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ifname").write_text("umiusb0\n")
+            (root / "host_addr").write_bytes(b"02:00:00:00:00:01\n\0")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace("exec /usr/sbin/dnsmasq", "echo dnsmasq")
+            mock = r'''
+                ip() { [[ $ovs == yes ]]; }
+                nmcli() {
+                    case "$1 $2" in
+                        "-g GENERAL.CONNECTION") echo "$current" ;;
+                        "-g ipv4.method") echo "$method" ;;
+                        "--wait 15") echo activated; ovs=$appears; return "$status" ;;
+                        *) return 99 ;;
+                    esac
+                }
+                ovs=$1 current=$2 method=$3 appears=$4 status=$5
+            '''
+            for args, activate, success in (
+                    (("no", "--", "manual", "no", "0"), True, True),
+                    (("yes", "--", "manual", "no", "0"), False, True),
+                    (("no", "vendor", "manual", "no", "0"), False, True),
+                    (("no", "--", "auto", "no", "0"), False, True),
+                    (("no", "--", "manual", "yes", "3"), True, True),
+                    (("no", "--", "manual", "no", "3"), True, False)):
+                with self.subTest(args=args):
+                    run = subprocess.run(["bash", "-c", mock + script, "test", *args],
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode == 0, success)
+                    self.assertEqual("activated" in run.stdout, activate)
+                    self.assertEqual("--dhcp-host=02:00:00:00:00:01,172.16.42.2" in run.stdout, success)
+
     def test_dtbo_size_uses_blockdev_compatible_arguments(self):
         script = (overlay / "usr/local/sbin/umi-usb-bootlog").read_text()
         self.assertIn('blockdev --getsize64 "$part"', script)
