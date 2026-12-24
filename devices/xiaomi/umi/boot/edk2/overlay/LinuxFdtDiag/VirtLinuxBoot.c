@@ -59,5 +59,5 @@ VirtBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
     return Status;
   }
 #endif
-  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), CheckVirt, FALSE);
+  return LaunchProbe (Parent, Self->DeviceHandle, mOptions, sizeof (mOptions), CheckVirt, NULL, FALSE);
 }

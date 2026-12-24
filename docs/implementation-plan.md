@@ -15,7 +15,7 @@
 | WP-09 | 当前项目 `csot` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | `dtbo → userdata → boot` 全量写入并重启；分别记录内核与用户态的实测范围。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
 | WP-10 | 完善 UEFI ISO 用户态首启 SSH/TLS/WebDAV，复建并诊断 Docker | [WP-09 记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 核对 SSH host keys、首登 home、WebDAV TLS 与 fnOS 管理的开关/认证访问、FTPS；选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
 | WP-11 | Linux Stable 7.3.y 迁移 | [7.3.10 原生兼容栈](xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | generic 经 UEFI 到 PID 1，lab 与原生构建、NAS 模块、Recovery 检查，fnOS 存储及 OTA 真机回归；以独立证据决定正式基线 |
-| WP-12 | UEFI 只读 UFS 与物理 ESP 实验 | WP-04 的 RAM 启动；经[DMA 归属复核](archive/research/2026-12-24-umi-ufs-dma-ownership.md)，待平台提供适用的 UFS DMA 映射接口或明确独占的上下文库 | [GPT 探针](../boot/loaders/edk2/README.md#umi-ufs-handoff-adapter)记录读取物理 GPT 头、停止 DMA 并恢复路由、从 RAM 经 EFI 进入 Linux；[bank 73 真机探针](xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md)已读取物理 UFS GPT 并经 EFI 启动原生 fnOS，逐行 pstore 待重启后取回。下一阶段使用唯一匹配的物理 ESP。各阶段须排除 ABL 回退；持久安装与 GRUB 另验 |
+| WP-12 | UEFI 只读 UFS 与物理 ESP 实验 | WP-04 的 RAM 启动；[bank 73 独占与交还复核](archive/research/2026-12-24-umi-bank73-handoff.md)仍缺平台独占与交还约定，或可用的 UFS DMA 映射服务 | [bank 73 真机探针](xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md)已读物理 GPT 并经 RAM EFI 启动 fnOS；[空 RAM 与停机检查](xiaomi-umi/evidence/uefi-esp-handoff-20261224.md)、[4 KiB GPT/ESP 回读](xiaomi-umi/evidence/uefi-esp-4kn-20261224.md)覆盖主机。等待唯一匹配的物理 ESP 和 DMA 条件后再验证真机交接及排除 ABL 回退；持久安装与 GRUB 另验 |
 
 ## WP-09/WP-10 当前进度（2026-12-10）
 

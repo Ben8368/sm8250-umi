@@ -7,8 +7,6 @@ import json
 from pathlib import Path
 import runpy
 import struct
-import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -82,16 +80,7 @@ class NativePayloadTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'differs from the native boot image'):
                 NATIVE['payload'](path, digest, 'aaaaaaaa-1234-5678-9abc-123456789abc')
 
-    def test_reject_esp_for_ram_wrapper(self):
-        result = subprocess.run([sys.executable, str(HERE / 'package-linux-efi.py'),
-                                 'build', 'output', '--umi', 'control', '--runtime-reset',
-                                 '--fnos-boot', 'boot', '--fnos-boot-sha256', '0' * 64,
-                                 '--fnos-root-uuid', ROOT, '--fnos-esp-uuid', ROOT],
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('use package-fnos-esp.py', result.stderr)
-
-    def test_gpt_ram_uses_only_firmware_volume_launcher(self):
+    def test_ufs_payload_placement(self):
         payloads = runpy.run_path(str(HERE / 'package-linux-efi.py'))['payloads']
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
@@ -105,14 +94,56 @@ class NativePayloadTest(unittest.TestCase):
                         'umi_ufs_handoff_identity': True}
             launcher = build / 'AARCH64/UmiPhysicalEspBoot.efi'
             launcher.parent.mkdir()
-            launcher.write_bytes(image + (identity + 'Umi UFS GPT verified; DMA stopped').encode('utf-16le'))
             manifest_path = build / 'overlay-manifest.json'
-            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
-            (build / 'SHA256SUMS').write_text(''.join(
-                f'{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(build).as_posix()}\n'
-                for path in (manifest_path, launcher)), encoding='utf-8')
-            self.assertEqual(payloads(None, build, False, runtime_reset=True, native_inputs=(boot, digest, ROOT)),
-                             {'LINUX.EFI': image, 'INITRD.GZ': initrd})
+
+            capability = runpy.run_path(str(HERE / 'physical-esp-capability.py'))
+            fd = build / 'SILICIUM_UEFI.fd'
+            fd.write_bytes(b'firmware volume v1')
+
+            def record(marker, gate=False):
+                launcher.write_bytes(image + (identity + marker).encode('utf-16le') +
+                                     (capability['MARKER'] if gate else b''))
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                record_path = build / capability['RECORD']
+                paths = [manifest_path, launcher, fd]
+                if gate:
+                    capability['main'](build)
+                    paths.append(record_path)
+                elif record_path.exists():
+                    record_path.unlink()
+                (build / 'SHA256SUMS').write_text(''.join(
+                    f'{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(build).as_posix()}\n'
+                    for path in paths), encoding='utf-8')
+
+            inputs = dict(runtime_reset=True, native_inputs=(boot, digest, ROOT))
+            files = {'LINUX.EFI': image, 'INITRD.GZ': initrd}
+            record('Umi UFS GPT verified; DMA stopped')
+            self.assertEqual(payloads(None, build, False, **inputs, umi_wrapper=True), files)
+            with self.assertRaisesRegex(ValueError, 'different ESP selector'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
+            manifest['fnos_esp_uuid'] = ROOT
+            record('Umi UFS GPT verified; DMA stopped')
+            with self.assertRaisesRegex(ValueError, 'pre-start quiesce'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
+            record('Umi physical ESP selected')
+            with self.assertRaisesRegex(ValueError, 'pre-start quiesce'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
+            record('Umi physical ESP selected', gate=True)
+            self.assertEqual(payloads(None, build, False, **inputs, esp_uuid=ROOT), files)
+            self.assertEqual(payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True), {})
+            # Even a rechecksummed older FD cannot be paired with the new launcher.
+            fd.write_bytes(b'older firmware volume')
+            sums = build / 'SHA256SUMS'
+            lines = sums.read_text().splitlines()
+            sums.write_text('\n'.join(
+                f'{sha256(fd.read_bytes()).hexdigest()}  {fd.name}' if line.endswith('  ' + fd.name) else line
+                for line in lines) + '\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
+            manifest['umi_ufs_handoff_identity'] = False
+            record('Umi physical ESP selected')
+            with self.assertRaisesRegex(ValueError, 'requires the Umi UFS handoff'):
+                payloads(None, build, False, **inputs, esp_uuid=ROOT, umi_wrapper=True)
 
     def test_reject_probe_and_non_btrfs(self):
         for suffix in ('rdinit=/umi-efi', 'init=/bin/sh'):

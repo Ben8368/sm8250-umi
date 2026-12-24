@@ -15,4 +15,4 @@ RestoreLinuxTree (LINUX_TREE *Tree);
 
 EFI_STATUS
 LaunchProbe (EFI_HANDLE Parent, EFI_HANDLE Device, CHAR16 *Options, UINT32 OptionsSize,
-             EFI_STATUS (*Audit)(VOID), BOOLEAN RequireOuter);
+             EFI_STATUS (*Audit)(VOID), EFI_STATUS (EFIAPI *Quiesce)(VOID), BOOLEAN RequireOuter);

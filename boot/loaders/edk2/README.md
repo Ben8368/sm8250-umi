@@ -167,6 +167,46 @@ an already active link under the explicit DMA contract described below. Persiste
 installation and OTA kernel selection remain unverified. The RAM image must not
 be flashed as an installation image.
 
+With the UFS handoff adapter enabled, build the two halves from the same
+firmware directory. The build records the versioned pre-start quiesce
+capability against the FD, launcher and overlay manifest in
+`physical-esp-capability.json`. Packaging and verification require this
+record and reject older launchers or mixed firmware outputs. Rebuild older
+directories with the current build script. The record checks build integrity
+and is not a signature. Use a test partition UUID for local files. The Umi
+firmware volume supplies the launcher, so the RAM FAT is empty and the
+file-only GPT fixture contains just `LINUX.EFI` and `INITRD.GZ` on its ESP.
+This keeps a RAM copy or the removable-media fallback from satisfying the
+physical probe. The QEMU fixture still needs its own fallback application.
+
+```bash
+native=(--fnos-boot "$UMI_EFI_FNOS_BOOT" --fnos-boot-sha256 "$UMI_EFI_FNOS_SHA256"
+        --fnos-root-uuid "$UMI_EFI_FNOS_ROOT_UUID" --fnos-esp-uuid "$UMI_EFI_FNOS_ESP_UUID")
+python3 package-fnos-esp.py "$BUILD" ufs-4kn.gpt "${native[@]}" --sector-size 4096
+python3 package-fnos-esp.py "$BUILD" ufs-4kn.gpt "${native[@]}" --sector-size 4096 --verify-only
+python3 package-linux-efi.py "$BUILD" umi-esp-ram.img --umi "$V4" --runtime-reset "${native[@]}"
+python3 package-linux-efi.py "$BUILD" umi-esp-ram.img --umi "$V4" --runtime-reset "${native[@]}" --verify-only
+```
+
+The [host record](../../../docs/xiaomi-umi/evidence/uefi-esp-handoff-20261224.md)
+covers the original 512-byte experiment. The file-only GPT defaults to 512-byte
+sectors (80 MiB ESP, LBA 2048). The 4096-byte profile starts at LBA 256
+and uses a 260 MiB FAT32 ESP so that one sector per cluster still gives
+at least 65525 data clusters. Both start at 1 MiB. The Android RAM FAT
+has its own fixed geometry. Keep the sector size alongside the raw image
+and use the same selector and inputs for readback. The verifier checks both
+GPT copies, extracts the ESP to a temporary file, checks the primary and
+backup boot sectors and compares the files with the selected payload.
+
+For QEMU, add `--virt` to both GPT commands and set the virtio-blk device
+properties `logical_block_size=4096,physical_block_size=4096` with the
+read-only drive. Inspect a file with `fdisk -b 4096 -l ufs-4kn.gpt`.
+The [4Kn host record](../../../docs/xiaomi-umi/evidence/uefi-esp-4kn-20261224.md)
+covers file images only. A handset experiment needs a matching existing UFS ESP, the
+platform DMA contract below and separate authorization. Capture the selected
+partition, payload identity, controller stop and routing result before
+`StartImage`, then the EFI stub and root mount from the same boot.
+
 #### Test EFI runtime reset
 
 Set `UMI_EFI_RUNTIME_RESET=1` for the generic firmware build and pass `--runtime-reset` to each packaging and readback command above. The Umi wrapper keeps the recorder's BootShim and DTB and takes the new FD from the build's `SHA256SUMS`. The generated profile binds `UmiRuntimeResetLib` to `ResetSystemRuntimeDxe`. At ReadyToBoot it publishes seven 4 KiB MMIO pages for the reset path, including the two SPMI channel-map pages and the primary PON read and write channels. With an identity map the library uses the published physical addresses. At a virtual-address-change event it converts each page independently. A failed publication or conversion leaves runtime access disabled in this library.
@@ -334,6 +374,11 @@ Host tests cover nonzero and zero original `SCTLR`, failed readbacks,
 retained `CBNDX`, bypass-`CBAR` retention, and route rollback. This does not
 establish hardware ownership; the bank 73 handset run is recorded in the
 [bank 73 probe evidence](../../../docs/xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md).
+The [handoff review](../../../docs/archive/research/2026-12-24-umi-bank73-handoff.md)
+separates DXE visibility, an explicit reservation, and Linux reuse. The
+bank 73 host profile models a conflicting stream, exact restoration, and a
+retained bypass state that prevents a second adoption. Keep the reservation
+unset without a platform grant and a documented return state.
 
 With native fnOS inputs and no ESP UUID, the firmware volume registers
 **Umi UFS GPT probe (RAM)**. Use the native [RAM packaging and readback](#ram2-from-a-read-only-fat)
@@ -351,10 +396,14 @@ fallback separately.
 
 For a separate physical ESP experiment, supply the native fnOS inputs and
 `UMI_EFI_FNOS_ESP_UUID`. The firmware option requires the unique matching UFS
-ESP and keeps the controller available for its files until ExitBootServices.
+ESP. Once the launcher has staged the kernel and initramfs, installed the
+initrd provider and published the Linux FDT, it stops the controller and
+checks route restoration before calling `StartImage`. On failure it restores
+the FDT, removes the provider and unloads the child. The exit event remains
+a fallback for other paths.
 The UFS pass-through rejects writes, including automatic GPT repair. The
-explicit GPT probe covers the primary header. Physical UFS reads, the UFS
-handoff to the RAM launcher, and physical ESP boot require handset evidence.
+explicit GPT probe covers the primary header. The bank 73 run above covers
+the GPT-to-RAM experiment. Physical ESP boot still requires handset evidence.
 
 ### Read-only Umi SMMU survey
 
@@ -415,7 +464,7 @@ ath11k warning, udev and OVS timing against the [baseline](../../../docs/xiaomi-
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1. [Native fnOS](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) mounted its root and entered systemd over EFI |
 | EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md), [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) and [shutdown](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) were tested on Umi CSOT |
 | Read-only SMMU survey | [Both copies passed CRC on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md). No visible UFS match or evidence of an exclusive context bank |
-| UFS DXE / block I/O / ESP / GRUB | [GPT probe and ESP builds](../../../docs/xiaomi-umi/evidence/uefi-ufs-gpt-ram-20261224.md) passed host compilation, packaging and readback. The [temporary handset test](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md) failed at SMMU routing. The UFS probe and physical ESP still require a [platform DMA contract](../../../docs/archive/research/2026-12-24-umi-ufs-dma-ownership.md). Cold initialization and GRUB remain unverified |
+| UFS DXE / block I/O / ESP / GRUB | After the [routing failure](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md), the [bank 73 probe](../../../docs/xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md) verified GPT reads and RAM EFI handoff on Umi. The [platform DMA contract](../../../docs/archive/research/2026-12-24-umi-ufs-dma-ownership.md), physical ESP boot, cold initialization and GRUB remain unverified |
 | Persistent install and OTA kernel selection | Not implemented |
 
 The official ARM ISO inspection is recorded in [the ISO audit](../../../docs/xiaomi-umi/uefi/official-arm-iso-audit.md). It has an ARM64 EFI installer, but no Xiaomi Umi DTB and is not Umi boot evidence.
