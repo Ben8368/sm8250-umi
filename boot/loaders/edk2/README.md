@@ -384,8 +384,11 @@ With native fnOS inputs and no ESP UUID, the firmware volume registers
 **Umi UFS GPT probe (RAM)**. Use the native [RAM packaging and readback](#ram2-from-a-read-only-fat)
 commands with that build. The packer verifies the firmware-volume launcher
 against the selected payload and places only `LINUX.EFI` and `INITRD.GZ` on
-the FAT. The launcher checks the primary GPT header CRC and space for both
-entry arrays through whole-disk Block I/O on the Umi adapter. After verifying
+the FAT. The launcher reads both GPT 1.0 headers and entry arrays through
+whole-disk Block I/O on the Umi adapter. It checks header and array CRCs,
+reciprocal LBAs, matching disk metadata and identical entries, excluding sector
+padding. The probe accepts 512-byte and 4096-byte sectors, fixed 92-byte
+headers and at most 1 MiB per array. After verifying
 the controller and its transfer lists are disabled and the temporary SMMU
 routes are restored, it launches fnOS from the known read-only RAM FAT.
 Capture `UmiEsp: physical UFS GPT read verified`,
@@ -402,8 +405,9 @@ checks route restoration before calling `StartImage`. On failure it restores
 the FDT, removes the provider and unloads the child. The exit event remains
 a fallback for other paths.
 The UFS pass-through rejects writes, including automatic GPT repair. The
-explicit GPT probe covers the primary header. The bank 73 run above covers
-the GPT-to-RAM experiment. Physical ESP boot still requires handset evidence.
+[two-copy handset run](../../../docs/xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)
+verified both GPT copies and DMA shutdown before the RAM EFI handoff.
+Physical ESP boot still requires handset evidence.
 
 ### Read-only Umi SMMU survey
 

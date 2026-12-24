@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi 主备 GPT 真机校验](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) | 物理 UFS 双表比对、DMA 停止与同次 RAM EFI 交接 |
 | 2026-12-24 | [Umi 4 KiB ESP 主机回读](../xiaomi-umi/evidence/uefi-esp-4kn-20261224.md) | GPT、FAT32、双扇区规格 QEMU EFI 交付 |
 | 2026-12-24 | [bank 73 独占与交还复核](research/2026-12-24-umi-bank73-handoff.md) | DXE 可见路由、Linux 采样与主机故障注入 |
 | 2026-12-24 | [Umi 物理 ESP 临时封装与停机检查](../xiaomi-umi/evidence/uefi-esp-handoff-20261224.md) | 空 RAM FAT、文件型 ESP 回读、启动前停机故障注入和 QEMU 交付 |
