@@ -35,6 +35,7 @@ ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
   VOID *Buffer;
   EFI_STATUS Status, Result = EFI_NOT_FOUND;
   UINTN Count, Index, Size, Alignment, Pages;
+  BOOLEAN HaveFailure = FALSE;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -57,14 +58,23 @@ ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
     Pages = EFI_SIZE_TO_PAGES (2 * UMI_GPT_ARRAY_LIMIT);
     Buffer = AllocateAlignedPages (Pages, Alignment > EFI_PAGE_SIZE ? Alignment : EFI_PAGE_SIZE);
     if (Buffer == NULL) {
-      Result = EFI_OUT_OF_RESOURCES;
+      if (!HaveFailure) {
+        Result = EFI_OUT_OF_RESOURCES;
+        HaveFailure = TRUE;
+      }
+      DEBUG ((DEBUG_ERROR, "UmiEsp: UFS GPT buffer allocation failed\n"));
       continue;
     }
-    Result = VerifyUfsGpt (Block, Buffer);
+    Status = VerifyUfsGpt (Block, Buffer);
     FreeAlignedPages (Buffer, Pages);
-    if (EFI_ERROR (Result)) {
-      DEBUG ((DEBUG_ERROR, "UmiEsp: UFS GPT verification failed %r\n", Result));
+    if (EFI_ERROR (Status)) {
+      if (!HaveFailure) {
+        Result = Status;
+        HaveFailure = TRUE;
+      }
+      DEBUG ((DEBUG_ERROR, "UmiEsp: UFS GPT verification failed %r\n", Status));
     } else {
+      Result = EFI_SUCCESS;
       DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read verified\n"));
       break;
     }

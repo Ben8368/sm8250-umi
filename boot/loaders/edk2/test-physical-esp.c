@@ -148,6 +148,23 @@ static void test_mirror(UINT32 size) {
     assert(VerifyUfsGpt(&io, scratch) == EFI_DEVICE_ERROR);
   }
   fail_read = 0;
+  backup->MyLBA = 2;
+  seal(backup);
+  assert(VerifyUfsGpt(&io, scratch) == EFI_VOLUME_CORRUPTED);
+  backup->MyLBA = 1023;
+  backup->AlternateLBA = 2;
+  seal(backup);
+  assert(VerifyUfsGpt(&io, scratch) == EFI_VOLUME_CORRUPTED);
+  backup->AlternateLBA = 1;
+  backup->PartitionEntryLBA = 2;
+  seal(backup);
+  assert(VerifyUfsGpt(&io, scratch) == EFI_VOLUME_CORRUPTED);
+  backup->PartitionEntryLBA = start;
+  backup->Header.HeaderSize = 513;
+  seal(backup);
+  assert(VerifyUfsGpt(&io, scratch) == EFI_UNSUPPORTED);
+  backup->Header.HeaderSize = sizeof(*backup);
+  seal(backup);
   disk[start * size + bytes - 1]++;
   assert(VerifyUfsGpt(&io, scratch) == EFI_VOLUME_CORRUPTED);
   disk[2 * size + bytes - 1]++;
