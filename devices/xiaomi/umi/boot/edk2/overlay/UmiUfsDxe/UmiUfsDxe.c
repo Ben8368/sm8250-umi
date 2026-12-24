@@ -59,6 +59,9 @@ Access (BOOLEAN Write, EDKII_UFS_HOST_CONTROLLER_PROTOCOL *This,
   if ((Offset & (Size - 1)) != 0 || Offset >= UMI_UFS_SIZE || Count > (UMI_UFS_SIZE - Offset) / Size) {
     return EFI_UNSUPPORTED;
   }
+  if (Write && mStopped) {
+    return EFI_NOT_READY;
+  }
   Address = UMI_UFS_BASE + (UINTN)Offset;
   Bytes = Buffer;
   for (Index = 0; Index < Count; Index++, Address += Size, Bytes += Size) {
@@ -115,17 +118,20 @@ StopUfs (VOID)
 {
   UINTN Retry;
   if (!mAdopted) {
-    return EFI_SUCCESS;
+    return mStopped ? EFI_SUCCESS : EFI_NOT_STARTED;
   }
   MmioWrite32 (UMI_UFS_BASE + UTRLRSR, 0);
   MmioWrite32 (UMI_UFS_BASE + UTMRLRSR, 0);
   MmioWrite32 (UMI_UFS_BASE + HCE, 0);
   for (Retry = 0; Retry < 1000; Retry++) {
-    if ((MmioRead32 (UMI_UFS_BASE + HCE) & BIT0) == 0) {
+    if ((MmioRead32 (UMI_UFS_BASE + HCE) & BIT0) == 0 &&
+        (MmioRead32 (UMI_UFS_BASE + UTRLRSR) & BIT0) == 0 &&
+        (MmioRead32 (UMI_UFS_BASE + UTMRLRSR) & BIT0) == 0) {
       MemoryFence ();
       UmiUfsReleaseIdentity ();
       mAdopted = FALSE;
       mStopped = TRUE;
+      DEBUG ((DEBUG_ERROR, "UmiUfs: DMA stopped and SMMU routes restored\n"));
       return EFI_SUCCESS;
     }
     MicroSecondDelay (1);
@@ -140,7 +146,8 @@ STATIC EFI_GUID mControlGuid = UMI_UFS_CONTROL_GUID;
 STATIC VOID EFIAPI
 StopDmaAtExit (EFI_EVENT Event, VOID *Context)
 {
-  if (EFI_ERROR (StopUfs ())) {
+  EFI_STATUS Status = StopUfs ();
+  if (EFI_ERROR (Status) && Status != EFI_NOT_STARTED) {
     DEBUG ((DEBUG_ERROR, "UmiUfs: cannot stop DMA at ExitBootServices\n"));
     CpuDeadLoop ();
   }

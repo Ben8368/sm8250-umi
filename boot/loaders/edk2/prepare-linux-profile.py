@@ -219,7 +219,8 @@ def main() -> int:
                    for p in sorted((overlay / "UmiSmmuSurveyDxe").iterdir()) if p.is_file()})
     inputs["umi_smmu_survey_enabled"] = hashlib.sha256(str(args.umi_smmu_survey).encode()).hexdigest()
     physical_helper = Path(__file__).with_name("prepare-physical-esp.py")
-    if args.fnos_esp_uuid:
+    gpt_ram = bool(args.fnos_boot and args.umi_ufs_handoff_identity and not args.fnos_esp_uuid)
+    if args.fnos_esp_uuid or gpt_ram:
         inputs["physical_esp_generator"] = sha256(physical_helper)
     ufs_helper = Path(__file__).with_name("prepare-umi-ufs.py")
     if args.umi_ufs_handoff_identity:
@@ -243,7 +244,7 @@ def main() -> int:
         native = runpy.run_path(str(native_path))
         image, initrd, cmdline = native["payload"](args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
         payload_header = native["header"](image, initrd, cmdline, args.runtime_reset, args.fnos_esp_uuid)
-        if args.umi_ufs_handoff_identity and args.fnos_esp_uuid:
+        if args.umi_ufs_handoff_identity:
             payload_header += "#define UMI_UFS_PROBE 1\n"
         inputs["fnos_boot_sha256"] = args.fnos_boot_sha256
         inputs["fnos_efi_generator"] = sha256(native_path)
@@ -424,8 +425,8 @@ def main() -> int:
     prepare_landscape(source, target, landscape, linux_dsc, linux_fdf, linux_apriori, linux_dxe, apriori_order)
     runpy.run_path(str(survey_helper))["prepare"](
         target, overlay, linux_dsc, linux_fdf, replace_once, args.umi_smmu_survey)
-    if args.fnos_esp_uuid:
-        runpy.run_path(str(physical_helper))["prepare"](target, linux_dsc, linux_fdf, replace_once)
+    if args.fnos_esp_uuid or gpt_ram:
+        runpy.run_path(str(physical_helper))["prepare"](target, linux_dsc, linux_fdf, replace_once, gpt_ram)
     if args.umi_ufs_handoff_identity:
         ufs_profile["prepare"](target, overlay, linux_dsc, linux_fdf, replace_once, source)
         if args.umi_ufs_reserved_context_bank is not None:

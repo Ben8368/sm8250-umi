@@ -2,11 +2,14 @@
 // FV boot option. Storage is supplied by the platform's UFS driver.
 #include "LinuxBoot.h"
 #include "LinuxPayload.h"
+#ifdef FNOS_ESP
 #include "PhysicalEsp.h"
+#endif
 #ifdef UMI_UFS_PROBE
 #include "UmiUfsProbe.h"
 #include "UmiUfsControl.h"
 #include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #endif
 #include "LandscapeConsole.h"
 #include <Library/DebugLib.h>
@@ -19,15 +22,15 @@
 #include <Protocol/SimpleFileSystem.h>
 
 #ifdef UMI_UFS_PROBE
-STATIC CONST EFI_GUID mRamGuid = {
-  0x684577D8, 0x2902, 0x4B57, { 0x9E, 0x05, 0x49, 0xF5, 0xB4, 0xBA, 0x4B, 0x57 }
-};
+STATIC EFI_GUID mControlGuid = UMI_UFS_CONTROL_GUID;
 
 // Read and verify the primary GPT header through the physical UFS Block I/O driver.
 STATIC EFI_STATUS
-ReadUfsGpt (VOID)
+ReadUfsGpt (UMI_UFS_CONTROL_PROTOCOL *Control)
 {
-  EFI_HANDLE *Handles;
+  EFI_HANDLE *Handles, Controller;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  UMI_UFS_CONTROL_PROTOCOL *DiskControl;
   EFI_BLOCK_IO_PROTOCOL *Block;
   EFI_PARTITION_TABLE_HEADER *Header;
   EFI_STATUS Status, Result = EFI_NOT_FOUND;
@@ -39,7 +42,9 @@ ReadUfsGpt (VOID)
     return Status;
   }
   for (Index = 0; Index < Count; Index++) {
-    if (!IsUfsDiskPath (DevicePathFromHandle (Handles[Index])) ||
+    Path = DevicePathFromHandle (Handles[Index]);
+    if (!IsUfsDiskPath (Path) || EFI_ERROR (gBS->LocateDevicePath (&mControlGuid, &Path, &Controller)) ||
+        EFI_ERROR (gBS->HandleProtocol (Controller, &mControlGuid, (VOID **)&DiskControl)) || DiskControl != Control ||
         EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiBlockIoProtocolGuid, (VOID **)&Block)) ||
         Block->Media == NULL || !Block->Media->MediaPresent || Block->Media->LogicalPartition) {
       continue;
@@ -78,10 +83,13 @@ ReadUfsGpt (VOID)
   return Result;
 }
 
-// The test device may have no EFI system partition. Use only the known read-only RAM FAT.
+#ifndef FNOS_ESP
 STATIC EFI_STATUS
 FindRamFilesystem (EFI_HANDLE *Selected)
 {
+  STATIC CONST EFI_GUID RamGuid = {
+    0x684577D8, 0x2902, 0x4B57, { 0x9E, 0x05, 0x49, 0xF5, 0xB4, 0xBA, 0x4B, 0x57 }
+  };
   EFI_HANDLE *Handles;
   EFI_BLOCK_IO_PROTOCOL *Block;
   EFI_DEVICE_PATH_PROTOCOL *Path;
@@ -97,10 +105,11 @@ FindRamFilesystem (EFI_HANDLE *Selected)
     Path = DevicePathFromHandle (Handles[Index]);
     if (Path == NULL || DevicePathType (Path) != HARDWARE_DEVICE_PATH ||
         DevicePathSubType (Path) != HW_VENDOR_DP || DevicePathNodeLength (Path) != sizeof (VENDOR_DEVICE_PATH) ||
-        !CompareGuid (&((VENDOR_DEVICE_PATH *)Path)->Guid, &mRamGuid) ||
+        !CompareGuid (&((VENDOR_DEVICE_PATH *)Path)->Guid, &RamGuid) ||
         !IsDevicePathEnd (NextDevicePathNode (Path)) ||
         EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiBlockIoProtocolGuid, (VOID **)&Block)) ||
-        Block->Media == NULL || !Block->Media->ReadOnly || Block->Media->BlockSize != 512 ||
+        Block->Media == NULL || !Block->Media->MediaPresent || !Block->Media->ReadOnly ||
+        Block->Media->LogicalPartition || Block->Media->BlockSize != 512 ||
         Block->Media->LastBlock != (80 * SIZE_1MB / 512) - 1) {
       continue;
     }
@@ -111,9 +120,11 @@ FindRamFilesystem (EFI_HANDLE *Selected)
   return Matches == 1 ? EFI_SUCCESS : (Matches == 0 ? EFI_NOT_FOUND : EFI_NO_MAPPING);
 }
 #endif
+#endif
 
+#ifdef FNOS_ESP
 STATIC EFI_STATUS
-BootPhysical (EFI_HANDLE Parent)
+BootEsp (EFI_HANDLE Parent)
 {
   STATIC CHAR16 Options[] = UMI_NATIVE_OPTIONS;
   EFI_HANDLE *Handles, Selected;
@@ -121,16 +132,6 @@ BootPhysical (EFI_HANDLE Parent)
   EFI_STATUS Status;
   UINTN      Count, Index, Matches;
 
-  // Connect available platform drivers before enumerating filesystem handles.
-  DEBUG ((DEBUG_ERROR, "UmiEsp: connecting UFS storage\n"));
-  EfiBootManagerConnectAll ();
-#ifdef UMI_UFS_PROBE
-  Status = ReadUfsGpt ();
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read failed %r\n", Status));
-    return Status;
-  }
-#endif
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                     NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -152,16 +153,6 @@ BootPhysical (EFI_HANDLE Parent)
   FreePool (Handles);
   if (Matches != 1) {
     DEBUG ((DEBUG_ERROR, "UmiEsp: matching UFS partitions %u\n", Matches));
-#ifdef UMI_UFS_PROBE
-    if (Matches == 0) {
-      Status = FindRamFilesystem (&Selected);
-      if (!EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "UmiEsp: booting fnOS from read-only RAM FAT\n"));
-        return LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, TRUE);
-      }
-      DEBUG ((DEBUG_ERROR, "UmiEsp: RAM filesystem lookup %r\n", Status));
-    }
-#endif
     Print (L"Umi physical ESP matches: %u\r\n", Matches);
     return Matches == 0 ? EFI_NOT_FOUND : EFI_NO_MAPPING;
   }
@@ -172,19 +163,60 @@ BootPhysical (EFI_HANDLE Parent)
   DEBUG ((DEBUG_ERROR, "UmiEsp: launch returned %r\n", Status));
   return Status;
 }
+#else
+STATIC EFI_STATUS
+BootRam (EFI_HANDLE Parent, UMI_UFS_CONTROL_PROTOCOL *Control)
+{
+  STATIC CHAR16 Options[] = UMI_NATIVE_OPTIONS;
+  EFI_HANDLE Selected;
+  EFI_STATUS Status;
+
+  Status = Control->Stop ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Print (L"Umi UFS GPT verified; DMA stopped\r\n");
+  Status = FindRamFilesystem (&Selected);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "UmiEsp: RAM filesystem lookup %r\n", Status));
+    return Status;
+  }
+  DEBUG ((DEBUG_ERROR, "UmiEsp: booting fnOS from read-only RAM FAT\n"));
+  return LaunchProbe (Parent, Selected, Options, sizeof (Options), AuditLinuxHandoff, TRUE);
+}
+#endif
 
 EFI_STATUS EFIAPI
 PhysicalEspBootMain (EFI_HANDLE Parent, EFI_SYSTEM_TABLE *SystemTable)
 {
-  EFI_STATUS Status = BootPhysical (Parent);
 #ifdef UMI_UFS_PROBE
+  EFI_STATUS Status, StopStatus;
   UMI_UFS_CONTROL_PROTOCOL *Control;
-  STATIC EFI_GUID ControlGuid = UMI_UFS_CONTROL_GUID;
-  if (!EFI_ERROR (gBS->LocateProtocol (&ControlGuid, NULL, (VOID **)&Control)) &&
-      EFI_ERROR (Control->Stop ())) {
+#endif
+  DEBUG ((DEBUG_ERROR, "UmiEsp: connecting UFS storage\n"));
+  EfiBootManagerConnectAll ();
+#ifdef UMI_UFS_PROBE
+  Status = gBS->LocateProtocol (&mControlGuid, NULL, (VOID **)&Control);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = ReadUfsGpt (Control);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "UmiEsp: physical UFS GPT read failed %r\n", Status));
+  } else {
+#ifdef FNOS_ESP
+    Status = BootEsp (Parent);
+#else
+    Status = BootRam (Parent, Control);
+#endif
+  }
+  StopStatus = Control->Stop ();
+  if (EFI_ERROR (StopStatus) && StopStatus != EFI_NOT_STARTED) {
     DEBUG ((DEBUG_ERROR, "UmiEsp: cannot stop UFS DMA\n"));
     CpuDeadLoop ();
   }
-#endif
   return Status;
+#else
+  return BootEsp (Parent);
+#endif
 }

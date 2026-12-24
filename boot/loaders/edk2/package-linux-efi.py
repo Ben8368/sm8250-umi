@@ -40,7 +40,8 @@ def efi_initrd(initrd):
 def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime_reset=False, runtime_warm=False,
              runtime_shutdown=False, native_inputs=None, esp_uuid=None):
     name = 'VirtLinuxBoot' if virt else 'UmiLinuxBoot'
-    filename = f'AARCH64/{name}.efi'
+    marker = ('VIRT_EFI_RAM2 QEMU test only' if virt else 'UMI_EFI_RAM2 checking Umi RAM device')
+    gpt_ram = False
     if runtime_reset:
         manifest = json.loads(GENERIC['recorded_file'](build, 'overlay-manifest.json'))
         if manifest.get('runtime_reset') is not True:
@@ -54,15 +55,20 @@ def payloads(stage, build, virt, kernel_evidence=None, busybox_deb=None, runtime
             raise ValueError('firmware build has different fnOS inputs')
         if manifest.get('fnos_esp_uuid') != esp_uuid:
             raise ValueError('firmware build has a different ESP selector')
+        gpt_ram = (not virt and native_inputs is not None and esp_uuid is None and
+                   manifest.get('umi_ufs_handoff_identity') is True)
+        if gpt_ram:
+            name = 'UmiPhysicalEspBoot'
+            marker = 'Umi UFS GPT verified; DMA stopped'
+        filename = f'AARCH64/{name}.efi'
         app = GENERIC['recorded_file'](build, filename)
     else:
-        app = (build / filename).read_bytes()
-    marker = ('VIRT_EFI_RAM2 QEMU test only' if virt else 'UMI_EFI_RAM2 checking Umi RAM device')
+        app = (build / f'AARCH64/{name}.efi').read_bytes()
     pe, = struct.unpack_from('<I', app, 60)
     if (app[:2] != b'MZ' or pe + 94 > len(app) or app[pe:pe+6] != b'PE\0\0\x64\xaa' or
             struct.unpack_from('<H', app, pe + 24 + 68)[0] != 10 or marker.encode('utf-16le') not in app):
         raise ValueError(f'expected the {name} AArch64 EFI application')
-    files = {'EFI/BOOT/BOOTAA64.EFI': app}
+    files = {} if gpt_ram else {'EFI/BOOT/BOOTAA64.EFI': app}
     if native_inputs:
         image, initrd, _ = NATIVE['payload'](*native_inputs)
         if GENERIC['payload_id'](image, initrd).encode('utf-16le') not in app:
@@ -93,7 +99,8 @@ def make_fat(path, files):
     with path.open('xb') as stream:
         stream.truncate(FAT_BYTES)
     subprocess.run(['mkfs.fat', '--invariant', '-F', '16', '-n', 'UMIEFI2', path], check=True)
-    subprocess.run(['mmd', '-i', path, '::/EFI', '::/EFI/BOOT'], check=True)
+    if 'EFI/BOOT/BOOTAA64.EFI' in files:
+        subprocess.run(['mmd', '-i', path, '::/EFI', '::/EFI/BOOT'], check=True)
     for filename, data in files.items():
         subprocess.run(['mcopy', '-i', path, '-', '::/' + filename], input=data, check=True)
     return path.read_bytes()
@@ -103,6 +110,10 @@ def verify_fat(path, files):
     if path.stat().st_size != FAT_BYTES:
         raise ValueError('wrong RAM FAT size')
     subprocess.run(['fsck.fat', '-n', path], check=True)
+    if 'EFI/BOOT/BOOTAA64.EFI' not in files:
+        roots = subprocess.check_output(['mdir', '-b', '-i', path, '::/'], text=True).splitlines()
+        if sorted(roots) != sorted('::/' + name for name in files):
+            raise ValueError('unexpected files or directories in UFS GPT probe RAM FAT')
     for filename, expected in files.items():
         data = subprocess.check_output(['mtype', '-i', path, '::/' + filename])
         if data != expected:

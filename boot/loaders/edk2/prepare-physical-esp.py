@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Register the opt-in Umi physical ESP boot option in the firmware volume."""
+"""Register the opt-in Umi physical storage probe in the firmware volume."""
 import shutil
 
 
-def prepare(target, dsc, fdf, replace_once):
+def prepare(target, dsc, fdf, replace_once, gpt_ram=False):
     app = "umiLinuxPkg/Application/LinuxFdtDiag/UmiPhysicalEspBoot.inf"
     library = target / "Library/UmiPhysicalBootOptionsLib"
     library.mkdir()
     source = target / "Application/LinuxFdtDiag"
     for name in ("UmiPhysicalBootOptionsLib.c", "UmiPhysicalBootOptionsLib.inf"):
         shutil.copy2(source / name, library / name)
+    if gpt_ram:
+        replace_once(library / "UmiPhysicalBootOptionsLib.c", 'L"Umi fnOS (UFS)"',
+                     'L"Umi UFS GPT probe (RAM)"')
 
     replace_once(
         dsc,

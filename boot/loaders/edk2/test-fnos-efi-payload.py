@@ -3,6 +3,7 @@
 """Exercise native fnOS EFI payload validation using synthetic boot images."""
 import gzip
 from hashlib import sha256
+import json
 from pathlib import Path
 import runpy
 import struct
@@ -89,6 +90,29 @@ class NativePayloadTest(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('use package-fnos-esp.py', result.stderr)
+
+    def test_gpt_ram_uses_only_firmware_volume_launcher(self):
+        payloads = runpy.run_path(str(HERE / 'package-linux-efi.py'))['payloads']
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            boot = build / 'boot.img'
+            data = fixture(f'root=UUID={ROOT} rootfstype=btrfs rootflags=subvolid=5')
+            boot.write_bytes(data)
+            digest = sha256(data).hexdigest()
+            image, initrd, _ = NATIVE['payload'](boot, digest, ROOT)
+            identity = NATIVE['TOOLS']['payload_id'](image, initrd)
+            manifest = {'runtime_reset': True, 'fnos_boot_sha256': digest, 'fnos_root_uuid': ROOT,
+                        'umi_ufs_handoff_identity': True}
+            launcher = build / 'AARCH64/UmiPhysicalEspBoot.efi'
+            launcher.parent.mkdir()
+            launcher.write_bytes(image + (identity + 'Umi UFS GPT verified; DMA stopped').encode('utf-16le'))
+            manifest_path = build / 'overlay-manifest.json'
+            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+            (build / 'SHA256SUMS').write_text(''.join(
+                f'{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(build).as_posix()}\n'
+                for path in (manifest_path, launcher)), encoding='utf-8')
+            self.assertEqual(payloads(None, build, False, runtime_reset=True, native_inputs=(boot, digest, ROOT)),
+                             {'LINUX.EFI': image, 'INITRD.GZ': initrd})
 
     def test_reject_probe_and_non_btrfs(self):
         for suffix in ('rdinit=/umi-efi', 'init=/bin/sh'):
