@@ -31,6 +31,7 @@ typedef struct {
 #define EfiGcdMemoryTypeMemoryMappedIo 2
 #define EFI_NOT_READY 7
 #define EFI_TIMEOUT 8
+#define EFI_NOT_STARTED 9
 #define EVT_SIGNAL_EXIT_BOOT_SERVICES 1
 #define EVT_NOTIFY_SIGNAL 2
 #define TPL_NOTIFY 3

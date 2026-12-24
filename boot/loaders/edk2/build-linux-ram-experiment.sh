@@ -134,7 +134,8 @@ cp BootShim/BootShim.bin "$fd" Resources/DTBs/umiLinux.dtb \
   Platforms/Xiaomi/umiLinuxPkg/overlay-manifest.json Build/BUILDLOG_umiLinuxPkg.txt "$output_dir/"
 mkdir "$output_dir/AARCH64"
 cp Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64/{UmiLinuxBoot,VirtLinuxBoot}.efi "$output_dir/AARCH64/"
-if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} ]]; then
+if [[ -n ${UMI_EFI_FNOS_ESP_UUID:-} ||
+      ( ${UMI_EFI_UFS_HANDOFF_IDENTITY:-0} == 1 && -n ${UMI_EFI_FNOS_BOOT:-} ) ]]; then
   cp Build/umiLinuxPkg/DEBUG_CLANGPDB/AARCH64/UmiPhysicalEspBoot.efi "$output_dir/AARCH64/"
 fi
 cmp Mu-umiLinux-0.bin <(cat BootShim/BootShim.bin "$fd")

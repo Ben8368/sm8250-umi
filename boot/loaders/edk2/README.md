@@ -285,8 +285,7 @@ Run `python3 package-fdt-publish.py TESTED_LANDSCAPE_WRAPPER DEBUG_CLANGPDB NEW_
 
 Set `UMI_EFI_UFS_HANDOFF_IDENTITY=1` to include `UmiUfsDxe`, the pinned EDK II UFS and
 SCSI drivers, and the GPT partition driver. The normal diagnostic and RAM
-profiles leave these drivers disabled by default. For the physical ESP boot
-option also supply the native fnOS inputs and `UMI_EFI_FNOS_ESP_UUID`.
+profiles leave these drivers disabled by default.
 Run `python3 -B test-umi-ufs.py` here
 for host tests of the adapter, DMA mappings and firmware registration.
 
@@ -325,16 +324,26 @@ its temporary routes. Host tests exercise the workaround with a synthetic
 bank. This does not establish hardware ownership or validate the workaround
 on a handset.
 
-With native fnOS inputs, the experimental UFS option attempts to read and check
-the primary GPT header through physical Block I/O. The probe checks the
-header CRC and room for both partition entry arrays. It does not read the
-arrays or the backup header itself. If no matching ESP exists,
-it can launch fnOS from the known read-only RAM FAT. Successful execution
-would validate UFS reads and the separate EFI handoff without installing files.
-The experimental UFS pass-through permits only discovery and read commands.
-It rejects write commands, including automatic GPT repair attempts.
-It does not establish booting fnOS files from physical UFS. Host tests and
-firmware builds do not establish either hardware result.
+With native fnOS inputs and no ESP UUID, the firmware volume registers
+**Umi UFS GPT probe (RAM)**. Use the native [RAM packaging and readback](#ram2-from-a-read-only-fat)
+commands with that build. The packer verifies the firmware-volume launcher
+against the selected payload and places only `LINUX.EFI` and `INITRD.GZ` on
+the FAT. The launcher checks the primary GPT header CRC and space for both
+entry arrays through whole-disk Block I/O on the Umi adapter. After verifying
+the controller and its transfer lists are disabled and the temporary SMMU
+routes are restored, it launches fnOS from the known read-only RAM FAT.
+Capture `UmiEsp: physical UFS GPT read verified`,
+`UmiUfs: DMA stopped and SMMU routes restored`, and the Linux EFI handoff
+from the same boot. A GPT error, an unsuccessful stop or an ambiguous RAM
+filesystem prevents the launcher from starting Linux. Record any ABL
+fallback separately.
+
+For a separate physical ESP experiment, supply the native fnOS inputs and
+`UMI_EFI_FNOS_ESP_UUID`. The firmware option requires the unique matching UFS
+ESP and keeps the controller available for its files until ExitBootServices.
+The UFS pass-through rejects writes, including automatic GPT repair. The
+explicit GPT probe covers the primary header. Physical UFS reads, the UFS
+handoff to the RAM launcher, and physical ESP boot require handset evidence.
 
 ### Read-only Umi SMMU survey
 
@@ -390,12 +399,12 @@ ath11k warning, udev and OVS timing against the [baseline](../../../docs/xiaomi-
 | Fastboot RAM boot | The full-FD/Linux-DTB wrapper reached the Silicium boot manager on Umi; photos retained |
 | GOP and physical keys | On CSOT, the FDT app showed a readable 90° counterclockwise landscape view, advanced through three range pages, and returned to the portrait boot menu when Volume Up was pressed on the final page |
 | UEFI splash and firmware boot menu landscape | Passed on the CSOT handset via temporary boot: photos confirm the Project Silicium splash and the boot device menu upright in landscape. |
-| Memory map | [7.3.10 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reported 76 final EFI descriptors, matching types across all 21 fixed DT tuples, and a 32 MiB dynamic fastrpc pool at 0xde000000. Physical MEMRSV coverage remains open |
+| Memory map | [7.3.10 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reported 76 final EFI descriptors, matching types across all 21 fixed DT tuples, and a 32 MiB dynamic fastrpc pool at 0xde000000. [A v4 pre-exit audit](../../../docs/xiaomi-umi/evidence/uefi-memrsv-20261224.md) later verified one Umi sample with zero MEMRSV entries; this does not establish coverage for other builds or handoffs |
 | EFI diagnostic apps | Both apps observed on Umi. The runtime audit showed all three RAM tuples and both target `no-map` reservations across its three range pages. The original profile reported zero EFI FDT entries. The publication candidate reported one and passed the byte and page checks |
 | Linux EFI Stub, DTB, initramfs, ExitBootServices | [7.3.10 RAM2 on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) reached /umi-efi PID 1. [Native fnOS](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) mounted its root and entered systemd over EFI |
 | EFI Runtime reset | [7.3.10 cold](../../../docs/xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md), [warm](../../../docs/xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md) and [shutdown](../../../docs/xiaomi-umi/evidence/uefi-power-fnos-20261223.md) were tested on Umi CSOT |
 | Read-only SMMU survey | [Both copies passed CRC on Umi CSOT](../../../docs/xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md). No visible UFS match or evidence of an exclusive context bank |
-| UFS DXE / block I/O / ESP / GRUB | [Umi active-link adapter build](../../../docs/xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) and host handoff/DMA tests passed. The [temporary handset test](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md) failed at SMMU routing. The subsequent readback guard is host-verified only. Cold initialization, physical boot and GRUB remain unverified |
+| UFS DXE / block I/O / ESP / GRUB | [GPT probe and ESP builds](../../../docs/xiaomi-umi/evidence/uefi-ufs-gpt-ram-20261224.md) passed host compilation, packaging and readback. The [temporary handset test](../../../docs/xiaomi-umi/evidence/uefi-ufs-device-20261223.md) failed at SMMU routing. The UFS probe and physical ESP still require a [platform DMA contract](../../../docs/archive/research/2026-12-24-umi-ufs-dma-ownership.md). Cold initialization and GRUB remain unverified |
 | Persistent install and OTA kernel selection | Not implemented |
 
 The official ARM ISO inspection is recorded in [the ISO audit](../../../docs/xiaomi-umi/uefi/official-arm-iso-audit.md). It has an ARM64 EFI installer, but no Xiaomi Umi DTB and is not Umi boot evidence.

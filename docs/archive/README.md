@@ -8,7 +8,10 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi UFS DMA 接管与上下文库归属复核](research/2026-12-24-umi-ufs-dma-ownership.md) | 同机型 XNU 接管、厂商与 Mu 接口、DXE 流表回放 |
+| 2026-12-24 | [Umi UFS GPT 探针与 ESP 候选](../xiaomi-umi/evidence/uefi-ufs-gpt-ram-20261224.md) | 两种固件主机构建、RAM 镜像和文件型 ESP 回读 |
 | 2026-12-24 | [Umi UEFI 固件 DMA 接口核查](research/2026-12-24-umi-uefi-dma.md) | 锁定源码、固件卷及 UFS 映射接入条件 |
+| 2026-12-24 | [Umi UEFI MEMRSV 实机审计](../xiaomi-umi/evidence/uefi-memrsv-20261224.md) | v4 诊断帧完整回放，ABL 与 EFI 两棵树的 MEMRSV 均为 0 |
 | 2026-12-23 | [Umi UFS DXE 临时启动验证](../xiaomi-umi/evidence/uefi-ufs-device-20261223.md) | 真机 SMMU 接管失败，修正后的主机构建通过 |
 | 2026-12-23 | [Umi UFS Qualcomm 兼容路径](../xiaomi-umi/evidence/uefi-ufs-qcom-20261223.md) | 默认与合成上下文配置构建、主机回滚测试通过，真机未验证 |
 | 2026-12-23 | [Umi UFS 接管候选构建](../xiaomi-umi/evidence/uefi-ufs-handoff-20261223.md) | 活动链路适配、主机回归与固件卷检查，真机未测 |

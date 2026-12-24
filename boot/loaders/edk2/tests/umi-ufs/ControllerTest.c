@@ -10,6 +10,7 @@ static UINT32 Registers[UMI_UFS_SIZE / 4];
 static UINT32 SmmuRegisters[SMMU_WINDOW_SIZE / 4];
 static unsigned Writes, Stuck, Lane, UicFailure, RejectRoute, RejectBypass, MatchEnables;
 static unsigned QcomQuirk, RejectTranslated, RejectCbar, RejectSecondRoute;
+static unsigned StuckTransferList;
 EFI_GUID gEfiDevicePathProtocolGuid, gEdkiiUfsHcPlatformProtocolGuid, gEdkiiUfsHostControllerProtocolGuid;
 UINT8 MmioRead8(UINTN a) { return (UINT8)(Registers[(a - UMI_UFS_BASE) / 4] >> (((a - UMI_UFS_BASE) % 4) * 8)); }
 uint16_t MmioRead16(UINTN a) { return (uint16_t)(MmioRead8(a) | (MmioRead8(a + 1) << 8)); }
@@ -35,7 +36,9 @@ VOID MmioWrite32(UINTN a, UINT32 v) {
     }
     return;
   }
-  if (!Stuck) Registers[(a - UMI_UFS_BASE) / 4] = v;
+  if (!Stuck && !(StuckTransferList && a == UMI_UFS_BASE + UTRLRSR)) {
+    Registers[(a - UMI_UFS_BASE) / 4] = v;
+  }
   Writes++;
 }
 VOID MmioWrite64(UINTN a, UINT64 v) { (void)a; (void)v; Writes++; }
@@ -162,6 +165,7 @@ int main(void) {
   SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x123;
 #endif
   mController = &interface;
+  assert(StopUfs() == EFI_NOT_STARTED && Writes == 0);
   assert(PlatformCallback(mController, EdkiiUfsHcPreHce, &interface) == EFI_NOT_READY && Writes == 0);
   Registers[HCE / 4] = BIT0;
   Registers[HCS / 4] = HCS_DP | HCS_UCRDY;
@@ -187,9 +191,17 @@ int main(void) {
   assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, 0x101, 1, &value) == EFI_UNSUPPORTED);
   assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, UMI_UFS_SIZE - 4, 2, &value) == EFI_UNSUPPORTED);
   Registers[HCE / 4] = 1;
+  Registers[UTRLRSR / 4] = 1;
+  StuckTransferList = 1;
+  assert(StopUfs() == EFI_TIMEOUT && !mStopped && mAdopted);
+  assert(Registers[HCE / 4] == 0 && SmmuRegisters[SMMU_SMR / 4] == 0x800000E0U);
+  StuckTransferList = 0;
   StopDmaAtExit(NULL, NULL);
   assert(Registers[HCE / 4] == 0 && Registers[UTRLRSR / 4] == 0 && Registers[UTMRLRSR / 4] == 0);
   assert(SmmuRegisters[SMMU_SMR / 4] == 0 && SmmuRegisters[SMMU_S2CR / 4] == 0x123);
+  Writes = 0;
+  assert(StopUfs() == EFI_SUCCESS && Writes == 0);
+  assert(Access(TRUE, &mHost, EfiUfsHcWidthUint32, HCE, 1, &value) == EFI_NOT_READY && Writes == 0);
   puts("Umi UFS controller tests passed");
   return 0;
 }

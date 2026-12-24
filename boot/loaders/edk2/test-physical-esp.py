@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 CODE = HERE.parents[2] / "devices/xiaomi/umi/boot/edk2/overlay/LinuxFdtDiag"
 
 
-def test_registration():
+def test_registration(gpt_ram):
     def replace_once(path, old, new):
         text = path.read_text(encoding="utf-8")
         assert text.count(old) == 1
@@ -30,9 +30,11 @@ def test_registration():
         dsc, fdf = target / "test.dsc", target / "test.fdf"
         dsc.write_text("SiliciumNullPkg/Library/PlatformBootOptionsLibNull/PlatformBootOptionsLibNull.inf")
         fdf.write_text("INF MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf")
-        runpy.run_path(str(HERE / "prepare-physical-esp.py"))["prepare"](target, dsc, fdf, replace_once)
+        runpy.run_path(str(HERE / "prepare-physical-esp.py"))["prepare"](target, dsc, fdf, replace_once, gpt_ram)
         assert "UmiPhysicalBootOptionsLib.inf" in dsc.read_text()
         assert "UmiPhysicalEspBoot.inf" in fdf.read_text()
+        expected = 'Umi UFS GPT probe (RAM)' if gpt_ram else 'Umi fnOS (UFS)'
+        assert f'L"{expected}"' in (target / 'Library/UmiPhysicalBootOptionsLib/UmiPhysicalBootOptionsLib.c').read_text()
 
     inf = (CODE / "UmiPhysicalEspBoot.inf").read_text()
     guid = re.search(r"FILE_GUID\s*=\s*([0-9A-Fa-f-]+)", inf).group(1)
@@ -44,7 +46,8 @@ def test_registration():
 
 
 def main(source):
-    test_registration()
+    test_registration(False)
+    test_registration(True)
     inc = source / "Mu_Basecore/MdePkg/Include"
     arch = {"x86_64": "X64", "aarch64": "AArch64"}[platform.machine()]
     with tempfile.TemporaryDirectory() as tmp:
