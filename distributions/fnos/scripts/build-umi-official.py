@@ -4,10 +4,10 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
-import re
 import runpy
 import shutil
 import subprocess
@@ -17,25 +17,16 @@ import tomllib
 
 REPO = Path(__file__).resolve().parents[3]
 ISO = REPO / 'distributions/fnos/sources/fnos-arm64-uefi-iso.lock'
-BSP = REPO / 'devices/xiaomi/umi/kernel/sm8250-bsp.lock'
 AUDIT = runpy.run_path(str(REPO / 'tools/verify/official-kernel-audit.py'))
 SLOTS = runpy.run_path(str(REPO / 'boot/loaders/u-boot/publish-slot.py'))
-POWER_LAYOUT = runpy.run_path(str(REPO / 'platforms/qualcomm/sm8250/sources/display-90/tools/source_layout.py'))
-POWER = REPO / 'platforms/qualcomm/sm8250/sources/display-90/kernel/power'
+BSP = runpy.run_path(str(Path(__file__).with_name('official_c1193_bsp.py')))
 REL = '6.18.18.c1193-trim'
-NAMES = {'gcc-sm8250': 'qcom,gcc-sm8250', 'pinctrl-sm8250': 'qcom,sm8250-pinctrl',
-         'sm8250': 'qcom,sm8250-aggre1-noc', 'dispcc-sm8250': 'qcom,sm8250-dispcc',
-         'gpucc-sm8250': 'qcom,sm8250-gpucc', 'videocc-sm8250': 'qcom,sm8250-videocc',
-         'qcom-pon': 'qcom,pm8998-pon', 'qcom_fg': 'qcom,pm8150b-fg',
-         'qcom_pm8150b_charger': 'qcom,pm8150b-charger'}
-POWER_GROUPS = {name: POWER_LAYOUT['POWER_GROUPS'][name]
-                for name in ('qcom_fg', 'qcom_pm8150b_charger')}
-POWER_FILES = tuple(stem + '.c' for group in POWER_GROUPS.values() for stem in group) + tuple(
-    POWER_LAYOUT['POWER_HEADERS'])
 sha = AUDIT['file_sha']
-PRELOAD = ('net/qrtr/qrtr', 'fs/configfs/configfs', 'drivers/usb/gadget/libcomposite',
-           'drivers/usb/gadget/function/u_serial', 'drivers/usb/gadget/function/usb_f_acm',
-           'drivers/usb/gadget/function/u_ether', 'drivers/usb/gadget/function/usb_f_ncm')
+EARLY = ('gcc-sm8250', 'pinctrl-sm8250', 'sm8250', 'dispcc-sm8250',
+         'gpucc-sm8250', 'videocc-sm8250', 'qcom-pon', 'qcom-spmi-adc5',
+         'qcom_usb_vbus-regulator', 'qcom_pmic_tcpm', 'qcom_fg', 'qcom_pm8150b_charger',
+         'sd_mod', 'ufs-qcom', 'qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm',
+         'simpledrm', 'panel-xiaomi-umi-csot', 'msm')
 
 
 def output(*cmd):
@@ -83,18 +74,28 @@ def extract_member(tar, member, path):
 
 def network_support_bundle(destination):
     overlay = REPO / 'devices/xiaomi/umi/rootfs-overlay'
-    names = ('etc/NetworkManager/conf.d/90-umi-usb-setup.conf',
-             'etc/NetworkManager/system-connections/umi-usb-setup.nmconnection',
-             'etc/systemd/network/10-umi-usb-setup.link',
-             'usr/lib/systemd/system/umi-usb-network.service',
-             'usr/local/sbin/umi-usb-network')
+    # This archive upgrades an existing fnOS root. Only native image creation
+    # may seed the physical NIC's profile. fnOS moves its IPv4 address to OVS.
+    names = {'etc/NetworkManager/conf.d/90-umi-usb-setup.conf': 0o644,
+             'etc/systemd/network/10-umi-usb-setup.link': 0o644,
+             'usr/lib/systemd/system/umi-usb-network.service': 0o644,
+             'usr/local/sbin/umi-usb-network': 0o755}
+    files = {name: (overlay / name, mode) for name, mode in names.items()}
+    timeout = 'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf'
+    files[timeout] = (REPO / 'distributions/fnos/overlays/c1193' / timeout, 0o644)
+    digests = {}
     with tarfile.open(destination, 'x') as tar:
-        for name in names:
-            path = overlay / name
+        for name, (path, mode) in files.items():
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f'missing safe USB network support file: {name}')
-            tar.add(path, arcname=name, recursive=False)
-    return {name: sha(overlay / name) for name in names}
+            # Preserve the deployment modes even when building on a Windows mount.
+            data = path.read_bytes()
+            member = tarfile.TarInfo(name)
+            member.mode = mode
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+            digests[name] = hashlib.sha256(data).hexdigest()
+    return digests
 
 
 def extract(archive, tree):
@@ -130,106 +131,48 @@ def extract(archive, tree):
     return report
 
 
-def check_versions(text, symvers):
-    rows = [line.split() for line in text.splitlines()]
-    if not rows or any(len(row) != 2 or symvers.get(row[1]) != row[0] for row in rows):
-        raise ValueError('missing or mismatched module symbol versions')
-    return len(rows)
-
-
-def pwrkey_only_pon(source):
-    """Drop reboot-mode registration unavailable to c1193 external modules."""
-    text = source.read_text(encoding='utf-8')
-    text = text.replace('#include <linux/reboot-mode.h>\n', '')
-    text, struct_count = re.subn(r'\n\tstruct reboot_mode_driver reboot_mode;\n\tlong reason_shift;', '', text)
-    text, callback_count = re.subn(
-        r'static int qcom_pon_reboot_mode_write\(.*?\n}\n\n', '', text, count=1,
-        flags=re.DOTALL)
-    text, variable_count = re.subn(r'\n\tlong reason_shift;\n', '\n', text, count=1)
-    text, register_count = re.subn(
-        r'\n\treason_shift = \(long\)of_device_get_match_data\(&pdev->dev\);\n\n'
-        r'\tif \(reason_shift != NO_REASON_SHIFT\) \{.*?\n\t\}\n', '\n', text,
-        count=1, flags=re.DOTALL)
-    if (struct_count != 1 or callback_count != 1 or variable_count != 1 or register_count != 1
-            or 'devm_reboot_mode_register' in text or 'devm_of_platform_populate' not in text):
-        raise ValueError('unexpected qcom-pon source; refusing unreviewed compatibility edit '
-                         f'(matches: {struct_count}/{callback_count}/{variable_count}/{register_count})')
-    source.write_text(text, encoding='utf-8')
-    return sha(source)
-
-
-def build(linux, tree, work):
-    lock = json.loads(BSP.read_text())
-    work.mkdir()
-    for name, digest in lock['files'].items():
-        dest = work / Path(name).name
-        shutil.copyfile(linux / name, dest)
-        if sha(dest) != digest:
-            raise ValueError(f'Linux source mismatch: {name}')
-    power_digests = {}
-    for name in POWER_FILES:
-        source = POWER / name
-        dest = work / name
-        shutil.copyfile(source, dest)
-        power_digests[name] = sha(dest)
-    pwrkey_pon_digest = pwrkey_only_pon(work / 'qcom-pon.c')
-    rules = ['obj-m := ' + ' '.join(n + '.o' for n in NAMES),
-             'qcom_fg-y := ' + ' '.join(name + '.o' for name in POWER_GROUPS['qcom_fg']),
-             'qcom_pm8150b_charger-y := ' + ' '.join(
-                 name + '.o' for name in POWER_GROUPS['qcom_pm8150b_charger']),
-             'ccflags-y += -I$(src)']
-    (work / 'Makefile').write_text('\n'.join(rules) + '\n')
-    headers = tree / 'usr/src' / f'linux-headers-{REL}'
-    env = dict(os.environ, QEMU_LD_PREFIX='/usr/aarch64-linux-gnu')
-    subprocess.run(['make', '-C', headers, f'M={work}', 'ARCH=arm64',
-                    'CROSS_COMPILE=aarch64-linux-gnu-', '-j3', 'modules'], check=True, env=env)
-    symvers = {}
-    for line in (headers / 'Module.symvers').read_text().splitlines():
-        crc, symbol, *_ = line.split()
-        symvers[symbol] = crc
+def module_dependencies(tree, name):
     base = tree / 'usr/lib/modules' / REL
-    vermagic = output('modinfo', '-F', 'vermagic', base / 'kernel/drivers/ufs/host/ufs-qcom.ko')
-    if not vermagic.startswith(REL + ' '):
-        raise ValueError('wrong reference module')
-    report = {}
-    symvers = {}
-    for line in (headers / 'Module.symvers').read_text().splitlines():
-        crc, symbol, *_ = line.split()
-        symvers[symbol] = crc
-    for name, compat in NAMES.items():
-        path = work / (name + '.ko')
-        if output('modinfo', '-F', 'vermagic', path) != vermagic or compat not in output(
-                'modinfo', '-F', 'alias', path):
-            raise ValueError(f'ABI or alias mismatch: {name}')
-        count = check_versions(output('modprobe', '--show-modversions', path), symvers)
-        report[name] = dict(sha256=sha(path), crc_rows=count, vermagic=vermagic,
-                            depends=output('modinfo', '-F', 'depends', path))
-    return dict(modules=report, power_source_sha256=power_digests,
-                pwrkey_only_pon_source_sha256=pwrkey_pon_digest,
-                pon_reboot_mode='unavailable: c1193 Module.symvers does not export devm_reboot_mode_register')
+    builtins = {Path(path).stem.replace('-', '_')
+                for path in (base / 'modules.builtin').read_text().splitlines()}
+    lines = output('modprobe', '-C', '/dev/null', '-d', tree, '-S', REL,
+                   '--show-depends', name).splitlines()
+    if not lines:
+        raise ValueError(f'missing module {name}')
+    for line in lines:
+        kind, _, path = line.partition(' ')
+        if kind == 'builtin' and path.strip().replace('-', '_') in builtins:
+            continue
+        file = Path(path.strip()).resolve()
+        if (kind != 'insmod' or not file.is_relative_to(base) or not file.is_file()
+                or output('modinfo', '-F', 'vermagic', file).split()[0] != REL):
+            raise ValueError(f'unexpected dependency {line}')
+        yield file.relative_to(base)
 
 
-def prepare_early_modules(source, base, modules):
-    # The ISO omits QRTR and gadget functions from its storage-oriented initrd.
-    # Register QRTR before root userspace starts probing ath11k/QMI.
-    for name in PRELOAD:
-        rel = Path('kernel') / (name + '.ko')
-        path = base / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            if sha(path) != sha(source / rel):
-                raise ValueError(f'inconsistent initrd module {rel}')
-        else:
-            shutil.copyfile(source / rel, path)
-    early = ['gcc-sm8250', 'pinctrl-sm8250', 'sm8250', 'dispcc-sm8250',
-             'gpucc-sm8250', 'videocc-sm8250', 'qcom_fg', 'qcom_pm8150b_charger',
-             'qcom-pon', 'sd_mod', 'ufs-qcom',
-             'qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm']
-    modules.write_text('\n'.join(early) + '\n' + modules.read_text())
-    return early
+def prepare_early_modules(tree, stage):
+    source = tree / 'usr/lib/modules' / REL
+    base = stage / 'usr/lib/modules' / REL
+    # depmod/modprobe provide the complete closure for vendor and BSP modules.
+    dependencies = set()
+    for name in EARLY:
+        dependencies.update(module_dependencies(tree, name))
+    for relative in sorted(dependencies):
+        path = base / relative
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / relative, path)
+        elif sha(path) != sha(source / relative):
+            raise ValueError(f'inconsistent initrd module {relative}')
+    modules = stage / 'conf/modules'
+    modules.write_text('\n'.join(EARLY) + '\n' + modules.read_text())
+    subprocess.run(['depmod', '-b', stage, REL], check=True)
+    for name in EARLY:
+        if set(module_dependencies(tree, name)) != set(module_dependencies(stage, name)):
+            raise ValueError(f'incomplete initrd dependency closure for {name}')
 
 
-def ramdisk(tree, work, stage, dest):
+def ramdisk(tree, stage, dest):
     stage.mkdir()
     with subprocess.Popen(['zstd', '-dc', tree / 'boot' / f'initrd.img-{REL}'],
                           stdout=subprocess.PIPE) as proc:
@@ -240,48 +183,19 @@ def ramdisk(tree, work, stage, dest):
     base = stage / 'usr/lib/modules' / REL
     if (stage / 'lib/modules').resolve() != base.parent or not (base / 'modules.order').is_file():
         raise ValueError('unexpected initrd layout')
-    extra = base / 'extra'
-    extra.mkdir()
-    for name in NAMES:
-        shutil.copyfile(work / (name + '.ko'), extra / (name + '.ko'))
-    early = prepare_early_modules(tree / 'usr/lib/modules' / REL, base, stage / 'conf/modules')
-    subprocess.run(['depmod', '-b', stage, REL], check=True)
-    builtins = {Path(path).stem.replace('-', '_')
-                for path in (base / 'modules.builtin').read_text().splitlines()}
-    for name in early:
-        lines = output('modprobe', '-C', '/dev/null', '-d', stage, '-S', REL,
-                       '--show-depends', name).splitlines()
-        if not lines:
-            raise ValueError(f'missing initrd module {name}')
-        for line in lines:
-            kind, _, path = line.partition(' ')
-            if kind == 'builtin' and path.strip().replace('-', '_') in builtins:
-                continue
-            file = Path(path.strip())
-            if (kind != 'insmod' or not file.resolve().is_relative_to(base) or not file.is_file()
-                    or output('modinfo', '-F', 'vermagic', file).split()[0] != REL):
-                raise ValueError(f'unexpected dependency {line}')
+    prepare_early_modules(tree, stage)
     subprocess.run(['bash', '-euo', 'pipefail', '-c',
                     'find . -print0 | LC_ALL=C sort -z | cpio --quiet -o -0 -H newc '
                     '--owner=0:0 | zstd -q -3 -T2 -o "$1"', 'pack', dest], cwd=stage, check=True)
     listing = output('bash', '-euo', 'pipefail', '-c',
                      'zstd -dc "$1" | cpio --quiet -it', 'list', dest).splitlines()
-    for path in ['init', 'conf/modules', *(str(p.relative_to(stage)) for p in extra.glob('*.ko'))]:
+    extra = [str(p.relative_to(stage)) for p in (base / 'extra').glob('*.ko')]
+    for path in ['init', 'conf/modules', *extra]:
         if path not in listing:
             raise ValueError(f'initrd omitted {path}')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for key in ('trimfs', 'linux', 'reference_slot', 'output'):
-        parser.add_argument(key, type=Path)
-    args = parser.parse_args()
-    out = args.output.resolve()
-    out.mkdir(mode=0o700)
-    source = args.reference_slot
-    root = json.loads((source / 'boot.json').read_text())['root_uuid']
-    SLOTS['record'](source, root)
-    dtb = source / 'umi.dtb'
+def check_runtime_dtb(dtb):
     # The ABL overlay replaces the static board compatible with Kona MTP.
     stale = {'bootargs', 'linux,initrd-start', 'linux,initrd-end', 'rng-seed', 'kaslr-seed'}
     if (output('fdtget', '-t', 's', dtb, '/', 'model') != 'Qualcomm Technologies, Inc. xiaomi umi'
@@ -290,25 +204,66 @@ def main():
             or output('fdtget', '-t', 'x', dtb, '/', 'qcom,msm-id') != '164 20001'
             or stale.intersection(output('fdtget', '-p', dtb, '/chosen').split())):
         raise ValueError('expected a Umi runtime DTB')
+    spmi = '/soc@0/spmi@c440000'
+    mdss = '/soc@0/display-subsystem@ae00000'
+    for node, compat in {
+        f'{spmi}/pmic@0/pon@800': 'qcom,pm8998-pon',
+        f'{spmi}/pmic@2/charger@1000': 'qcom,pm8150b-charger',
+        f'{spmi}/pmic@2/fuel-gauge@4000': 'qcom,pm8150b-fg',
+        f'{spmi}/pmic@2/adc@3100': 'qcom,spmi-adc5',
+        f'{spmi}/pmic@2/typec@1500': 'qcom,pm8150b-typec',
+        f'{spmi}/pmic@2/usb-vbus-regulator@1100': 'qcom,pm8150b-vbus-reg',
+        '/chosen/framebuffer@9c000000': 'simple-framebuffer',
+        '/soc@0/clock-controller@af00000': 'qcom,sm8250-dispcc',
+        mdss: 'qcom,sm8250-mdss',
+        f'{mdss}/dsi@ae94000/panel@0': 'xiaomi,umi-csot',
+    }.items():
+        if (compat not in output('fdtget', '-t', 's', dtb, node, 'compatible').split()
+                or output('fdtget', '-t', 's', '-d', 'okay', dtb, node, 'status') not in ('ok', 'okay')):
+            raise ValueError(f'expected enabled {compat} at {node}')
+    if output('fdtget', '-t', 'x', dtb, f'{spmi}/pmic@0/pon@800', 'mode-bootloader') != '2':
+        raise ValueError('unexpected Umi PON bootloader reason')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ('trimfs', 'linux', 'reference_slot', 'output'):
+        parser.add_argument(key, type=Path)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    source = args.reference_slot
+    root = json.loads((source / 'boot.json').read_text())['root_uuid']
+    SLOTS['record'](source, root)
+    dtb = source / 'umi.dtb'
+    check_runtime_dtb(dtb)
+    out.mkdir(mode=0o700)
     tree, work, slot = out / 'tree', out / 'bsp', out / 'slot'
     report = extract(args.trimfs, tree)
     report['project_revision'] = output('git', '-C', REPO, 'rev-parse', 'HEAD')
+    report['project_dirty'] = bool(output('git', '-C', REPO, 'status', '--porcelain'))
+    report['project_inputs_sha256'] = {
+        path.name: sha(path) for path in (Path(__file__), Path(BSP['__file__']), BSP['BSP'])
+    }
     report['profile'] = 'experimental-fnos-c1193'
-    report['bsp'] = build(args.linux, tree, work)
-    report['linux'] = json.loads(BSP.read_text())['revision']
+    report['bsp'] = BSP['build'](args.linux, tree, work, REL)
+    report['linux'] = json.loads(BSP['BSP'].read_text())['revision']
     report['compiler'] = output('aarch64-linux-gnu-gcc', '--version').splitlines()[0]
     report['scope'] = 'host assembly only; runtime DTB, hardware, rootfs and OTA unverified'
     slot.mkdir()
     image = gzip.decompress((tree / 'boot' / f'vmlinuz-{REL}').read_bytes())
     (slot / 'Image').write_bytes(image)
     shutil.copyfile(dtb, slot / 'umi.dtb')
-    ramdisk(tree, work, out / 'initrd', slot / 'initramfs')
     # The existing Umi root deliberately omits the vendor module directory.
     # Keep the complete matching tree alongside the slot, never install it here.
     modules = tree / 'usr/lib/modules' / REL
-    shutil.copytree(out / 'initrd/usr/lib/modules' / REL / 'extra', modules / 'extra')
+    extra = modules / 'extra'
+    extra.mkdir()
+    for name in BSP['NAMES']:
+        shutil.copyfile(work / (name + '.ko'), extra / (name + '.ko'))
     (tree / 'lib').symlink_to('usr/lib')
     subprocess.run(['depmod', '-b', tree, REL], check=True)
+    ramdisk(tree, out / 'initrd', slot / 'initramfs')
+    report['early_modules'] = EARLY
     bundle = out / f'modules-{REL}.tar'
     with tarfile.open(bundle, 'x') as tar:
         tar.add(modules, arcname=f'usr/lib/modules/{REL}')

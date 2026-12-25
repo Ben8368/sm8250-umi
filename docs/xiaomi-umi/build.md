@@ -27,26 +27,26 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 ```
 
 构建器校验归档和驱动源文件，检查外置模块 vermagic、导入符号 CRC、设备别名及早期依赖。
-除 GCC、pinctrl、互连外，还构建 SM8250 显示、GPU 与视频时钟，Umi PM8150B 电量计、充电器，
-以及 PON/电源键子节点探测模块。PON 模块不注册 reboot-mode：c1193 的 `Module.symvers`
-不导出该接口；进入 bootloader 的 PMIC 重启原因仍需官方内核源码或可用导出符号才能接入。
+参考 DTB 须提供启用的 Umi CSOT 及 PM8150B 节点。BSP 构建包含 GCC、pinctrl、互连、显示、
+GPU 与视频时钟。充电器依赖补齐 ADC5、VBUS 和 PMIC TCPM，ADC5 沿用项目的采样修正。
+PON 使用 c1193 导出的重启 notifier，按参考 DTB 的 `mode-bootloader` 写入重启原因，并保留电源键探测。
+显示加载 ABL framebuffer 的 simpledrm 及原生 MSM DRM、CSOT 面板驱动。
 输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档、`rootfs-network-overlay.tar`
-和 audit.json；审计记录完整项目提交、`experimental-fnos-c1193` profile、BSP Linux revision
-及编译器版本。Overlay 含静态 USB NetworkManager profile；2026-12-25 的 c1193 真机复验表明，
-应用后 USB 物理接口仍重复请求 DHCP，wait-online 仍约 60 秒失败，不能视为修复。
+和 audit.json。审计记录项目提交、工作树状态、构建输入摘要、BSP Linux revision 和编译器版本。
+Overlay 保留根卷上的 NetworkManager 连接配置，更新 USB 服务、物理口自动连接约束和 15 秒启动等待上限。
+超时仍由 systemd 记录为失败。静态 USB 配置只在创建原生镜像时写入。启用 OVS 后，
+`172.16.42.1/24` 应只在 `umiusb0-ovs` 上，向主机 `172.16.42.2` 的回程也应走该接口。
+若旧包已造成地址重复，需先备份并修复物理口配置，重新解包会保留现状。
 主机包清单写入 `packages.tsv`；没有
 `dpkg-query` 时明确记录不可用，不阻断组装。
-initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
-使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
-使用另加恢复计时器的测试副本，构建器输出不含计时器。后续[无计时器复验](evidence/uboot-efi-fallback-ram-20261225.md)
-中观察到 `qcom-battery` 与 qcom-pon 绑定；PM8150B 充电器驱动虽已加载但未绑定，
-充电电源节点缺失。显示探测报 `-22`，GPU 与视频时钟绑定成功，显示时钟未绑定；
-网络仍等待失败。详见[官方 c1193 电源和网络复验](evidence/official-c1193-power-network-20261225.md)。
+initramfs 预加载板级驱动、QRTR、USB gadget、电源和显示模块。构建器由 `modprobe` 解析
+完整依赖并在 initramfs 中复查。历史结果见[电源和网络复验](evidence/official-c1193-power-network-20261225.md)。
+新候选真机验收应记录充电器及 TCPM 的绑定、电流与保护读数、电源键和 `systemctl reboot bootloader`
+往返、framebuffer 及原生 DRM 的实际画面，并分别测量有无 USB 主机时的等待及 NCM/OVS 状态。
 实验前应保留原生启动和恢复路径。
 完整模块目录需与根卷配套，现有原生镜像不保证具备该目录。使用
 [离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
-已有根卷还需配套[设备网络脚本](../../devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-network)。
-c1193 的 NCM ifname 返回模板名，旧脚本会在 DHCP 启动前退出。发布槽不会更新根卷脚本。
+已有根卷还需部署配套的网络 overlay，根卷模块目录与 overlay 均独立于槽发布。
 模块版本一致不能证明硬件可用，也不能据此启用 OTA 自动切换。
 
 ## 原生 fnOS 真机验收

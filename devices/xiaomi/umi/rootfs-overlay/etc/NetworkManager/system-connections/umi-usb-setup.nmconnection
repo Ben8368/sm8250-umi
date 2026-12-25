@@ -5,7 +5,7 @@ uuid=2b2c397a-9dae-4e23-afca-d930aa1a5df4
 type=ethernet
 interface-name=umiusb0
 autoconnect=true
-autoconnect-retries=0
+autoconnect-retries=1
 
 [ethernet]
 

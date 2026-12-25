@@ -1,0 +1,76 @@
+--- a/qcom-pon.c
++++ b/qcom-pon.c
+@@ -9,7 +9,6 @@
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/reboot.h>
+-#include <linux/reboot-mode.h>
+ #include <linux/regmap.h>
+ 
+ #define PON_SOFT_RB_SPARE		0x8f
+@@ -23,25 +22,41 @@
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	u32 baseaddr;
+-	struct reboot_mode_driver reboot_mode;
++	struct notifier_block reboot_notifier;
+ 	long reason_shift;
+ };
+ 
+-static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
+-				    unsigned int magic)
++/* c1193 exports reboot notifiers but has no reboot-mode core. */
++static int qcom_pon_reboot_notify(struct notifier_block *nb,
++				 unsigned long event, void *data)
+ {
+-	struct qcom_pon *pon = container_of
+-			(reboot, struct qcom_pon, reboot_mode);
++	struct qcom_pon *pon = container_of(nb, struct qcom_pon, reboot_notifier);
++	const char *cmd = data;
++	const char *prop;
++	u32 magic;
+ 	int ret;
+ 
++	if (event != SYS_RESTART)
++		return NOTIFY_DONE;
++	if (cmd && !strcmp(cmd, "bootloader"))
++		prop = "mode-bootloader";
++	else if (!cmd || !*cmd || !strcmp(cmd, "normal"))
++		prop = "mode-normal";
++	else
++		return NOTIFY_DONE;
++
++	if (of_property_read_u32(pon->dev->of_node, prop, &magic) ||
++	    !magic || magic > (U8_MAX >> pon->reason_shift))
++		return NOTIFY_DONE;
++
+ 	ret = regmap_update_bits(pon->regmap,
+ 				 pon->baseaddr + PON_SOFT_RB_SPARE,
+ 				 GENMASK(7, pon->reason_shift),
+ 				 magic << pon->reason_shift);
+ 	if (ret < 0)
+-		dev_err(pon->dev, "update reboot mode bits failed\n");
++		dev_err(pon->dev, "update reboot mode bits failed: %d\n", ret);
+ 
+-	return ret;
++	return NOTIFY_DONE;
+ }
+ 
+ static int qcom_pon_probe(struct platform_device *pdev)
+@@ -69,11 +84,12 @@
+ 
+ 	reason_shift = (long)of_device_get_match_data(&pdev->dev);
+ 
+-	if (reason_shift != NO_REASON_SHIFT) {
+-		pon->reboot_mode.dev = &pdev->dev;
++	if (reason_shift != NO_REASON_SHIFT &&
++	    (of_property_present(pdev->dev.of_node, "mode-bootloader") ||
++	     of_property_present(pdev->dev.of_node, "mode-normal"))) {
+ 		pon->reason_shift = reason_shift;
+-		pon->reboot_mode.write = qcom_pon_reboot_mode_write;
+-		error = devm_reboot_mode_register(&pdev->dev, &pon->reboot_mode);
++		pon->reboot_notifier.notifier_call = qcom_pon_reboot_notify;
++		error = devm_register_reboot_notifier(&pdev->dev, &pon->reboot_notifier);
+ 		if (error) {
+ 			dev_err(&pdev->dev, "can't register reboot mode\n");
+ 			return error;

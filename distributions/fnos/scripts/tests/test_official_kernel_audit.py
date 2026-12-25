@@ -47,23 +47,35 @@ class KernelAuditTests(unittest.TestCase):
         self.assertIn('SCSI_UFS_QCOM', report['umi']['early_modules'])
         self.assertIn('ARM_SMMU', report['umi']['builtin_review'])
 
-    def test_early_qrtr_and_usb_before_vendor_list(self):
+    def test_early_modules_copy_dependencies_and_retain_vendor_order(self):
         builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
-        source, dest, modules = (self.root / name for name in ('tree', 'initrd', 'modules'))
-        for name in builder['PRELOAD']:
-            file = source / 'kernel' / (name + '.ko')
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(name.encode())
+        tree, stage = (self.root / name for name in ('tree', 'initrd'))
+        base = Path('usr/lib/modules') / builder['REL']
+        dependency = Path('kernel/drivers/iio/adc/qcom-vadc-common.ko')
+        early = builder['EARLY']
+        vendor = tree / base / dependency
+        vendor.parent.mkdir(parents=True)
+        vendor.write_bytes(b'vendor module')
+        modules = stage / 'conf/modules'
+        modules.parent.mkdir(parents=True)
         modules.write_text('ath11k_pci\n')
-        builder['prepare_early_modules'](source, dest, modules)
-        names = modules.read_text().splitlines()
-        for name in ('qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm'):
-            self.assertLess(names.index(name), names.index('ath11k_pci'))
-        qrtr = dest / 'kernel/net/qrtr/qrtr.ko'
-        self.assertEqual(qrtr.read_bytes(), b'net/qrtr/qrtr')
-        qrtr.write_bytes(b'wrong')
-        with self.assertRaises(ValueError):
-            builder['prepare_early_modules'](source, dest, modules)
+
+        def resolve(_, name):
+            return [dependency] if name == 'qcom-spmi-adc5' else []
+
+        prepare = builder['prepare_early_modules']
+        with patch.dict(prepare.__globals__, module_dependencies=resolve), patch('subprocess.run'):
+            prepare(tree, stage)
+            names = modules.read_text().splitlines()
+            for name in early:
+                self.assertLess(names.index(name), names.index('ath11k_pci'))
+            self.assertLess(names.index('qcom_pmic_tcpm'), names.index('qcom_pm8150b_charger'))
+            self.assertLess(names.index('simpledrm'), names.index('msm'))
+            copy = stage / base / dependency
+            self.assertEqual(copy.read_bytes(), vendor.read_bytes())
+            copy.write_bytes(b'wrong')
+            with self.assertRaisesRegex(ValueError, 'inconsistent initrd module'):
+                prepare(tree, stage)
 
     def test_package_inventory_without_dpkg_query(self):
         inventory = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))[
@@ -73,50 +85,32 @@ class KernelAuditTests(unittest.TestCase):
         self.assertIn('NOT AVAILABLE', packages)
         self.assertEqual(status, 'unavailable: dpkg-query not installed')
 
-    def test_pwrkey_pon_module_does_not_require_unexported_reboot_mode(self):
-        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
-        source = self.root / 'qcom-pon.c'
-        source.write_text('''#include <linux/reboot-mode.h>
-struct qcom_pon {
-	struct reboot_mode_driver reboot_mode;
-	long reason_shift;
-};
-static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
-					    unsigned int magic)
-{
-	return 0;
-}
-
-static int qcom_pon_probe(struct platform_device *pdev)
-{
-	long reason_shift;
-	reason_shift = (long)of_device_get_match_data(&pdev->dev);
-
-	if (reason_shift != NO_REASON_SHIFT) {
-		devm_reboot_mode_register(&pdev->dev, &pon->reboot_mode);
-	}
-	platform_set_drvdata(pdev, pon);
-	return devm_of_platform_populate(&pdev->dev);
-}
-''')
-        builder['pwrkey_only_pon'](source)
-        text = source.read_text()
-        self.assertNotIn('reboot-mode.h', text)
-        self.assertNotIn('devm_reboot_mode_register', text)
-        self.assertIn('devm_of_platform_populate', text)
-
-    def test_network_overlay_keeps_usb_profile_static_and_bundles_files(self):
+    def test_network_overlay_preserves_existing_ovs_and_standalone_profiles(self):
         builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
         archive = self.root / 'rootfs-network-overlay.tar'
         files = builder['network_support_bundle'](archive)
         with __import__('tarfile').open(archive) as tar:
-            names = set(tar.getnames())
-            connection = tar.extractfile(
-                'etc/NetworkManager/system-connections/umi-usb-setup.nmconnection').read()
-        self.assertEqual(len(files), 5)
-        self.assertIn('usr/local/sbin/umi-usb-network', names)
-        self.assertIn(b'method=manual', connection)
-        self.assertNotIn(b'method=auto', connection)
+            self.assertEqual(set(tar.getnames()), set(files))
+            profiles = Path('etc/NetworkManager/system-connections')
+            self.assertFalse(any(profiles in Path(name).parents for name in files))
+            self.assertEqual(tar.getmember('usr/local/sbin/umi-usb-network').mode, 0o755)
+            for method in ('disabled', 'auto', 'manual'):
+                with self.subTest(method=method):
+                    target = self.root / method
+                    key = target / profiles / 'umi-usb-setup.nmconnection'
+                    key.parent.mkdir(parents=True)
+                    original = f'[ipv4]\nmethod={method}\n'
+                    if method == 'manual':
+                        original += 'address1=172.16.42.1/24\n'
+                    key.write_text(original)
+                    tar.extractall(target, filter='data')
+                    self.assertEqual(key.read_text(), original)
+            timeout = tar.extractfile(
+                'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf').read()
+            config = tar.extractfile('etc/NetworkManager/conf.d/90-umi-usb-setup.conf').read()
+        self.assertIn('usr/local/sbin/umi-usb-network', files)
+        self.assertIn(b'ExecStart=\nExecStart=/usr/bin/nm-online -s -q --timeout=15', timeout)
+        self.assertIn(b'no-auto-default+=interface-name:umiusb0', config)
 
     def test_duplicate_archive_paths_follow_last_member(self):
         builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
@@ -134,7 +128,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
         self.assertEqual(path.read_bytes(), b'last')
 
     def test_bsp_symbol_versions(self):
-        check = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))['check_versions']
+        check = runpy.run_path(str(Path(__file__).parents[1] / 'official_c1193_bsp.py'))['check_versions']
         symbols = {'driver': '0x12345678'}
         self.assertEqual(check('0x12345678 driver', symbols), 1)
         for text in ('', '0x12345678 other', '0x11111111 driver', 'malformed'):

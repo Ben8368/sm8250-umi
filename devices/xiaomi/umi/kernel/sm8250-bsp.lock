@@ -23,6 +23,15 @@
     "drivers/interconnect/qcom/sm8250.h": "6d3ab9ef87863d20fca699b715424694e7573a58ed7b3bca564ca2356eabdd17",
     "drivers/pinctrl/qcom/pinctrl-msm.h": "88663220de0bccc945349b4473213474b67d461e43850de4fcda3d6c3e50ce67",
     "drivers/pinctrl/qcom/pinctrl-sm8250.c": "882ff66af20c1052f92794ddece5bd101f137ae8a57d9d393592e058dcd394f0",
-    "drivers/power/reset/qcom-pon.c": "0a66cef8594e53fe1995c63130166cd81b6d4caadc4a8ab69960e2ef340ffbf9"
+    "drivers/power/reset/qcom-pon.c": "0a66cef8594e53fe1995c63130166cd81b6d4caadc4a8ab69960e2ef340ffbf9",
+    "drivers/iio/adc/qcom-spmi-adc5.c": "f70143e7f5cee6fe67cfed927a32d4a6b1a83979885658dc9380ab21632bff9c",
+    "drivers/regulator/qcom_usb_vbus-regulator.c": "b0f78bd8db7a57573a1e9ff31f03a1c25e78039fc4c4fc0b5802babebf96e459",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c": "952b48a562f1d774b71552216d1e26ecc41d410ebb374600adfdc747f78f9ec4",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.h": "6e4830e8e02095c48b405c6fe70a57cd50360e274cefcc5ac4fbfa86fa21be6c",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c": "52c06c7fcbfa20c2036f83e3086ca303497d615af83be64cae9e239ff7bec877",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.h": "a676cf59f73cea95c9eae6ff9463496a6811859678c3a1eff3550c1e7879416e",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy_stub.c": "0be1090dcba20604f545cf742d5ecbbd036cd11a19e8703e111a437c4975b5da",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_port.c": "813cf1e7510d8c6b5a022463d3da4ef3aab7d3f6e073194f9c87a6ac1b59ac60",
+    "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_port.h": "20b1bf0055164ea6d99ad77f0a9424e816320cf328e43871523d2984727b480f"
   }
 }
