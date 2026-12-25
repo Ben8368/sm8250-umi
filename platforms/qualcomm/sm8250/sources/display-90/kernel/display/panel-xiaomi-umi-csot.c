@@ -42,15 +42,17 @@ static int umi_csot_prepare(struct drm_panel *panel)
 	unsigned int i;
 
 	mutex_lock(&c->lock);
-	/* ACTIVE_LOW: physical high 1ms, low 1ms, high 10ms. */
+	/* ACTIVE_LOW: physical high 1ms, low 200ms, high 50ms.  Short pulses
+	 * did not reset a panel left active by the bootloader, leaving the
+	 * first prepare in sleep instead of normal display mode. */
 	ret = gpiod_direction_output(c->reset, 0);
 	if (ret)
 		goto out;
 	usleep_range(1000, 2000);
 	gpiod_set_value_cansleep(c->reset, 1);
-	usleep_range(1000, 2000);
+	msleep(200);
 	gpiod_set_value_cansleep(c->reset, 0);
-	msleep(10);
+	msleep(50);
 	ret = mipi_dsi_compression_mode(c->dsi, true);
 	if (ret < 0)
 		goto reset;

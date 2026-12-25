@@ -18,11 +18,12 @@
 输入为[锁定的 trimfs.tgz](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)、
 按[源码清单](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)保留相对路径的 Linux Stable
 源码和该机已清理运行时 DTB 的参考槽。只在 Linux 私有目录构建。需要 Python 3.11+、
-AArch64 GNU 交叉工具链、make、kmod、zstd、cpio 和 fdtget。官方头文件中的构建工具为
+AArch64 GNU 交叉工具链、make、kmod、zstd、cpio、fdtget 和 fdtput。官方头文件中的构建工具为
 ARM64，x86 主机需 QEMU binfmt 和 ARM64 sysroot。
 
 ```bash
-python3 distributions/fnos/scripts/build-umi-official.py TRIMFS LINUX REFERENCE_SLOT NEW_OUTPUT
+python3 distributions/fnos/scripts/build-umi-official.py TRIMFS LINUX REFERENCE_SLOT NEW_OUTPUT \
+  --firmware-archive FIRMWARE_TAR --firmware-sha256 FIRMWARE_SHA256
 python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --root NEW_OUTPUT/tree
 ```
 
@@ -30,7 +31,11 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 参考 DTB 须提供启用的 Umi CSOT 及 PM8150B 节点。BSP 构建包含 GCC、pinctrl、互连、显示、
 GPU 与视频时钟。充电器依赖补齐 ADC5、VBUS 和 PMIC TCPM，ADC5 沿用项目的采样修正。
 PON 使用 c1193 导出的重启 notifier，按参考 DTB 的 `mode-bootloader` 写入重启原因，并保留电源键探测。
-显示加载 ABL framebuffer 的 simpledrm 及原生 MSM DRM、CSOT 面板驱动。
+显示加载 ABL framebuffer 的 simpledrm 及原生 MSM DRM、CSOT 面板驱动；BSP 另构建 `qcom-refgen-regulator`
+并在 `msm` 前加载。构建器给参考 DTB 根节点追加 `qcom,sm8250`（供 `ubwc_config` 匹配），对 c1193
+`msm.ko` 施加 `umi_official_compat.py` 的 `FBINFO_VIRTFB` 二进制补丁，并可从校验过的固件归档注入
+`qcom/a650_sqe.fw`、`qcom/a650_gmu.bin` 和 ZAP（拒绝已在 Umi 上出现 PAS 失败的通用 ZAP 摘要）。
+CSOT 面板 reset 使用 200 ms 低脉宽和 50 ms 释放等待，以可靠复位 bootloader 留下的活动面板。
 输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档、`rootfs-network-overlay.tar`
 和 audit.json。审计记录项目提交、工作树状态、构建输入摘要、BSP Linux revision 和编译器版本。
 Overlay 保留根卷上的 NetworkManager 连接配置，更新 USB 服务、物理口自动连接约束和 15 秒启动等待上限。
@@ -40,7 +45,8 @@ Overlay 保留根卷上的 NetworkManager 连接配置，更新 USB 服务、物
 主机包清单写入 `packages.tsv`；没有
 `dpkg-query` 时明确记录不可用，不阻断组装。
 initramfs 预加载板级驱动、QRTR、USB gadget、电源和显示模块。构建器由 `modprobe` 解析
-完整依赖并在 initramfs 中复查。历史结果见[电源和网络复验](evidence/official-c1193-power-network-20261225.md)。
+完整依赖并在 initramfs 中复查。历史结果见[电源和网络复验](evidence/official-c1193-power-network-20261225.md)和
+[显示与持久启动验收](evidence/uboot-c1193-display-20261226.md)。
 新候选真机验收应记录充电器及 TCPM 的绑定、电流与保护读数、电源键和 `systemctl reboot bootloader`
 往返、framebuffer 及原生 DRM 的实际画面，并分别测量有无 USB 主机时的等待及 NCM/OVS 状态。
 实验前应保留原生启动和恢复路径。

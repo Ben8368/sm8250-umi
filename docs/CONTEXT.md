@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-13](implementation-plan.md)：[原生 USB 已恢复](xiaomi-umi/evidence/umi-usb-ovs-repair-20261226.md)，需核对模块和槽清单，修复花屏并复验 c1193 网络、充电与 PON。
+1. [WP-13](implementation-plan.md)：[c1193 显示与持久 U-Boot](xiaomi-umi/evidence/uboot-c1193-display-20261226.md) 已验证自动显示、USB/服务、充电节点绑定、PON、Boot 持久启动与 current 缺失回退；继续做跨重启回滚、成功确认、持久 EFI 变量、安装器和 OTA 内核更新/ABI。
 2. [WP-04/WP-12](implementation-plan.md)：[主备 GPT 与 RAM EFI 交接](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)已验；物理 ESP、持久安装与平台独占待验。
 3. [WP-09/WP-10](implementation-plan.md)：[WebDAV 修复](known-issues.md)已复验；新镜像冷启动、认证文件访问、FTPS 和 Docker 待验。

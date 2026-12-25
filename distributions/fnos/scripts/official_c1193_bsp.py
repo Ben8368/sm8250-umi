@@ -28,6 +28,7 @@ NAMES = {
     'qcom_fg': 'qcom,pm8150b-fg',
     'qcom_pm8150b_charger': 'qcom,pm8150b-charger',
     'qcom-spmi-adc5': 'qcom,spmi-adc5',
+    'qcom-refgen-regulator': 'qcom,sm8250-refgen-regulator',
     'qcom_usb_vbus-regulator': 'qcom,pm8150b-vbus-reg',
     'qcom_pmic_tcpm': 'qcom,pm8150b-typec',
     'panel-xiaomi-umi-csot': 'xiaomi,umi-csot',
