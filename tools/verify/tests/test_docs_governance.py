@@ -207,7 +207,7 @@ class AdrRules(FixtureCase):
 
 class CapabilityAndFactRules(FixtureCase):
     def test_invalid_status_word(self):
-        self.replace("docs/xiaomi-umi/capabilities.md", "| 已规划 |", "| 计划中 |")
+        self.replace("docs/xiaomi-umi/capabilities.md", "| 实验性 |", "| 计划中 |")
         self.assertRejected("invalid status")
 
     def test_duplicate_identifier(self):
@@ -226,26 +226,26 @@ class CapabilityAndFactRules(FixtureCase):
 
     def test_readme_fact_contradicts_capability_table(self):
         for name in dg.READMES:
-            self.replace(name, "uboot-native=planned", "uboot-native=verified-scoped")
+            self.replace(name, "uboot-native=experimental", "uboot-native=verified-scoped")
         self.assertRejected("contradicts")
 
     def test_translations_must_agree(self):
-        self.replace("README.zh-CN.md", "uboot-native=planned", "uboot-native=unsupported")
+        self.replace("README.zh-CN.md", "uboot-native=experimental", "uboot-native=unsupported")
         self.assertRejected("README facts differ for 'uboot-native'")
 
     def test_invalid_fact_value(self):
         for name in dg.READMES:
-            self.replace(name, "uboot-native=planned", "uboot-native=done")
+            self.replace(name, "uboot-native=experimental", "uboot-native=done")
         self.assertRejected("invalid fact value")
 
     def test_both_readmes_cannot_remove_the_same_fact(self):
         for name in dg.READMES:
-            self.replace(name, "<!-- fact: uboot-native=planned -->", "")
+            self.replace(name, "<!-- fact: uboot-native=experimental -->", "")
         self.assertRejected("missing required facts: uboot-native")
 
     def test_both_readmes_cannot_agree_on_an_unknown_fact(self):
         for name in dg.READMES:
-            self.replace(name, "uboot-native=planned", "uboot-naitve=planned")
+            self.replace(name, "uboot-native=experimental", "uboot-naitve=experimental")
         self.assertRejected("unknown fact ID uboot-naitve")
         self.assertRejected("missing required facts: uboot-native")
 

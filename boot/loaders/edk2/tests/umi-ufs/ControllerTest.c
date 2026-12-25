@@ -10,7 +10,7 @@ static UINT32 Registers[UMI_UFS_SIZE / 4];
 static UINT32 SmmuRegisters[SMMU_WINDOW_SIZE / 4];
 static unsigned Writes, Stuck, Lane, UicFailure, RejectRoute, RejectBypass, MatchEnables;
 static unsigned QcomQuirk, RetainCbndx, RejectTranslated, RejectCbar, RejectSecondRoute, RejectSctlr;
-static unsigned StuckCbar;
+static unsigned StuckCbar, ContextWrites;
 static unsigned StuckTransferList;
 static UINTN StuckCbarAddress = SMMU_BASE + SMMU_PAGE_SIZE + 12;
 EFI_GUID gEfiDevicePathProtocolGuid, gEdkiiUfsHcPlatformProtocolGuid, gEdkiiUfsHostControllerProtocolGuid;
@@ -24,6 +24,9 @@ VOID MmioWrite8(UINTN a, UINT8 v) { (void)a; (void)v; Writes++; }
 VOID MmioWrite16(UINTN a, uint16_t v) { (void)a; (void)v; Writes++; }
 VOID MmioWrite32(UINTN a, UINT32 v) {
   if (a >= SMMU_BASE && a < SMMU_BASE + SMMU_WINDOW_SIZE) {
+    if (a == SMMU_BASE + (4 + 3) * SMMU_PAGE_SIZE || a == SMMU_BASE + SMMU_PAGE_SIZE + 12) {
+      ContextWrites++;
+    }
     if (a >= SMMU_BASE + SMMU_SMR && a < SMMU_BASE + SMMU_S2CR && (v & 0x80000000U)) MatchEnables++;
     if (RejectSecondRoute && a == SMMU_BASE + SMMU_SMR + 4 && (v & 0x80000000U)) return;
     if (RejectCbar && a == SMMU_BASE + SMMU_PAGE_SIZE + 12 && v == 0x10000U) return;
@@ -190,8 +193,12 @@ int main(void) {
     SmmuRegisters[SMMU_SMR / 4] = SmmuRegisters[(SMMU_SMR + 4) / 4] = 0;
     SmmuRegisters[SMMU_S2CR / 4] = SmmuRegisters[(SMMU_S2CR + 4) / 4] = 0x20000U;
     SmmuRegisters[(SMMU_PAGE_SIZE + 12) / 4] = 0x100FFU;
-    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = SctlrOrig;
+    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = SctlrOrig | BIT0;
     QcomQuirk = 1;
+    ContextWrites = 0;
+    assert(!UmiUfsAcquireIdentity() && !mContextPrepared && mRouteCount == 0);
+    assert(ContextWrites == 0);
+    SmmuRegisters[(4 + 3) * SMMU_PAGE_SIZE / 4] = SctlrOrig;
     SmmuRegisters[SMMU_ID1 / 4] |= 1U << 31;
     assert(!UmiUfsAcquireIdentity() && !mContextPrepared);
     SmmuRegisters[SMMU_ID1 / 4] &= ~(1U << 31);

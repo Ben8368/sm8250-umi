@@ -1,0 +1,27 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/gregkh/linux/ea5adf2e9e933a41805de530979d773340ee0cc0/drivers/interconnect/qcom/sm8250.c",
+    "sha256": "a8e8219be89e6e88c5cccf4207431a5d727678f614cc750e78fed4da08ce0c22",
+    "license": "GPL-2.0"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/gregkh/linux/ea5adf2e9e933a41805de530979d773340ee0cc0/drivers/regulator/qcom-rpmh-regulator.c",
+    "sha256": "d84f56d2bf77ff1cc50dc8f20574d5edfe86596a6af30b5ec41c05b8660b96a9",
+    "license": "GPL-2.0"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/gregkh/linux/ea5adf2e9e933a41805de530979d773340ee0cc0/drivers/clk/qcom/gcc-sm8250.c",
+    "sha256": "b3b3865de3a297f906d5562a720d8d304538cef3c8d3703dee026cfd6dba06c8",
+    "license": "GPL-2.0-only"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/gregkh/linux/ea5adf2e9e933a41805de530979d773340ee0cc0/drivers/ufs/host/ufs-qcom.c",
+    "sha256": "3ecc69c8cedeee638a7750930b66db6f8bdf7fd549e5c55a23f3b90ae6a5fa59",
+    "license": "GPL-2.0-only"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/gregkh/linux/ea5adf2e9e933a41805de530979d773340ee0cc0/drivers/clk/qcom/clk-rpmh.c",
+    "sha256": "0b2d46ee26b9b32e4573317f85b9a62a905b31377333355a21b0068dfd97f603",
+    "license": "GPL-2.0"
+  }
+]

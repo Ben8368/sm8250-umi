@@ -155,6 +155,53 @@ The default launcher accepts the read-only Umi RAM device. Booting the real
 root requires an authorized temporary boot and compatible kernel modules.
 No fnOS userland is distributed with the repository.
 
+#### Boot-contained fnOS candidate
+
+The experimental host packer can place EDK2, the EFI kernel and initramfs
+in one Android v2 Boot image. It uses the existing Boot partition and a
+read-only 80 MiB RAM FAT. No physical ESP or GPT change is needed.
+The firmware build must match the exact native Boot input and root UUID.
+Build without the UFS handoff adapter, SMMU survey or ESP selector.
+The following Linux commands assume a fresh, pinned UEFI source clone and
+an already built native fnOS Boot image. Set the input variables to the
+verified artifacts and their recorded values.
+
+```bash
+UMI_EFI_RUNTIME_RESET=1 \
+UMI_EFI_FNOS_BOOT="$FNOS_BOOT" \
+UMI_EFI_FNOS_SHA256="$FNOS_BOOT_SHA256" \
+UMI_EFI_FNOS_ROOT_UUID="$FNOS_ROOT_UUID" \
+  boot/loaders/edk2/build-linux-ram-experiment.sh "$NEW_UEFI_SOURCE" "$NEW_BUILD"
+
+args=("$NEW_BUILD" "$NEW_CANDIDATE"
+      --fnos-boot "$FNOS_BOOT" --fnos-boot-sha256 "$FNOS_BOOT_SHA256"
+      --fnos-root-uuid "$FNOS_ROOT_UUID" --boot-capacity-mib 128
+      --dtbo "$DTBO_IMAGE")
+python3 boot/loaders/edk2/package-fnos-boot.py "${args[@]}"
+python3 boot/loaders/edk2/package-fnos-boot.py "${args[@]}" --verify-only
+```
+
+Set the capacity to the intended Boot partition size. The 128 MiB example
+is the size recorded for the reference device. The output directory contains
+`boot.img`, `manifest.json` and `SHA256SUMS`. The packer checks firmware
+build identities, payload bytes, FAT readback, Android section layout and
+capacity. The outer boot DTB is taken from the verified native Boot image,
+so it can carry the Umi DTBO symbols. The upstream firmware DTB remains
+checked against its build lock. Both packaging and readback require the installed
+or intended DTBO image. The packer runs `check-installed-dtbo.py` against all
+entries and the exact outer DTB with `--protect-live`, and records the DTBO and
+checker digests in the manifest. Use the DTBO matching the intended device.
+The host needs `dtc`, `fdtget`, `fdtput` and `fdtoverlay` in addition to the FAT
+tools. The hashes provide integrity checks, not a signature.
+
+For a kernel update, first build the native Boot image with the matching
+kernel, initramfs and root UUID, then build fresh matching EDK2 firmware and
+package the pair. The EFI launcher binds the payload and command line at
+firmware build time. The current OTA tooling does not automatically install
+these candidates. Boot-only installation, cold boot, recovery and an
+authorized OTA commit need separate validation. Existing RAM probes and
+their wrappers remain temporary experiments.
+
 For the experimental ESP launcher, set `UMI_EFI_FNOS_ESP_UUID` at build time and
 pass the same `--fnos-esp-uuid` to packaging. `package-fnos-esp.py` creates a new
 local GPT disk image with a FAT32 ESP and verifies its contents. The launcher

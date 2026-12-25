@@ -1,0 +1,53 @@
+--- a/arch/arm/mach-snapdragon/board.c
++++ b/arch/arm/mach-snapdragon/board.c
+@@ -400,7 +400,6 @@
+ 	u32 status = 0, fdt_status = 0;
+ 	phys_addr_t addr;
+ 	struct fdt_header *fdt_blob = (struct fdt_header *)gd->fdt_blob;
+-	int ret;
+ 
+ 	/* We need to be fairly conservative here as we support boards with just 1G of TOTAL RAM */
+ 	status |= !lmb_alloc(SZ_128M, &addr) ?
+@@ -455,13 +454,6 @@
+ 
+ 	qcom_show_boot_context();
+ 
+-	if (IS_ENABLED(CONFIG_SCSI)) {
+-		/* Scan for SCSI devices */
+-		ret = scsi_scan_new(false);
+-		if (ret)
+-			debug("Failed to scan SCSI devices: %d\n", ret);
+-	}
+-
+ 	/* Configure the dfu_string for capsule updates */
+ 	qcom_configure_capsule_updates();
+ 
+--- a/drivers/scsi/scsi.c
++++ b/drivers/scsi/scsi.c
+@@ -236,7 +236,7 @@
+  * scsi_write
+  */
+ 
+-static ulong scsi_write(struct udevice *dev, lbaint_t blknr, lbaint_t blkcnt,
++static __maybe_unused ulong scsi_write(struct udevice *dev, lbaint_t blknr, lbaint_t blkcnt,
+ 			const void *buffer)
+ {
+ 	struct blk_desc *block_dev = dev_get_uclass_plat(dev);
+@@ -292,7 +292,7 @@
+ /*******************************************************************************
+  * scsi_erase
+  */
+-static ulong scsi_erase(struct udevice *dev, lbaint_t blknr, lbaint_t blkcnt)
++static __maybe_unused ulong scsi_erase(struct udevice *dev, lbaint_t blknr, lbaint_t blkcnt)
+ {
+ 	struct blk_desc *block_dev = dev_get_uclass_plat(dev);
+ 	struct udevice *bdev = dev->parent;
+@@ -702,8 +702,6 @@
+ 
+ static const struct blk_ops scsi_blk_ops = {
+ 	.read	= scsi_read,
+-	.write	= scsi_write,
+-	.erase  = scsi_erase,
+ #if IS_ENABLED(CONFIG_BOUNCE_BUFFER)
+ 	.buffer_aligned	= scsi_buffer_aligned,
+ #endif	/* CONFIG_BOUNCE_BUFFER */

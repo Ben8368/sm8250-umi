@@ -7,7 +7,7 @@
 | Linux Stable 6.18.y 与小米 ABL（Android Boot v2） | 仅在限定硬件和历史构建上验证；每个新构建需单独验收 <!-- fact: abl-linux-boot=verified-scoped --> |
 | fnOS ARM64（基于 Debian） | 用经核验的官方归档离线组装 Btrfs 原生镜像；据官方 ISO 元数据为 [Debian 13 基础](docs/xiaomi-umi/uefi/official-arm-iso-audit.md)；真机结果限于某个历史构建 <!-- fact: fnos-native-image=verified-scoped --> |
 | EDK2 / UEFI | 实验性诊断 <!-- fact: edk2-diagnostics=experimental -->。Umi CSOT 已从 RAM FAT 经 EFI 启动到 Linux 探针 PID 1，仍属实验性，fnOS 经 EFI 启动待测 <!-- fact: uefi-linux-boot=experimental --> |
-| U-Boot | 已规划，未集成 <!-- fact: uboot-native=planned --> |
+| U-Boot | 实验性 Umi Btrfs 与 EFI 启动，固定配置写入 Boot 后重启已验证 <!-- fact: uboot-native=experimental --> |
 | Debian / Ubuntu | 不单独出镜像：fnOS ARM64 即 Debian 系路径 <!-- fact: debian-ubuntu=unsupported --> |
 
 当前状态、证据等级与边界各有唯一位置：[能力表](docs/xiaomi-umi/capabilities.md)、[项目上下文](docs/CONTEXT.md)、[质量规则](docs/QUALITY.md)。本页不跟踪构建或发布状态。

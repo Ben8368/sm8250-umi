@@ -1,0 +1,8 @@
+{
+  "upstream": "u-boot/u-boot",
+  "revision": "904d52b8cc8ae5e7983fc2a328a1fde200702c93",
+  "url": "https://codeload.github.com/u-boot/u-boot/tar.gz/904d52b8cc8ae5e7983fc2a328a1fde200702c93",
+  "sha256": "7113571813f7f8cfb9aa923c1845299311f4fcee04816fc1af68331f49d0050d",
+  "license": "GPL-2.0-or-later with per-file terms",
+  "profile": "umi-csot-usb-acm"
+}

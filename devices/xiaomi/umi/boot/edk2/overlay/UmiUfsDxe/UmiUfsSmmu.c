@@ -102,6 +102,12 @@ UmiUfsPrepareContext (UINT32 Id, UINT32 Count)
   Cba2r = MmioRead32 (SMMU_BASE + SMMU_PAGE_SIZE + SMMU_CBA2R + Bank * 4);
   DEBUG ((DEBUG_ERROR, "UmiUfs: bank %u SCTLR=%08x CBAR=%08x CBA2R=%08x ID2=%08x\n",
           Bank, Sctlr, Cbar, Cba2r, MmioRead32 (SMMU_BASE + SMMU_ID2)));
+  // Reject enabled translation before saving or modifying the bank. Other
+  // firmware bits can remain set with SCTLR.M clear.
+  if ((Sctlr & BIT0) != 0) {
+    DEBUG ((DEBUG_ERROR, "UmiUfs: context bank %u translation enabled SCTLR=%08x\n", Bank, Sctlr));
+    return FALSE;
+  }
   if (!UmiSmmuBankLooksIdle (Cbar)) {
     DEBUG ((DEBUG_ERROR, "UmiUfs: reserved context bank %u CBAR does not look idle\n", Bank));
     return FALSE;

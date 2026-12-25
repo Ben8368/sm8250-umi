@@ -8,6 +8,9 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-24 | [Umi U-Boot 串口与 UFS 探测](../xiaomi-umi/evidence/uboot-serial-ufs-20261224.md) | ABL 临时启动和 USB ACM 交互，UFS 链路失败及复位脚对照 |
+| 2026-12-25 | [Umi U-Boot V6 Btrfs 只读验收](../xiaomi-umi/evidence/uboot-btrfs-v6-20261225.md) | 真机目录与文件读取、离线 CRC32 对照 |
+| 2026-12-25 | [Umi U-Boot EFI 与持久启动](../xiaomi-umi/evidence/uboot-efi-persistent-20261225.md) | Zstd 读取、EFI 应用、Linux 交接与固定配置重启 |
 | 2026-12-24 | [Umi 主备 GPT 真机校验](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) | 物理 UFS 双表比对、DMA 停止与同次 RAM EFI 交接 |
 | 2026-12-24 | [Umi 4 KiB ESP 主机回读](../xiaomi-umi/evidence/uefi-esp-4kn-20261224.md) | GPT、FAT32、双扇区规格 QEMU EFI 交付 |
 | 2026-12-24 | [bank 73 独占与交还复核](research/2026-12-24-umi-bank73-handoff.md) | DXE 可见路由、Linux 采样与主机故障注入 |
@@ -52,6 +55,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-25 | [Umi Boot 内置 fnOS](../xiaomi-umi/evidence/uefi-boot-contained-20261225.md) | 候选构建通过，真机启动未达到 fnOS 判据 |
+| 2026-12-25 | [Umi Boot 对照与 DTB 复核](../xiaomi-umi/evidence/uefi-boot-control-20261225.md) | 对照启动位置未知，原生 DTB 的主机覆盖检查通过 |
 | 2026-12-24 | [Umi SMMU v2 与 QRTR 复测](../xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md) | 两份 CRC 通过，USB、SSH、HTTP 恢复，等待网络超时 |
 | 2026-12-24 | [Umi fnOS 登录与 OVS 重试](../xiaomi-umi/evidence/uefi-survey-v2-20261224-retry.md) | 第四张照片与串口记录，多用户目标已到达，网络仍异常 |
 | 2026-12-24 | [Umi SMMU v2 启动后续](../xiaomi-umi/evidence/uefi-survey-v2-20261224-followup.md) | 三张照片与同次串口回放，确认 OVS 启动超时 |

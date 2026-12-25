@@ -23,4 +23,4 @@ Renovate proposes OpenZFS tags from stable GitHub Releases and FFmpeg tags from 
 
 Use [the source staging entry point](../../tools/source/fetch.sh) with `openzfs` or `ffmpeg` and a new destination before an offline build. For packaged kernels, set `UMI_ZFS_ARCHIVE` or place the locked filename in `UMI_BASE_INPUT_DIR`. Hosted CI fetches the source explicitly when no cached inputs are configured. For offline native image builds, set `UMI_FFMPEG_ARCHIVE` to the staged file.
 
-Future U-Boot locks will use the same fields under the owning boot layer once an upstream and build path are approved. U-Boot remains planned as described in [PRODUCT](../PRODUCT.md).
+The [Umi serial diagnostic](../../boot/loaders/u-boot/README.md) pins a [U-Boot archive](../../boot/loaders/u-boot/source-lock.json) for local experiments. GPL-2.0+ and per-file terms apply. Native support remains planned under [PRODUCT](../PRODUCT.md).

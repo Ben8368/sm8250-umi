@@ -34,3 +34,5 @@ platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0079-scsi-ufs-qcom-enable-a
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0080-sched-fair-skip-misfit-load-when-dst-cannot-help.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-6.18/0081-sched-fair-skip-active-balance-for-dequeued-task.patch whitespace=-space-before-tab,-blank-at-eol
 platforms/qualcomm/sm8250/kernel/patches/sm8250-7.3/upstream/*.patch whitespace=-space-before-tab,-blank-at-eol
+# U-Boot patches preserve upstream unified-diff context indentation.
+boot/loaders/u-boot/*.patch whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof

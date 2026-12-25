@@ -49,6 +49,10 @@
 
 ### 需要更换 Umi 内核时
 
+实验性 EDK2 路径可将内核和 initramfs 封装进 Boot 镜像，无需独立 ESP。
+内核变更时须在主机重建匹配的固件并生成[候选镜像](../../boot/loaders/edk2/README.md#boot-contained-fnos-candidate)。
+现有 OTA 工具尚未提交此类镜像，冷启动与恢复验收仍待完成。
+
 1. **预检和暂存。** 核对 Umi/profile、实际分区身份和容量、根 UUID、供电、空间及现装 DTBO。按项目要求完成原厂 DTBO 预检。如果设备安装过随完整包提供的 LineageOS DTBO，额外确认现装来源、实际摘要和活动索引，验证候选 DTB overlay。先读出本机旧 Boot，记录长度、分区容量和 SHA-256，并在机外复读备份。以受信任的固定模板和同一构建的输入组装 ABL v2 Boot，使用本机现有根 UUID，并验证加载窗口、cmdline、initramfs fstab、Btrfs、模块及镜像字节。旧模板用于组装，实际旧 Boot 用于恢复。[Boot 配对](../../distributions/fnos/scripts/build-boot-pair.sh) · [initramfs 生成](../../distributions/fnos/scripts/build-initramfs.sh) · [ABL 打包](../../distributions/fnos/scripts/build-boot.sh)
 2. **提交。** 模块保留旧版与候选版，避免相同 release 名称互相覆盖。先验证官方事务成功、包管理一致并且重启可控，再由独立提交器仅写入经核验的唯一 `boot`，刷新并按候选长度回读比对 SHA-256。包维护脚本负责暂存，Boot 写权限限定到经验证的单个节点。分区提交需明确授权。事务状态保留前后摘要和当前步骤，重启或重试先根据实读摘要和包状态继续或转入恢复。匹配旧摘要仍需检查用户态是否已改动，两个摘要均不匹配时停止自动提交。[板级定义](../../devices/xiaomi/umi/board.yaml) · [安装预检](../flash-acceptance.md)
 3. **首启和救援。** 核对实际运行的内核、模块、根与数据卷、ACL、健康检查和官方界面，再确认事务。小米 10 按单 Boot 设计，参考机 Fastboot 记录 `boot` 为 128 MiB、`dtbo` 为 32 MiB，另有 128 MiB 独立 `recovery`。单 Boot 掉电可能导致系统无法启动。首版通过电脑进入 ABL Fastboot 恢复机外旧 Boot，并在需要时从经验证的维护环境恢复配套系统、模块和已迁移的数据库或卷元数据。RAM Recovery 当前覆盖 USB 摘要和特定布局的只读 GPT 检查，独立恢复入口与受限写入有待实机验证。[分区预检记录](evidence/ota-20261202/README.md) · [Recovery 现有能力](../../devices/xiaomi/umi/boot/abl/recovery/protocol.go)

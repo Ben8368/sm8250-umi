@@ -120,14 +120,21 @@ def verify_esp(fat, files, sector_size, pack):
                 struct.unpack_from('<II', bpb, 28) != (start, size // sector_size)):
             raise ValueError('FAT geometry differs from the ESP layout')
         reserved, copies = struct.unpack_from('<HB', bpb, 14)
-        table_size, = struct.unpack_from('<I', bpb, 36)
+        table_size, flags = struct.unpack_from('<IH', bpb, 36)
         backup, = struct.unpack_from('<H', bpb, 50)
-        if (not 0 < backup < reserved or copies != 2 or not table_size or
-                size // sector_size - reserved - copies * table_size < 65525):
+        clusters = size // sector_size - reserved - copies * table_size
+        # Each data cluster and the two reserved entries need a 32-bit slot.
+        if (not 0 < backup < reserved or copies != 2 or flags & 0x80 or
+                clusters < 65525 or table_size * sector_size < (clusters + 2) * 4):
             raise ValueError('invalid FAT32 geometry')
         stream.seek(backup * sector_size)
         if stream.read(sector_size) != bpb:
             raise ValueError('FAT32 backup boot sector mismatch')
+        stream.seek(reserved * sector_size)
+        length = table_size * sector_size
+        table = stream.read(length)
+        if len(table) != length or stream.read(length) != table:
+            raise ValueError('FAT32 allocation table copies differ or are truncated')
     pack['verify_fat'](fat, files, expected_size=size)
 
 
