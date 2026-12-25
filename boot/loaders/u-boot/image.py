@@ -79,8 +79,15 @@ def check_tree():
     require([prop(fb, key, "u") for key in ("width", "height")] == ["1080", "2340"], fb)
 
 
-def check_payload(payload):
+def check_payload(payload, persistent_env=None):
     require(payload[56:60] == b"ARM\x64", "missing ARM64 Image header")
+    if persistent_env:
+        env = [line for line in persistent_env.read_bytes().splitlines()
+               if line and not line.startswith(b"#")]
+        require(b"\0".join(env) + b"\0" in payload, "unexpected persistent environment")
+        require(b"bootcmd=run serial_gadget; run umi_efi_persist" in env
+                and b"bootdelay=3" in env, "wrong persistent startup")
+        return
     env = Path(__file__).with_name("umi.env").read_bytes().splitlines()
     require(b"\0".join(env) + b"\0" in payload, "unexpected compiled environment")
     require(b"bootcmd=run serial_gadget" in env and b"bootdelay=-2" in env, "wrong startup")
@@ -93,6 +100,7 @@ def main():
     parser.add_argument("packer")
     parser.add_argument("donor", type=Path)
     parser.add_argument("--pack", action="store_true")
+    parser.add_argument("--persistent-env", type=Path)
     args = parser.parse_args()
     tools = runpy.run_path(args.packer)
     header, _, _, donor_tree = tools["split_boot"](args.donor.read_bytes())
@@ -102,7 +110,7 @@ def main():
     check_tree()
     check_ufs()
     payload = Path("src/u-boot-nodtb.bin").read_bytes()
-    check_payload(payload)
+    check_payload(payload, args.persistent_env)
     tree = Path("umi.dtb").read_bytes()
     # ABL v2 expects both gzip streams. No OS or donor initramfs is included.
     kernel = gzip.compress(payload, mtime=0)

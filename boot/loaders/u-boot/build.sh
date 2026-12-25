@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0+
-# Umi CSOT RAM diagnostic only. No device operations.
+# Umi CSOT experimental images. No device operations.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -11,13 +11,22 @@ field() {
     python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$lock" "$1"
 }
 commit=$(field revision)
-if [[ $# != 4 ]]; then
-    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR" >&2
+if [[ $# != 4 && $# != 5 && $# != 6 ]]; then
+    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR [diagnostic|efi-lab|efi-persistent SLOT_ENV]" >&2
     exit 2
 fi
+profile=${5:-diagnostic}
+case "$profile" in
+    diagnostic|efi-lab) [[ $# == 4 || $# == 5 ]] || exit 2 ;;
+    efi-persistent) [[ $# == 6 ]] || exit 2 ;;
+    *) echo "unknown U-Boot profile: $profile" >&2; exit 2 ;;
+esac
 archive=$(realpath "$1")
 donor=$(realpath "$2")
 dtbo=$(realpath "$3")
+if [[ $profile == efi-persistent ]]; then
+    slot_env=$(realpath "$6")
+fi
 mkdir "$4"
 out=$(realpath "$4")
 cd "$out"
@@ -36,9 +45,22 @@ patch -p1 --fuzz=0 < "$here/umi.patch"
 patch -p1 --fuzz=0 < "$here/ufs-icc.patch"
 patch -p1 --fuzz=0 < "$here/ufs-link.patch"
 patch -p1 --fuzz=0 < "$here/ufs-ref-readonly.patch"
+if [[ $profile == efi-lab || $profile == efi-persistent ]]; then
+    patch -p1 --fuzz=0 < "$here/efi-path-readonly.patch"
+fi
 cp "$here/sm8250-ufs.c" drivers/interconnect/qcom/
 cp "$here"/umi.{config,env} board/qualcomm/
-make qcom_defconfig qcom-phone.config umi.config
+if [[ $profile == efi-lab || $profile == efi-persistent ]]; then
+    cp "$here/efi-lab.config" board/qualcomm/
+    if [[ $profile == efi-persistent ]]; then
+        python3 "$here/make-persistent-env.py" "$slot_env" board/qualcomm/umi.env
+    else
+        cat "$here/umi.env" "$here/efi-lab.env" > board/qualcomm/umi.env
+    fi
+    make qcom_defconfig qcom-phone.config umi.config efi-lab.config
+else
+    make qcom_defconfig qcom-phone.config umi.config
+fi
 make -j"$(nproc)" u-boot-nodtb.bin
 cp .config "$out/umi.config.resolved"
 for option in INTERCONNECT_QCOM_RPMH DM_REGULATOR_QCOM_RPMH CLK_QCOM_RPMH USB_FUNCTION_ACM USB_DWC3_GADGET CMD_UFS CMD_SCSI CMD_PART UFS_QCOM \
@@ -47,9 +69,9 @@ for option in INTERCONNECT_QCOM_RPMH DM_REGULATOR_QCOM_RPMH CLK_QCOM_RPMH USB_FU
     grep -qx "CONFIG_$option=y" .config || { echo "missing $option"; exit 1; }
 done
 for option in USB_FUNCTION_MASS_STORAGE USB_FUNCTION_FASTBOOT CMD_USB_MASS_STORAGE \
-              FASTBOOT CMD_FASTBOOT CMD_DFU DFU EFI_LOADER BOOTSTD CMD_SAVEENV \
+              FASTBOOT CMD_FASTBOOT CMD_DFU DFU BOOTSTD CMD_SAVEENV \
               BOOT_RETRY USE_PREBOOT CMD_BOOTMENU CMD_GPT MMC FAT_WRITE FAT_RENAME \
-              CMD_EXT4_WRITE EXT4_WRITE CMD_BOOTI; do
+              CMD_EXT4_WRITE EXT4_WRITE; do
     if grep -qx "CONFIG_$option=y" .config; then
         echo "unexpected $option" >&2
         exit 1
@@ -60,7 +82,22 @@ grep -q 'qnoc_sm8250_ufs$' "$out/symbols" || { echo "missing SM8250 ICC driver";
 for symbol in btrfs_probe do_ls do_load _u_boot_list_2_cmd_2_crc32 _u_boot_list_2_cmd_2_btrsubvol; do
     grep -q " ${symbol}$" "$out/symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
-if grep -E ' (scsi_write|scsi_erase|do_ums|do_fastboot|do_bootefi|do_booti)(\.|$)' "$out/symbols"; then
+if [[ $profile == efi-lab || $profile == efi-persistent ]]; then
+    for option in EFI_LOADER EFI_BINARY_EXEC EFI_BOOTMGR EFI_LOAD_FILE2_INITRD \
+                  EFI_VARIABLE_NO_STORE CMD_BOOTEFI CMD_BOOTEFI_BINARY CMD_BOOTEFI_BOOTMGR \
+                  CMD_BOOTI CMD_HASH HASH_VERIFY SHA256 CMD_FDT CMD_ITEST HUSH_PARSER CMD_EFIDEBUG; do
+        grep -qx "CONFIG_$option=y" .config || { echo "missing $option" >&2; exit 1; }
+    done
+    grep -q ' do_bootefi$' "$out/symbols" || { echo "missing bootefi" >&2; exit 1; }
+else
+    for option in EFI_LOADER CMD_BOOTI; do
+        if grep -qx "CONFIG_$option=y" .config; then
+            echo "unexpected $option" >&2
+            exit 1
+        fi
+    done
+fi
+if grep -E ' (scsi_write|scsi_erase|do_ums|do_fastboot)(\.|$)' "$out/symbols"; then
     exit 1
 fi
 
@@ -84,10 +121,17 @@ python3 "$here/image.py" "$packer" "$donor"
 python3 "$board/kernel/scripts/abl-display.py" raw.dtb umi.dtb \
     "$platform/sources/display-90/kernel/umi-csot-dtbo-targets.txt" donor.dtb
 python3 "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" all umi.dtb --protect-live
-python3 "$here/image.py" "$packer" "$donor" --pack
+if [[ $profile == efi-persistent ]]; then
+    python3 "$here/image.py" "$packer" "$donor" --pack --persistent-env "$out/src/board/qualcomm/umi.env"
+else
+    python3 "$here/image.py" "$packer" "$donor" --pack
+fi
 dpkg-query -W > packages.tsv
 sha256sum "$archive" "$donor" "$dtbo" "$lock" "$here"/*.{config,env,patch,sh,py,c} "$dts"/sm8250-xiaomi-umi-{csot.dts,common.dtsi} \
     "$packer" "$board/kernel/scripts/abl-display.py" "$board/boot/abl/tools/check-installed-dtbo.py" \
     "$platform/sources/display-90/kernel/umi-csot-dtbo-targets.txt" src/u-boot-nodtb.bin \
     umi.config.resolved umi.dtb packages.tsv umi-serial.img > SHA256SUMS
+if [[ $profile == efi-persistent ]]; then
+    sha256sum "$slot_env" src/board/qualcomm/umi.env >> SHA256SUMS
+fi
 sha256sum -c SHA256SUMS

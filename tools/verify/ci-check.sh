@@ -41,6 +41,7 @@ python3 -B boot/loaders/edk2/test-fnos-efi-payload.py
 python3 -B boot/loaders/edk2/test-fnos-boot.py
 python3 -B boot/loaders/edk2/test-fnos-esp.py
 python3 -B boot/loaders/edk2/test-umi-ufs.py
+python3 -B boot/loaders/u-boot/test-prepare-slot.py
 bash distributions/fnos/scripts/tests/test_kernel_patches.sh
 bash distributions/fnos/scripts/tests/test-serial-enrollment.sh
 bash distributions/fnos/scripts/tests/test-charge-limit.sh
