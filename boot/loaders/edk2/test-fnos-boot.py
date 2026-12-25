@@ -44,12 +44,13 @@ def template(shim, fd, dtb):
     return bytes(header) + b"".join(p + bytes(-len(p) % 4096) for p in (kernel, fat, dtb))
 
 
-def build_fixture(root):
+def build_fixture(root, native_dtb=None):
     boot = root / "native.img"
     cmd = f"console=tty0 root=UUID={ROOT} rootfstype=btrfs rootflags=subvolid=5 rootwait"
     pack = FIXTURES["PACK"]
     header, kernel, initrd, _ = pack["split_boot"](FIXTURES["fixture"](cmd))
-    native_dtb = b"\xd0\x0d\xfe\xed" + struct.pack(">I", 40) + bytes(32)
+    if native_dtb is None:
+        native_dtb = b"\xd0\x0d\xfe\xed" + struct.pack(">I", 40) + bytes(32)
     boot.write_bytes(pack["pack_boot"](header, kernel, initrd, native_dtb, cmd.encode()))
     native_sha = sha256(boot.read_bytes()).hexdigest()
     image, initrd, _ = PACKAGE["NATIVE"]["payload"](boot, native_sha, ROOT)
@@ -93,7 +94,32 @@ def write_sums(build):
     (build / "SHA256SUMS").write_text("".join(entries), encoding="utf-8")
 
 
+def dtbo_fixture(target="/abl_ovf"):
+    def compile_tree(source):
+        return subprocess.run(["dtc", "-q", "-@", "-I", "dts", "-O", "dtb"],
+                              input=source.encode(), capture_output=True, check=True).stdout
+
+    base = compile_tree('/dts-v1/; / { quarantine: abl_ovf { status = "disabled"; }; live { status = "okay"; }; };')
+    overlay = compile_tree('/dts-v1/; /plugin/; / { fragment@0 { target-path = "' + target +
+                           '"; __overlay__ { test-value = <1>; }; }; };')
+    table = struct.pack(">8I", 0xd7b7ab1e, 64 + len(overlay), 32, 32, 1, 32, 4096, 0)
+    table += struct.pack(">8I", len(overlay), 64, 0, 0, 0, 0, 0, 0) + overlay
+    return base, table
+
+
 class EmbeddedBootTest(unittest.TestCase):
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ("dtc", "fdtget", "fdtput", "fdtoverlay")),
+                         "requires device-tree-compiler")
+    def test_dtbo_preflight(self):
+        base, table = dtbo_fixture()
+        result = PACKAGE["preflight_dtbo"](table, base)
+        self.assertEqual(result["dtbo_sha256"], sha256(table).hexdigest())
+        self.assertEqual(result["dtbo_index"], "all")
+        _, unsafe = dtbo_fixture("/live")
+        for invalid in (b"invalid", table[:-1], unsafe):
+            with self.assertRaisesRegex(ValueError, "DTBO preflight failed"):
+                PACKAGE["preflight_dtbo"](invalid, base)
+
     def test_wrap_and_reject_changes(self):
         shim, fd = firmware()
         dtb = b"\xd0\x0d\xfe\xed" + struct.pack(">I", 40) + bytes(32)
@@ -145,18 +171,25 @@ class EmbeddedBootTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PACKAGE["check_capacity"](bytes(1024**2 + 1), 1)
 
-    @unittest.skipUnless(all(shutil.which(tool) for tool in ("mkfs.fat", "fsck.fat", "mcopy", "mmd")),
-                         "requires dosfstools and mtools")
+    @unittest.skipUnless(all(shutil.which(tool) for tool in
+                             ("mkfs.fat", "fsck.fat", "mcopy", "mmd", "dtc", "fdtget", "fdtput", "fdtoverlay")),
+                         "requires dosfstools, mtools and device-tree-compiler")
     def test_cli_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            build, boot, digest, *_ = build_fixture(root)
+            base, table = dtbo_fixture()
+            dtbo = root / "dtbo.img"
+            dtbo.write_bytes(table)
+            build, boot, digest, *_ = build_fixture(root, base)
             output = root / "candidate"
             command = [sys.executable, "-B", str(HERE / "package-fnos-boot.py"), str(build), str(output),
                        "--fnos-boot", str(boot), "--fnos-boot-sha256", digest,
-                       "--fnos-root-uuid", ROOT, "--boot-capacity-mib", "128"]
+                       "--fnos-root-uuid", ROOT, "--boot-capacity-mib", "128", "--dtbo", str(dtbo)]
             subprocess.run(command, check=True)
             subprocess.run([*command, "--verify-only"], check=True)
+            dtbo.write_bytes(b"invalid")
+            self.assertNotEqual(subprocess.run([*command, "--verify-only"], capture_output=True).returncode, 0)
+            dtbo.write_bytes(table)
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
             manifest = output / "manifest.json"
             original = manifest.read_bytes()

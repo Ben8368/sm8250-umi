@@ -175,7 +175,8 @@ UMI_EFI_FNOS_ROOT_UUID="$FNOS_ROOT_UUID" \
 
 args=("$NEW_BUILD" "$NEW_CANDIDATE"
       --fnos-boot "$FNOS_BOOT" --fnos-boot-sha256 "$FNOS_BOOT_SHA256"
-      --fnos-root-uuid "$FNOS_ROOT_UUID" --boot-capacity-mib 128)
+      --fnos-root-uuid "$FNOS_ROOT_UUID" --boot-capacity-mib 128
+      --dtbo "$DTBO_IMAGE")
 python3 boot/loaders/edk2/package-fnos-boot.py "${args[@]}"
 python3 boot/loaders/edk2/package-fnos-boot.py "${args[@]}" --verify-only
 ```
@@ -186,10 +187,12 @@ is the size recorded for the reference device. The output directory contains
 build identities, payload bytes, FAT readback, Android section layout and
 capacity. The outer boot DTB is taken from the verified native Boot image,
 so it can carry the Umi DTBO symbols. The upstream firmware DTB remains
-checked against its build lock. Before a handset test, run the project's
-`check-installed-dtbo.py` against the extracted outer DTB and the installed
-DTBO index with `--protect-live`. The hashes provide integrity checks, not a
-signature.
+checked against its build lock. Both packaging and readback require the installed
+or intended DTBO image. The packer runs `check-installed-dtbo.py` against all
+entries and the exact outer DTB with `--protect-live`, and records the DTBO and
+checker digests in the manifest. Use the DTBO matching the intended device.
+The host needs `dtc`, `fdtget`, `fdtput` and `fdtoverlay` in addition to the FAT
+tools. The hashes provide integrity checks, not a signature.
 
 For a kernel update, first build the native Boot image with the matching
 kernel, initramfs and root UUID, then build fresh matching EDK2 firmware and

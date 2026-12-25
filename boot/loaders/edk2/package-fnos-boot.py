@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import struct
 import subprocess
+import sys
 import tempfile
 
 
@@ -17,6 +18,7 @@ WRAPPER = runpy.run_path(str(HERE / "package-ram-experiment.py"))
 SECTIONS = runpy.run_path(str(HERE / "package-dtb-control.py"))["sections"]
 NATIVE = PACK["NATIVE"]
 RECORDED = PACK["GENERIC"]["recorded_file"]
+DTBO_CHECK = HERE.parents[2] / "devices/xiaomi/umi/boot/abl/tools/check-installed-dtbo.py"
 TEMPLATE = "Mu-umiLinux-v2-4096-abl-addresses.img"
 BASE_LAYOUT = WRAPPER["ABL_CONTROL"]
 BOOT_LAYOUT = WRAPPER["Layout"]("embedded-fnos", 2, 4096, 0, 0x6100000)
@@ -24,6 +26,21 @@ BOOT_LAYOUT = WRAPPER["Layout"]("embedded-fnos", 2, 4096, 0, 0x6100000)
 
 def digest(data):
     return sha256(data).hexdigest()
+
+
+def preflight_dtbo(table, boot_dtb):
+    """Check every overlay against the exact outer DTB used in the candidate."""
+    with tempfile.TemporaryDirectory(prefix="umi-fnos-dtbo-") as tmp:
+        table_path, base_path = Path(tmp) / "dtbo.img", Path(tmp) / "boot.dtb"
+        table_path.write_bytes(table)
+        base_path.write_bytes(boot_dtb)
+        result = subprocess.run([sys.executable, "-B", str(DTBO_CHECK), str(table_path),
+                                 "all", str(base_path), "--protect-live"],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"DTBO preflight failed: {result.stderr.strip()}")
+    return {"dtbo_sha256": digest(table), "dtbo_index": "all", "dtbo_protect_live": True,
+            "dtbo_checker_sha256": digest(DTBO_CHECK.read_bytes())}
 
 
 def wrap(template, fat, shim, fd, template_dtb, boot_dtb):
@@ -105,12 +122,14 @@ def main():
     parser.add_argument("--fnos-boot", type=Path, required=True)
     parser.add_argument("--fnos-boot-sha256", required=True)
     parser.add_argument("--fnos-root-uuid", required=True)
+    parser.add_argument("--dtbo", type=Path, required=True, help="installed or intended Android DTBO image")
     parser.add_argument("--boot-capacity-mib", type=int, required=True, help="planned Boot partition capacity")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     try:
         files, parts, metadata = inputs(args.build, args.fnos_boot, args.fnos_boot_sha256, args.fnos_root_uuid)
         template, shim, fd, dtb, boot_dtb = parts
+        metadata.update(preflight_dtbo(args.dtbo.read_bytes(), boot_dtb))
         with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
             work = Path(tmp)
             fat_path = work / "boot.fat"
