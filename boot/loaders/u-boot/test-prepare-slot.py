@@ -104,6 +104,48 @@ class SlotTest(unittest.TestCase):
                 publish(root, target, ROOT)
             self.assertEqual(previous.read_bytes(), old)
 
+    @unittest.skipUnless(os.name == 'posix', 'Linux filesystem operations')
+    def test_interrupted_publication_preserves_previous_fallback(self):
+        module = runpy.run_path(str(HERE / 'publish-slot.py'))
+        publish = module['publish']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / '.umi-boot'
+            for name, payload in (('first', b'first'), ('second', b'second'),
+                                  ('third', b'third')):
+                source = root / name
+                source.mkdir()
+                boot = root / f'{name}.img'
+                data = fixture()
+                boot.write_bytes(data)
+                files, meta = SLOT['prepare'](boot, sha256(data).hexdigest(), ROOT)
+                files['initramfs'] = payload
+                meta['files'] = {key: {'size': len(value), 'sha256': sha256(value).hexdigest()}
+                                 for key, value in files.items()}
+                for key, value in files.items():
+                    (source / key).write_bytes(value)
+                (source / 'boot.json').write_text(json.dumps(meta))
+            first = publish(root / 'first', target, ROOT)
+            second = publish(root / 'second', target, ROOT)
+            retained_fallback = (target / 'previous.bin').read_bytes()
+            replace = module['replace']
+
+            def interrupt_previous(path, data):
+                if path.name == 'previous.bin':
+                    raise OSError('simulated interruption')
+                replace(path, data)
+
+            publish_globals = publish.__globals__
+            publish_globals['replace'] = interrupt_previous
+            try:
+                with self.assertRaisesRegex(OSError, 'simulated interruption'):
+                    publish(root / 'third', target, ROOT)
+            finally:
+                publish_globals['replace'] = replace
+            self.assertEqual((target / 'previous.bin').read_bytes(), retained_fallback)
+            self.assertEqual((target / 'current.bin').read_bytes(), module['record'](
+                root / 'third', ROOT))
+
     def test_persistent_environment(self):
         fields = [f'umi_{name}_{field}={value}' for name in ('image', 'initrd', 'dtb')
                   for field, value in (('size', '0x1000'), ('sha', 'a' * 64))]

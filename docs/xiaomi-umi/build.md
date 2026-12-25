@@ -27,7 +27,9 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 ```
 
 构建器校验归档和驱动源文件，检查外置模块 vermagic、导入符号 CRC、设备别名及早期依赖。
-输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档和 audit.json。
+输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档和 audit.json；审计记录完整项目
+提交、`experimental-fnos-c1193` profile、BSP Linux revision 及编译器版本。主机包清单写入
+`packages.tsv`；没有 `dpkg-query` 时明确记录不可用，不阻断组装。
 initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
 使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
 使用另加恢复计时器的测试副本，构建器输出不含计时器。后续[无计时器复验](evidence/uboot-efi-fallback-ram-20261225.md)

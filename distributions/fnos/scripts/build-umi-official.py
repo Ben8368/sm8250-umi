@@ -31,6 +31,14 @@ def output(*cmd):
     return subprocess.check_output(cmd, text=True).strip()
 
 
+def package_inventory():
+    package_query = shutil.which('dpkg-query')
+    if package_query:
+        return subprocess.check_output([package_query, '-W'], text=True), 'captured'
+    return ('# NOT AVAILABLE: dpkg-query is not installed on the build host\n',
+            'unavailable: dpkg-query not installed')
+
+
 def extract(archive, tree):
     lock = tomllib.loads(ISO.read_text())['source']
     if archive.stat().st_size != lock['trimfs_bytes'] or sha(archive) != lock['trimfs_sha256']:
@@ -178,6 +186,8 @@ def main():
         raise ValueError('expected a Umi runtime DTB')
     tree, work, slot = out / 'tree', out / 'bsp', out / 'slot'
     report = extract(args.trimfs, tree)
+    report['project_revision'] = output('git', '-C', REPO, 'rev-parse', 'HEAD')
+    report['profile'] = 'experimental-fnos-c1193'
     report['bsp'] = build(args.linux, tree, work)
     report['linux'] = json.loads(BSP.read_text())['revision']
     report['compiler'] = output('aarch64-linux-gnu-gcc', '--version').splitlines()[0]
@@ -202,8 +212,9 @@ def main():
     (slot / 'boot.json').write_text(json.dumps(meta, indent=2) + '\n')
     report['slot_digest'] = SLOTS['record'](slot, root)[-32:].hex()
     report['payload'] = files
+    packages, report['package_inventory'] = package_inventory()
+    (out / 'packages.tsv').write_text(packages)
     (out / 'audit.json').write_text(json.dumps(report, indent=2) + '\n')
-    (out / 'packages.tsv').write_text(output('dpkg-query', '-W') + '\n')
     print('Prepared experimental slot:', slot)
 
 

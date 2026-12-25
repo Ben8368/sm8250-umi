@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 TOOL = Path(__file__).resolve().parents[4] / 'tools/verify/official-kernel-audit.py'
@@ -62,6 +63,14 @@ class KernelAuditTests(unittest.TestCase):
         qrtr.write_bytes(b'wrong')
         with self.assertRaises(ValueError):
             builder['prepare_early_modules'](source, dest, modules)
+
+    def test_package_inventory_without_dpkg_query(self):
+        inventory = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))[
+            'package_inventory']
+        with patch('shutil.which', return_value=None):
+            packages, status = inventory()
+        self.assertIn('NOT AVAILABLE', packages)
+        self.assertEqual(status, 'unavailable: dpkg-query not installed')
 
     def test_bsp_symbol_versions(self):
         check = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))['check_versions']

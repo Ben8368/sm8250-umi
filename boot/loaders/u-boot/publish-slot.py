@@ -98,6 +98,9 @@ def publish(source, target, root):
                     shutil.rmtree(stage)
         if record(new, root) != expected:
             raise ValueError('existing slot does not match')
+        # A retry may find a slot directory left by an interrupted rename.
+        # Persist that entry before exposing it through a boot pointer.
+        sync_dir(kernels)
         if current.exists():
             old = current.read_bytes()
             prior = kernels / old[-32:].hex()
@@ -105,8 +108,12 @@ def publish(source, target, root):
                 raise ValueError('corrupt current slot')
             if old == expected:
                 return new
+            # Activate the complete new slot first. Until this is durable, keep
+            # the old previous pointer as the operator's independent fallback.
+            replace(current, expected)
             replace(target / 'previous.bin', old)
-        replace(current, expected)
+        else:
+            replace(current, expected)
         return new
     finally:
         os.close(lock)
