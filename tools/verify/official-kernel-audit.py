@@ -13,6 +13,43 @@ import tarfile
 
 CONFIG = ('ARM64', 'MODULES', 'MODVERSIONS', 'MODULE_SIG', 'MODULE_SIG_FORCE',
           'MODULE_SIG_ALL', 'MODULE_SIG_HASH', 'EFI', 'EFI_STUB', 'CC_VERSION_TEXT')
+BUILTIN = ('ARM64', 'ARCH_QCOM', 'EFI', 'EFI_STUB', 'BLK_DEV_INITRD', 'RD_ZSTD',
+           'ARM_SMMU', 'ARM_SMMU_QCOM', 'QCOM_SCM', 'QCOM_COMMAND_DB', 'QCOM_RPMH',
+           'QCOM_RPMHPD', 'REGULATOR_QCOM_RPMH', 'COMMON_CLK_QCOM', 'PINCTRL_MSM',
+           'INTERCONNECT_QCOM_RPMH', 'QCOM_CLK_RPMH', 'QCOM_PDC')
+DRIVERS = ('SM_GCC_8250', 'PINCTRL_SM8250', 'INTERCONNECT_QCOM_SM8250',
+           'PHY_QCOM_QMP_UFS', 'SCSI_UFS_QCOM', 'SCSI_UFSHCD_PLATFORM',
+           'SCSI_UFSHCD', 'SCSI', 'BLK_DEV_SD', 'BTRFS_FS')
+CONFIG += BUILTIN + DRIVERS + ('TRIMAFS2_FS', 'SM_DISPCC_8250', 'SM_GPUCC_8250',
+                               'SM_VIDEOCC_8250', 'USB_DWC3_QCOM')
+
+
+def umi_config(config):
+    return {
+        'builtin_review': [k for k in BUILTIN if config.get(k) != 'y'],
+        'driver_gaps': [k for k in DRIVERS if config.get(k) not in ('m', 'y')],
+        'early_modules': [k for k in DRIVERS if config.get(k) == 'm'],
+        'scope': 'config-only; no module, DTB, runtime or OTA acceptance',
+    }
+
+
+def audit_tree(root, release):
+    headers = root / 'usr/src' / ('linux-headers-' + release)
+    files = {'config': root / 'boot' / ('config-' + release),
+             'image': root / 'boot' / ('vmlinuz-' + release),
+             'initrd': root / 'boot' / ('initrd.img-' + release),
+             'symvers': headers / 'Module.symvers',
+             'release': headers / 'include/config/kernel.release',
+             'ufs': root / 'usr/lib/modules' / release / 'kernel/drivers/ufs/host/ufs-qcom.ko'}
+    hashes = {key: file_sha(p) for key, p in files.items()
+              if p.is_file() and p.resolve().is_relative_to(root.resolve()) and p.stat().st_size}
+    missing = sorted(files.keys() - hashes.keys())
+    if 'release' in hashes and files['release'].read_text().strip() != release:
+        missing.append('mismatched headers')
+    config = config_values(files['config'].read_bytes()) if 'config' in hashes else {}
+    return dict(schema=1, target_release=release, sha256=hashes, config=config,
+                umi=umi_config(config), missing=missing,
+                status='incomplete' if missing else 'tree-inventory-collected')
 
 
 def sha(data):
@@ -107,6 +144,7 @@ def audit(release, debs, ota_log):
     missing = [f'need {name}.deb' for name, role in packages.items() if role not in entries]
     if 'image' in entries:
         config = entries['image'].get('config', {})
+        report['umi'] = umi_config(config)
         for key in ('ARM64', 'MODULES'):
             if config.get(key) != 'y':
                 missing.append(f'need CONFIG_{key}=y')
@@ -133,11 +171,17 @@ def audit(release, debs, ota_log):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', required=True, help='exact OTA kernel release')
+    parser.add_argument('--root', type=Path, help='offline, extracted fnOS kernel tree')
     parser.add_argument('--ota-log', type=Path, help='optional trim-update transaction log')
     parser.add_argument('deb', type=Path, nargs='*', help='archived image, headers and modules DEBs')
     args = parser.parse_args()
+    if not re.fullmatch(r'[0-9][a-zA-Z0-9.+_-]*', args.release):
+        parser.error('invalid kernel release')
+    if args.root and (args.deb or args.ota_log):
+        parser.error('use --root separately from DEBs and OTA logs')
     try:
-        report = audit(args.release, args.deb, args.ota_log)
+        report = (audit_tree(args.root, args.release) if args.root else
+                  audit(args.release, args.deb, args.ota_log))
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         parser.exit(1, f'audit failed: {exc}\n')
     print(json.dumps(report, indent=2, sort_keys=True))

@@ -105,8 +105,36 @@ bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img \
 
 该镜像将单槽大小、摘要和启动参数固化在 Boot 中，使用板级分配的 RAM
 地址。当前实验固定选择 `scsi 0:22`，对应验收机的 userdata。更换布局、
-内核或根 UUID 需要重建镜像。运行时槽配置、更新与自动回滚尚未实现。
+内核或根 UUID 需要重建该固定配置镜像。
 真机结果见[验收记录](../../../docs/xiaomi-umi/evidence/uboot-efi-persistent-20261225.md)。
+
+## efi-slots
+
+实验配置使用 SCSI 0 上标为 userdata 的 Btrfs 分区，要求分区名唯一。
+在 Linux 上用已核对的槽目录和离线根卷 UUID 准备文件，输出目录的父目录需已存在。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img NEW_BUILD efi-slots
+python3 boot/loaders/u-boot/publish-slot.py PREPARED_SLOT OFFLINE_ROOT/.umi-boot ROOT_UUID
+```
+
+发布器以目录锁串行化操作，在同一文件系统内暂存、同步并按内容摘要命名目录。
+再次发布不同内容时，先保留旧清单为 previous，再原子替换 current。
+发布器不安装模块、不迁移旧布局、不删除历史版本。只用于可信离线目录。
+每个清单为 184 字节，依次为 UMISLOT1、36 字节小写根 UUID、Image/initramfs/umi.dtb
+各自的 4 字节大端长度和 32 字节 SHA-256，最后为前 152 字节的 SHA-256。
+固件按这一摘要定位 kernels 下的目录。清单不接受命令、地址、路径或内核参数。
+摘要只能检测损坏，不能认证发布者。
+
+默认先尝试 current，失败或 EFI 返回后启动 ACM 诊断入口。已完成扫描时可在
+串口运行 `run umi_previous`。启动挂死、断电和用户态失败没有自动回滚。
+主机复测使用锁定源码的 sandbox_defconfig，在 cmd/ 下与构建脚本相同地编入
+umi-slot.c，启用 FS_BTRFS、CMD_BTRFS、ZSTD、LIB_UUID、CMD_HASH、HASH_VERIFY、
+CMD_ITEST、EFI_PARTITION。需要 sgdisk、mkfs.btrfs 和 dd。
+
+```bash
+python3 boot/loaders/u-boot/test-efi-slots.py SANDBOX_BUILD NEW_TEST_DIR
+```
 
 ## Zstd extent 主机测试
 

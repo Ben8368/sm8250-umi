@@ -12,6 +12,31 @@
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
 - `Build Umi kernel` 默认 profile 为 `csot`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
 
+## c1193
+
+实验用途为锁定 ISO 中已安装系统的官方内核。安装器、其他 OTA 内核和常规原生构建另行处理。
+输入为[锁定的 trimfs.tgz](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)、
+按[源码清单](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)保留相对路径的 Linux Stable
+源码和该机已清理运行时 DTB 的参考槽。只在 Linux 私有目录构建。需要 Python 3.11+、
+AArch64 GNU 交叉工具链、make、kmod、zstd、cpio 和 fdtget。官方头文件中的构建工具为
+ARM64，x86 主机需 QEMU binfmt 和 ARM64 sysroot。
+
+```bash
+python3 distributions/fnos/scripts/build-umi-official.py TRIMFS LINUX REFERENCE_SLOT NEW_OUTPUT
+python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --root NEW_OUTPUT/tree
+```
+
+构建器校验归档和驱动源文件，检查外置模块 vermagic、导入符号 CRC、设备别名及早期依赖。
+输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档和 audit.json。
+initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
+使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
+使用另加恢复计时器的测试副本，构建器输出不含计时器。
+完整模块目录需与根卷配套，现有原生镜像不保证具备该目录。使用
+[离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
+已有根卷还需配套[设备网络脚本](../../devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-network)。
+c1193 的 NCM ifname 返回模板名，旧脚本会在 DHCP 启动前退出。发布槽不会更新根卷脚本。
+模块版本一致不能证明硬件可用，也不能据此启用 OTA 自动切换。
+
 ## 原生 fnOS 真机验收
 
 推荐本地编译后用 `native-local-debug` 组装。也可使用 `Build Umi kernel` 的候选包，随后执行 `native-debug` 或 `native-acceptance`。构建和 CI 不写设备。

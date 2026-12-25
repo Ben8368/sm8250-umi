@@ -7,9 +7,9 @@
                             ↓
 userdata（Btrfs）
 ├── /.umi-boot/
-│   ├── current/  Image、initramfs、umi.dtb、启动配置
-│   ├── previous/ Image、initramfs、umi.dtb、启动配置
-│   └── 启动状态与配置
+│   ├── current.bin   当前启动清单
+│   ├── previous.bin  上一个启动清单
+│   └── kernels/<摘要>/  Image、initramfs、umi.dtb、boot.json
 ├── /lib/modules/
 └── fnOS 根文件系统
 ```
@@ -46,14 +46,15 @@ EFI Secure Boot、认证变量与完整规范符合性均未验收。
 实验镜像已写入 Boot 并重启成功，随后恢复原 Boot。
 哈希校验提供完整性检查，启动配置的可信来源和签名策略仍需设计。
 
-文件更新、多内核选择及自动回滚均为目标能力，尚未实现。实验镜像把单槽
-大小、摘要和启动参数固化在 U-Boot，尚未从磁盘读取启动配置。U-Boot 不自动
+固定配置镜像把单槽大小、摘要和启动参数固化在 U-Boot。
+[efi-slots 实验](../../boot/loaders/u-boot/README.md#efi-slots)另用磁盘清单，
+只读装载 current 或手动选择 previous。U-Boot 不自动
 写盘或保存环境变量。EFI 应用及内存中的 BootOrder 加载已实测，持久变量、
 通用自动发现和 GRUB 集成仍待验证或实现。
 
 ## 更新与恢复
 
-更新器应由 Linux 负责，将新内核、匹配的 initramfs、DTB 与模块写入
+Linux 离线发布工具只更新启动文件和两个清单。完整更新器还需将新内核、匹配的 initramfs、DTB 与模块写入
 独立暂存位置，校验后同步文件和目录，再原子切换槽位配置。保留上一版本的
 `/lib/modules/<版本>`，直到回滚窗口结束。断电、空间不足和并发更新
 需要测试。fnOS OTA 与 U-Boot 更新器的兼容性需单独验证。

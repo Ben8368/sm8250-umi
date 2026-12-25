@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Test host slot preparation using synthetic Android v2 images."""
 import gzip
+import json
+import os
 from hashlib import sha256
 from pathlib import Path
 import runpy
@@ -35,6 +37,42 @@ def fixture():
 
 
 class SlotTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'Linux filesystem operations')
+    def test_publication(self):
+        publish = runpy.run_path(str(HERE / 'publish-slot.py'))['publish']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            boot, target = root / 'boot.img', root / '.umi-boot'
+            data = fixture()
+            boot.write_bytes(data)
+            files, meta = SLOT['prepare'](boot, sha256(data).hexdigest(), ROOT)
+            for name, value in files.items():
+                (root / name).write_bytes(value)
+            (root / 'boot.json').write_text(json.dumps(meta))
+            current, previous = target / 'current.bin', target / 'previous.bin'
+            with self.assertRaises(ValueError):
+                publish(root, target, 'aaaaaaaa-1234-5678-9abc-123456789abc')
+            first = publish(root, target, ROOT)
+            old = current.read_bytes()
+            self.assertEqual(len(old), 184)
+            self.assertEqual(old[-32:].hex(), first.name)
+            self.assertEqual(sha256(old[:-32]).digest(), old[-32:])
+            self.assertFalse(previous.exists())
+            (root / 'initramfs').write_bytes(b'next')
+            with self.assertRaises(ValueError):
+                publish(root, target, ROOT)
+            self.assertEqual(current.read_bytes(), old)
+            meta['files']['initramfs'] = dict(size=4, sha256=sha256(b'next').hexdigest())
+            (root / 'boot.json').write_text(json.dumps(meta))
+            new = publish(root, target, ROOT)
+            self.assertNotEqual(new, first)
+            self.assertEqual(publish(root, target, ROOT), new)
+            self.assertEqual(previous.read_bytes(), old)
+            current.write_bytes(b'truncated')
+            with self.assertRaises(ValueError):
+                publish(root, target, ROOT)
+            self.assertEqual(previous.read_bytes(), old)
+
     def test_persistent_environment(self):
         fields = [f'umi_{name}_{field}={value}' for name in ('image', 'initrd', 'dtb')
                   for field, value in (('size', '0x1000'), ('sha', 'a' * 64))]

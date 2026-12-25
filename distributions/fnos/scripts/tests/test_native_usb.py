@@ -19,6 +19,32 @@ spec.loader.exec_module(capture)
 
 
 class NativeUsbTests(unittest.TestCase):
+    def test_ncm_template_requires_umi_controller(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "controller/gadget").mkdir(parents=True)
+            (root / "other/gadget").mkdir(parents=True)
+            (root / "host_addr").write_bytes(b"02:00:00:00:00:01\n")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace("/sys/class/udc/a600000.usb/device", str(root / "controller"))
+            script = script.replace("exec /usr/sbin/dnsmasq", "echo dnsmasq")
+            for name, controller, expected in (
+                    ("umiusb%d", "controller", True), ("umiusb%d", "other", False),
+                    ("umiusb%d", None, False), ("umiusb1", "controller", False),
+                    ("usb%d", "controller", False)):
+                with self.subTest(name=name, controller=controller):
+                    (root / "ifname").write_text(name + "\n")
+                    device = root / "device"
+                    device.unlink(missing_ok=True)
+                    if controller:
+                        device.symlink_to(root / controller / "gadget", target_is_directory=True)
+                    run = subprocess.run(["bash", "-c", "ip() { return 0; }\n" + script],
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode == 0, expected, run.stderr)
+                    self.assertEqual("--dhcp-host=02:00:00:00:00:01,172.16.42.2" in run.stdout, expected)
+
     def test_setup_activation_respects_ovs_and_vendor_profiles(self):
         script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,23 @@
+{
+  "version": "6.18.18",
+  "revision": "3318f10fa28986dc5767444de585e00369c4ace3",
+  "upstream": "gregkh/linux",
+  "license": "GPL-2.0-only; see SPDX in each Linux source",
+  "files": {
+    "drivers/clk/qcom/clk-alpha-pll.h": "a650f336e91466e15a8ac1809e574826081522cf12cc37e7970b84eb9fa02fdc",
+    "drivers/clk/qcom/clk-branch.h": "d1cdd6eda43aaf475916c3e429ed70f83786b63a2cf1037d2639abf159b6519a",
+    "drivers/clk/qcom/clk-rcg.h": "128e149a3f94d356a16e294e0ba406452e2a47af0443396cc2ff078da7731e1d",
+    "drivers/clk/qcom/clk-regmap-divider.h": "a7dad4fcf36cd4dae19aa712636456a053a7c8c04f6bc70283bbb23e563341ff",
+    "drivers/clk/qcom/clk-regmap.h": "3c8dab9af916ecc46ed515533eb2535222a2ecd172cb9f0abfcbe16ca726735a",
+    "drivers/clk/qcom/common.h": "f704afff1e85ec09ae681f8402e179411e744d57045a0c9737a287cf667d0b1e",
+    "drivers/clk/qcom/gcc-sm8250.c": "b3b3865de3a297f906d5562a720d8d304538cef3c8d3703dee026cfd6dba06c8",
+    "drivers/clk/qcom/gdsc.h": "354adcd7878a7cdeae9fc892df19f3b8b11bcfea494893f126692a0b2d5a1df1",
+    "drivers/clk/qcom/reset.h": "ee4ae7a90e5e3544ffa5335ad96511cee659bad16f09f1fa9fc28f1d10db06a3",
+    "drivers/interconnect/qcom/bcm-voter.h": "cab0337de2a9f282f390b380e196bf9974c79825fd70d29279fe48e20aeafb1e",
+    "drivers/interconnect/qcom/icc-rpmh.h": "03f6fad34cb2786e56e72e5e50cf66941265d20ea8a2c5e2320a466465defb78",
+    "drivers/interconnect/qcom/sm8250.c": "0e85cca349649dc92bd0183e19c586837b36b6d5184019314a2fd731e4d3051a",
+    "drivers/interconnect/qcom/sm8250.h": "6d3ab9ef87863d20fca699b715424694e7573a58ed7b3bca564ca2356eabdd17",
+    "drivers/pinctrl/qcom/pinctrl-msm.h": "88663220de0bccc945349b4473213474b67d461e43850de4fcda3d6c3e50ce67",
+    "drivers/pinctrl/qcom/pinctrl-sm8250.c": "882ff66af20c1052f92794ddece5bd101f137ae8a57d9d393592e058dcd394f0"
+  }
+}

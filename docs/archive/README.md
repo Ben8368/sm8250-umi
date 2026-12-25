@@ -11,6 +11,7 @@
 | 2026-12-24 | [Umi U-Boot 串口与 UFS 探测](../xiaomi-umi/evidence/uboot-serial-ufs-20261224.md) | ABL 临时启动和 USB ACM 交互，UFS 链路失败及复位脚对照 |
 | 2026-12-25 | [Umi U-Boot V6 Btrfs 只读验收](../xiaomi-umi/evidence/uboot-btrfs-v6-20261225.md) | 真机目录与文件读取、离线 CRC32 对照 |
 | 2026-12-25 | [Umi U-Boot EFI 与持久启动](../xiaomi-umi/evidence/uboot-efi-persistent-20261225.md) | Zstd 读取、EFI 应用、Linux 交接与固定配置重启 |
+| 2026-12-25 | [Umi U-Boot 动态槽 RAM 验收](../xiaomi-umi/evidence/uboot-efi-slots-20261225.md) | 7.3.10 与官方 c1193 交接、早期驱动、fnOS 多用户模式和 USB 网络 |
 | 2026-12-25 | [U-Boot UFS PHY 供电所有权复验](../xiaomi-umi/evidence/uboot-regulator-rollback-20261225.md) | 真机 RAM 启动、预启供电 vote 与 UFS/Btrfs 只读摘要 |
 | 2026-12-25 | [U-Boot UFS PHY regulator 故障注入](../xiaomi-umi/evidence/uboot-regulator-fault-injection-20261225.md) | 真机第二路 regulator 注入错误、首路新增 vote unwind 与 fnOS 恢复 |
 | 2026-12-24 | [Umi 主备 GPT 真机校验](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) | 物理 UFS 双表比对、DMA 停止与同次 RAM EFI 交接 |

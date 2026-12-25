@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import json
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,6 +31,45 @@ class KernelAuditTests(unittest.TestCase):
         report = json.loads(proc.stdout)
         self.assertEqual(report['ota_transaction']['reported_success'], [f'linux-image-{RELEASE}'])
         self.assertEqual(len(report['missing']), 3)
+
+    def test_tree_inventory_reports_gaps_separately(self):
+        (self.root / 'boot').mkdir()
+        (self.root / 'boot' / ('config-' + RELEASE)).write_text(
+            'CONFIG_SM_GCC_8250=y\n# CONFIG_PINCTRL_SM8250 is not set\nCONFIG_SCSI_UFS_QCOM=m\n')
+        proc = self.run_tool('--root', self.root)
+        self.assertEqual(proc.returncode, 2)
+        report = json.loads(proc.stdout)
+        self.assertIn('symvers', report['missing'])
+        self.assertIn('PINCTRL_SM8250', report['umi']['driver_gaps'])
+        self.assertNotIn('SM_GCC_8250', report['umi']['driver_gaps'])
+        self.assertIn('SCSI_UFS_QCOM', report['umi']['early_modules'])
+        self.assertIn('ARM_SMMU', report['umi']['builtin_review'])
+
+    def test_early_qrtr_and_usb_before_vendor_list(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        source, dest, modules = (self.root / name for name in ('tree', 'initrd', 'modules'))
+        for name in builder['PRELOAD']:
+            file = source / 'kernel' / (name + '.ko')
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(name.encode())
+        modules.write_text('ath11k_pci\n')
+        builder['prepare_early_modules'](source, dest, modules)
+        names = modules.read_text().splitlines()
+        for name in ('qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm'):
+            self.assertLess(names.index(name), names.index('ath11k_pci'))
+        qrtr = dest / 'kernel/net/qrtr/qrtr.ko'
+        self.assertEqual(qrtr.read_bytes(), b'net/qrtr/qrtr')
+        qrtr.write_bytes(b'wrong')
+        with self.assertRaises(ValueError):
+            builder['prepare_early_modules'](source, dest, modules)
+
+    def test_bsp_symbol_versions(self):
+        check = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))['check_versions']
+        symbols = {'driver': '0x12345678'}
+        self.assertEqual(check('0x12345678 driver', symbols), 1)
+        for text in ('', '0x12345678 other', '0x11111111 driver', 'malformed'):
+            with self.assertRaises(ValueError):
+                check(text, symbols)
 
     def deb(self, prefix, files, arch='arm64'):
         name = prefix + RELEASE
