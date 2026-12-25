@@ -12,6 +12,7 @@
 | 2026-12-25 | [Umi U-Boot V6 Btrfs 只读验收](../xiaomi-umi/evidence/uboot-btrfs-v6-20261225.md) | 真机目录与文件读取、离线 CRC32 对照 |
 | 2026-12-25 | [Umi U-Boot EFI 与持久启动](../xiaomi-umi/evidence/uboot-efi-persistent-20261225.md) | Zstd 读取、EFI 应用、Linux 交接与固定配置重启 |
 | 2026-12-25 | [U-Boot UFS PHY 供电所有权复验](../xiaomi-umi/evidence/uboot-regulator-rollback-20261225.md) | 真机 RAM 启动、预启供电 vote 与 UFS/Btrfs 只读摘要 |
+| 2026-12-25 | [U-Boot UFS PHY regulator 故障注入](../xiaomi-umi/evidence/uboot-regulator-fault-injection-20261225.md) | 真机第二路 regulator 注入错误、首路新增 vote unwind 与 fnOS 恢复 |
 | 2026-12-24 | [Umi 主备 GPT 真机校验](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) | 物理 UFS 双表比对、DMA 停止与同次 RAM EFI 交接 |
 | 2026-12-24 | [Umi 4 KiB ESP 主机回读](../xiaomi-umi/evidence/uefi-esp-4kn-20261224.md) | GPT、FAT32、双扇区规格 QEMU EFI 交付 |
 | 2026-12-24 | [bank 73 独占与交还复核](research/2026-12-24-umi-bank73-handoff.md) | DXE 可见路由、Linux 采样与主机故障注入 |
