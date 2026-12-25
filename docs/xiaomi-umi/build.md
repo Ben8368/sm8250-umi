@@ -32,13 +32,17 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 不导出该接口；进入 bootloader 的 PMIC 重启原因仍需官方内核源码或可用导出符号才能接入。
 输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档、`rootfs-network-overlay.tar`
 和 audit.json；审计记录完整项目提交、`experimental-fnos-c1193` profile、BSP Linux revision
-及编译器版本。Overlay 含静态 USB NetworkManager profile，旧根卷在启动此候选前需先应用它，
-避免设备侧 DHCP 客户端与 USB DHCP 服务并行。主机包清单写入 `packages.tsv`；没有
+及编译器版本。Overlay 含静态 USB NetworkManager profile；2026-12-25 的 c1193 真机复验表明，
+应用后 USB 物理接口仍重复请求 DHCP，wait-online 仍约 60 秒失败，不能视为修复。
+主机包清单写入 `packages.tsv`；没有
 `dpkg-query` 时明确记录不可用，不阻断组装。
 initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
 使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
 使用另加恢复计时器的测试副本，构建器输出不含计时器。后续[无计时器复验](evidence/uboot-efi-fallback-ram-20261225.md)
-中未见电池和充电电源节点，也未发现 qcom-pon 绑定。实验前应保留原生启动和恢复路径。
+中观察到 `qcom-battery` 与 qcom-pon 绑定；PM8150B 充电器驱动虽已加载但未绑定，
+充电电源节点缺失。显示探测报 `-22`，GPU 与视频时钟绑定成功，显示时钟未绑定；
+网络仍等待失败。详见[官方 c1193 电源和网络复验](evidence/official-c1193-power-network-20261225.md)。
+实验前应保留原生启动和恢复路径。
 完整模块目录需与根卷配套，现有原生镜像不保证具备该目录。使用
 [离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
 已有根卷还需配套[设备网络脚本](../../devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-network)。

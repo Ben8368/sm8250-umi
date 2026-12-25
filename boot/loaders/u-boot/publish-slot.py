@@ -62,6 +62,34 @@ def replace(path, data):
             tmp.unlink(missing_ok=True)
 
 
+def manifest_slot(data, kernels, root, label):
+    if len(data) != 184:
+        raise ValueError(f'corrupt {label} slot manifest')
+    slot = kernels / data[-32:].hex()
+    if slot.is_symlink() or record(slot, root) != data:
+        raise ValueError(f'corrupt {label} slot')
+    return slot
+
+
+def recover_pending(target, kernels, root):
+    pending = target / 'pending.bin'
+    if not pending.exists():
+        return
+    current = target / 'current.bin'
+    previous = target / 'previous.bin'
+    if pending.is_symlink() or current.is_symlink() or previous.is_symlink():
+        raise ValueError('unsafe slot manifest')
+    pending_data = pending.read_bytes()
+    manifest_slot(pending_data, kernels, root, 'pending')
+    current_data = current.read_bytes() if current.exists() else b''
+    if current_data:
+        manifest_slot(current_data, kernels, root, 'current')
+        if current_data != pending_data:
+            replace(previous, pending_data)
+    pending.unlink()
+    sync_dir(target)
+
+
 def publish(source, target, root):
     import fcntl
 
@@ -78,8 +106,13 @@ def publish(source, target, root):
         sync_dir(target)
         new = kernels / expected[-32:].hex()
         current = target / 'current.bin'
-        if new.is_symlink() or current.is_symlink():
+        if new.is_symlink():
             raise ValueError('unsafe slot path')
+        recover_pending(target, kernels, root)
+        previous = target / 'previous.bin'
+        pending = target / 'pending.bin'
+        if current.is_symlink() or previous.is_symlink() or pending.is_symlink():
+            raise ValueError('unsafe slot manifest')
         if not new.exists():
             stage = Path(tempfile.mkdtemp(dir=kernels))
             try:
@@ -103,15 +136,16 @@ def publish(source, target, root):
         sync_dir(kernels)
         if current.exists():
             old = current.read_bytes()
-            prior = kernels / old[-32:].hex()
-            if len(old) != 184 or prior.is_symlink() or record(prior, root) != old:
-                raise ValueError('corrupt current slot')
+            manifest_slot(old, kernels, root, 'current')
             if old == expected:
                 return new
-            # Activate the complete new slot first. Until this is durable, keep
-            # the old previous pointer as the operator's independent fallback.
+            # Save the outgoing current manifest so a retry can finish previous
+            # if publication stops after current is replaced.
+            replace(pending, old)
             replace(current, expected)
-            replace(target / 'previous.bin', old)
+            replace(previous, old)
+            pending.unlink()
+            sync_dir(target)
         else:
             replace(current, expected)
         return new

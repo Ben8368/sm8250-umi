@@ -146,6 +146,50 @@ class SlotTest(unittest.TestCase):
             self.assertEqual((target / 'current.bin').read_bytes(), module['record'](
                 root / 'third', ROOT))
 
+    @unittest.skipUnless(os.name == 'posix', 'Linux filesystem operations')
+    def test_retry_finishes_previous_after_initial_fallback_interruption(self):
+        module = runpy.run_path(str(HERE / 'publish-slot.py'))
+        publish = module['publish']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / '.umi-boot'
+            for name, payload in (('reference', b'reference'), ('candidate', b'candidate')):
+                source = root / name
+                source.mkdir()
+                boot = root / f'{name}.img'
+                data = fixture()
+                boot.write_bytes(data)
+                files, meta = SLOT['prepare'](boot, sha256(data).hexdigest(), ROOT)
+                files['initramfs'] = payload
+                meta['files'] = {key: {'size': len(value), 'sha256': sha256(value).hexdigest()}
+                                 for key, value in files.items()}
+                for key, value in files.items():
+                    (source / key).write_bytes(value)
+                (source / 'boot.json').write_text(json.dumps(meta))
+            reference = publish(root / 'reference', target, ROOT)
+            replace = module['replace']
+
+            def interrupt_previous(path, data):
+                if path.name == 'previous.bin':
+                    raise OSError('simulated interruption')
+                replace(path, data)
+
+            publish_globals = publish.__globals__
+            publish_globals['replace'] = interrupt_previous
+            try:
+                with self.assertRaisesRegex(OSError, 'simulated interruption'):
+                    publish(root / 'candidate', target, ROOT)
+            finally:
+                publish_globals['replace'] = replace
+            candidate = (target / 'current.bin').read_bytes()
+            self.assertFalse((target / 'previous.bin').exists())
+            self.assertTrue((target / 'pending.bin').is_file())
+            publish(root / 'candidate', target, ROOT)
+            self.assertEqual((target / 'current.bin').read_bytes(), candidate)
+            self.assertEqual((target / 'previous.bin').read_bytes(),
+                             module['record'](reference, ROOT))
+            self.assertFalse((target / 'pending.bin').exists())
+
     def test_persistent_environment(self):
         fields = [f'umi_{name}_{field}={value}' for name in ('image', 'initrd', 'dtb')
                   for field, value in (('size', '0x1000'), ('sha', 'a' * 64))]

@@ -119,7 +119,9 @@ python3 boot/loaders/u-boot/publish-slot.py PREPARED_SLOT OFFLINE_ROOT/.umi-boot
 ```
 
 发布器以目录锁串行化操作，在同一文件系统内暂存、同步并按内容摘要命名目录。
-再次发布不同内容时，先保留旧清单为 previous，再原子替换 current。
+再次发布不同内容时，先将旧 current 清单同步到 `pending.bin`，再原子替换 current 和 previous，
+最后同步目录并移除 pending。若在 current 替换后中断，重试会依据 pending 修复 previous 后再返回；
+若在 current 替换前中断，重试会清除 pending 并继续发布。固件只读取 current 与 previous。
 发布器不安装模块、不迁移旧布局、不删除历史版本。只用于可信离线目录。
 每个清单为 184 字节，依次为 UMISLOT1、36 字节小写根 UUID、Image/initramfs/umi.dtb
 各自的 4 字节大端长度和 32 字节 SHA-256，最后为前 152 字节的 SHA-256。
