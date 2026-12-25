@@ -14,7 +14,7 @@
 
 1. 依赖方向：发行版消费平台与设备的产物。顶层选择 fnOS 兼容栈并交给原生 CSOT 构建，实验构建不加载该栈。平台不依赖发行版，构建内核不挂载或解包发行版 rootfs。
 2. 产物交接：内核、DTB、模块以包交付，并带源码 SHA、Linux SHA、profile 与包 SHA-256。
-3. 引导路径互不替代：ABL → Android Boot v2 → Linux 为维护路径；EDK2 诊断为实验路径。EFI 诊断应用成功不等于 Linux EFI 交接。
+3. ABL → Android Boot v2 → Linux 为维护路径。EDK2 和 [Umi U-Boot EFI](architecture/umi-uboot-boot.md) 为实验路径，各自记录启动与设备验收范围。
 4. 全量镜像构建包含原厂 DTBO 与 DTB 的预检。设备刷写按用户指定的项目镜像和分区直接执行，无需重复预检。ROM、XBL、ABL 不由本仓库构建。
 5. 发行版自带包、服务、磁盘布局与审计清单，选择已测的引导链，不拥有固件策略。
 6. 构建、验证与 CI 只读主机输入，不连接或写入设备。

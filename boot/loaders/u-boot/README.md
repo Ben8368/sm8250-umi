@@ -67,3 +67,54 @@ ls scsi 0:22 /lib/modules
 与 Linux 对同一文件计算的 CRC32 比较。压缩验证需另选已确认有压缩 extent
 的文件，挂载选项本身不足以证明。若探测失败，记录首个错误、文件系统特性和
 设备编号。此阶段不启动内核，也不证明 Linux 已完成 UFS 重新接管。
+
+## EFI 实验与启动槽准备
+
+构建时指定第五个参数 `efi-lab`，启用 EFI 加载、Linux EFI Stub 所需的
+initrd 协议及手动启动命令。默认仍为串口诊断，EFI 变量仅保存在内存中。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-efi-lab efi-lab
+python3 boot/loaders/u-boot/prepare-slot.py boot.img SHA256 ROOT_UUID NEW_SLOT_DIR
+```
+
+准备工具验证原生 Boot 镜像摘要、EFI Image、根 UUID 和 DTB 头，生成
+`Image`、`initramfs`、`umi.dtb`、`boot.json` 和 `uboot.env`。
+输出仅写主机上的新目录。默认 DTB 是原生 Boot 中的静态树，可通过
+`--dtb` 指定其他树。运行时 DTBO 修订和内存保留区尚需验证。
+
+在授权的 fnOS 管理会话中，将槽文件放到根卷的 `/.umi-boot/current/`。
+确认内核对应的模块已存在。此步骤不包含更新器或自动回滚。真机执行
+`ufs init`、`scsi scan` 后，按实际分区设置 `umi_dev`。根据本次
+`bdinfo` 和运行时内存保留区选择互不重叠的 `umi_image_addr`、
+`umi_initrd_addr`、`umi_dtb_addr`，并逐条输入准备工具输出的
+`setenv` 命令。所有地址需覆盖相应文件大小，且避开固件和 U-Boot。
+完成后可执行 `run umi_efi_current`。脚本先检查大小与 SHA-256，再调用
+`bootefi`。只有已独立准备并核对 previous 的配置时才使用
+`run umi_efi_previous`。
+
+持久启动和恢复条件见[启动设计](../../../docs/architecture/umi-uboot-boot.md)。
+`efi-lab` 尚无自动启动。固定配置验收镜像可用以下方式构建。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img \
+  out/umi-efi-persistent efi-persistent NEW_SLOT_DIR/uboot.env
+```
+
+该镜像将单槽大小、摘要和启动参数固化在 Boot 中，使用板级分配的 RAM
+地址。当前实验固定选择 `scsi 0:22`，对应验收机的 userdata。更换布局、
+内核或根 UUID 需要重建镜像。运行时槽配置、更新与自动回滚尚未实现。
+真机结果见[验收记录](../../../docs/xiaomi-umi/evidence/uboot-efi-persistent-20261225.md)。
+
+## Zstd extent 主机测试
+
+在 Linux 上用锁定的 U-Boot 源码构建 sandbox，启用 Btrfs、CRC32 和
+host block 支持。测试需 root、`btrfs-progs` 和可挂载 loop 设备的内核。
+
+```bash
+sudo bash boot/loaders/u-boot/test-btrfs-zstd.sh /path/to/u-boot /path/to/u-boot.dtb NEW_OUTPUT_DIR
+```
+
+脚本创建独立的临时文件卷，确认 extent 使用 Zstd 后让 U-Boot 读取 4 MiB
+文件，核对 CRC32。保留测试卷及日志以供复查。该测试属于主机 sandbox，
+真机压缩读取结果另见[EFI 验收记录](../../../docs/xiaomi-umi/evidence/uboot-efi-persistent-20261225.md)。

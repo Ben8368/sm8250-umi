@@ -17,7 +17,8 @@ CSOT 面板、默认 profile `csot`、经 ABL 引导的原生 fnOS ARM64 镜像�
 - 不同步 FnNAS 上游，不维护迁移前的通用多板构建树。
 - 不构建或刷写 ROM、XBL、ABL；不分发 fnOS 专有用户态、厂商固件或 donor 镜像。
 - 不单独适配 Debian/Ubuntu：fnOS ARM64 基于 Debian，是本项目的 Debian 系路径。
-- U-Boot、FIT、extlinux、GRUB 为已规划，未实现前不宣称支持。
-- UEFI 仅为实验性诊断，不替代 ABL 原生路径。
+- U-Boot 的 Umi Btrfs 与 EFI 路径为实验性。文件更新、多内核管理、自动回滚、
+  FIT、extlinux 与 GRUB 集成仍待实现或验证，见[启动设计](architecture/umi-uboot-boot.md)。
+- EDK2 UEFI 保持实验路径。ABL 原生路径继续维护。
 - SMS 面板没有已验证的原生镜像。
 - 其他 SoC 与机型不在范围内，新增须有自己的板级数据、DTS 与已测引导组合。
