@@ -3,7 +3,15 @@
 set -euo pipefail
 
 ncm=/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0
-[[ -r $ncm/ifname && $(< "$ncm/ifname") == umiusb0 && -d /sys/class/net/umiusb0 ]] || exit 1
+net=/sys/class/net/umiusb0
+[[ -r $ncm/ifname && -d $net ]] || exit 1
+# c1193 reports the configured template even after binding the NCM function.
+# Only accept that template for the actual link on Umi's gadget controller.
+case $(< "$ncm/ifname") in
+	umiusb0) ;;
+	umiusb%d) [[ $net/device/.. -ef /sys/class/udc/a600000.usb/device ]] || exit 1 ;;
+	*) exit 1 ;;
+esac
 # configfs may include a trailing NUL after the address and newline.
 IFS= read -r host < "$ncm/host_addr" || [[ -n $host ]]
 [[ $host =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || exit 1

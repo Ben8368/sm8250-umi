@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import json
+import io
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 TOOL = Path(__file__).resolve().parents[4] / 'tools/verify/official-kernel-audit.py'
@@ -30,6 +33,107 @@ class KernelAuditTests(unittest.TestCase):
         report = json.loads(proc.stdout)
         self.assertEqual(report['ota_transaction']['reported_success'], [f'linux-image-{RELEASE}'])
         self.assertEqual(len(report['missing']), 3)
+
+    def test_tree_inventory_reports_gaps_separately(self):
+        (self.root / 'boot').mkdir()
+        (self.root / 'boot' / ('config-' + RELEASE)).write_text(
+            'CONFIG_SM_GCC_8250=y\n# CONFIG_PINCTRL_SM8250 is not set\nCONFIG_SCSI_UFS_QCOM=m\n')
+        proc = self.run_tool('--root', self.root)
+        self.assertEqual(proc.returncode, 2)
+        report = json.loads(proc.stdout)
+        self.assertIn('symvers', report['missing'])
+        self.assertIn('PINCTRL_SM8250', report['umi']['driver_gaps'])
+        self.assertNotIn('SM_GCC_8250', report['umi']['driver_gaps'])
+        self.assertIn('SCSI_UFS_QCOM', report['umi']['early_modules'])
+        self.assertIn('ARM_SMMU', report['umi']['builtin_review'])
+
+    def test_early_modules_copy_dependencies_and_retain_vendor_order(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        tree, stage = (self.root / name for name in ('tree', 'initrd'))
+        base = Path('usr/lib/modules') / builder['REL']
+        dependency = Path('kernel/drivers/iio/adc/qcom-vadc-common.ko')
+        early = builder['EARLY']
+        vendor = tree / base / dependency
+        vendor.parent.mkdir(parents=True)
+        vendor.write_bytes(b'vendor module')
+        modules = stage / 'conf/modules'
+        modules.parent.mkdir(parents=True)
+        modules.write_text('ath11k_pci\n')
+
+        def resolve(_, name):
+            return [dependency] if name == 'qcom-spmi-adc5' else []
+
+        prepare = builder['prepare_early_modules']
+        with patch.dict(prepare.__globals__, module_dependencies=resolve), patch('subprocess.run'):
+            prepare(tree, stage)
+            names = modules.read_text().splitlines()
+            for name in early:
+                self.assertLess(names.index(name), names.index('ath11k_pci'))
+            self.assertLess(names.index('qcom_pmic_tcpm'), names.index('qcom_pm8150b_charger'))
+            self.assertLess(names.index('simpledrm'), names.index('msm'))
+            copy = stage / base / dependency
+            self.assertEqual(copy.read_bytes(), vendor.read_bytes())
+            copy.write_bytes(b'wrong')
+            with self.assertRaisesRegex(ValueError, 'inconsistent initrd module'):
+                prepare(tree, stage)
+
+    def test_package_inventory_without_dpkg_query(self):
+        inventory = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))[
+            'package_inventory']
+        with patch('shutil.which', return_value=None):
+            packages, status = inventory()
+        self.assertIn('NOT AVAILABLE', packages)
+        self.assertEqual(status, 'unavailable: dpkg-query not installed')
+
+    def test_network_overlay_preserves_existing_ovs_and_standalone_profiles(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        archive = self.root / 'rootfs-network-overlay.tar'
+        files = builder['network_support_bundle'](archive)
+        with __import__('tarfile').open(archive) as tar:
+            self.assertEqual(set(tar.getnames()), set(files))
+            profiles = Path('etc/NetworkManager/system-connections')
+            self.assertFalse(any(profiles in Path(name).parents for name in files))
+            self.assertEqual(tar.getmember('usr/local/sbin/umi-usb-network').mode, 0o755)
+            for method in ('disabled', 'auto', 'manual'):
+                with self.subTest(method=method):
+                    target = self.root / method
+                    key = target / profiles / 'umi-usb-setup.nmconnection'
+                    key.parent.mkdir(parents=True)
+                    original = f'[ipv4]\nmethod={method}\n'
+                    if method == 'manual':
+                        original += 'address1=172.16.42.1/24\n'
+                    key.write_text(original)
+                    tar.extractall(target, filter='data')
+                    self.assertEqual(key.read_text(), original)
+            timeout = tar.extractfile(
+                'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf').read()
+            config = tar.extractfile('etc/NetworkManager/conf.d/90-umi-usb-setup.conf').read()
+        self.assertIn('usr/local/sbin/umi-usb-network', files)
+        self.assertIn(b'ExecStart=\nExecStart=/usr/bin/nm-online -s -q --timeout=15', timeout)
+        self.assertIn(b'no-auto-default+=interface-name:umiusb0', config)
+
+    def test_duplicate_archive_paths_follow_last_member(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        archive = self.root / 'duplicate.tar'
+        with __import__('tarfile').open(archive, 'w') as tar:
+            for content in (b'first', b'last'):
+                member = __import__('tarfile').TarInfo('file')
+                member.size = len(content)
+                member.mode = 0o644
+                tar.addfile(member, io.BytesIO(content))
+        path = self.root / 'tree/file'
+        with __import__('tarfile').open(archive, 'r|') as tar:
+            results = [builder['extract_member'](tar, member, path) for member in tar]
+        self.assertEqual(results, [(False, False), (True, True)])
+        self.assertEqual(path.read_bytes(), b'last')
+
+    def test_bsp_symbol_versions(self):
+        check = runpy.run_path(str(Path(__file__).parents[1] / 'official_c1193_bsp.py'))['check_versions']
+        symbols = {'driver': '0x12345678'}
+        self.assertEqual(check('0x12345678 driver', symbols), 1)
+        for text in ('', '0x12345678 other', '0x11111111 driver', 'malformed'):
+            with self.assertRaises(ValueError):
+                check(text, symbols)
 
     def deb(self, prefix, files, arch='arm64'):
         name = prefix + RELEASE

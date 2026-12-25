@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-2.0+
+/* Read a fixed-size, data-only slot record. Never import an environment. */
+#include <command.h>
+#include <env.h>
+#include <fs.h>
+#include <btrfs.h>
+#include <hexdump.h>
+#include <part.h>
+#include <asm/unaligned.h>
+#include <linux/sizes.h>
+#include <u-boot/sha256.h>
+
+#ifdef CONFIG_SANDBOX
+#define UMI_IFACE "host"
+#else
+#define UMI_IFACE "scsi"
+#endif
+
+/* magic + lowercase Btrfs UUID + three (big-endian size, SHA-256) pairs */
+#define BODY_LEN (8 + 36 + 3 * (4 + SHA256_SUM_LEN))
+
+/* A first-match lookup could silently select a different root for both slots. */
+static int userdata_partition(struct blk_desc *desc)
+{
+	static const char label[] = "userdata";
+	gpt_entry entry;
+	int i, ret, found = 0;
+	size_t j;
+
+	for (i = 1; i <= GPT_ENTRY_NUMBERS; i++) {
+		ret = part_get_gpt_pte(desc, i, &entry);
+		/* The pinned GPT driver returns -EPERM for unused entries. */
+		if (ret == -EPERM)
+			continue;
+		if (ret)
+			return -1;
+		for (j = 0; j < sizeof(label); j++)
+			if (le16_to_cpu(entry.partition_name[j]) != label[j])
+				break;
+		if (j != sizeof(label))
+			continue;
+		if (found) {
+			puts("Umi: ambiguous userdata partition\n");
+			return -1;
+		}
+		found = i;
+	}
+	return found;
+}
+
+static int read_slot(const char *name, u8 *data, char *uuid, char *dev)
+{
+	struct blk_desc *desc;
+	char path[48];
+	loff_t size, got;
+	int part, ret = -1;
+
+	if (blk_get_device_by_str(UMI_IFACE, "0", &desc) < 0)
+		return -1;
+	part = userdata_partition(desc);
+	if (part <= 0)
+		return -1;
+	snprintf(dev, 16, "0:%x", part);
+	snprintf(path, sizeof(path), "/.umi-boot/%s.bin", name);
+	if (fs_set_blk_dev(UMI_IFACE, dev, FS_TYPE_BTRFS))
+		return -1;
+	if (!btrfs_uuid(uuid) && !btrfs_size(path, &size) &&
+	    size == BODY_LEN + SHA256_SUM_LEN &&
+	    !btrfs_read(path, data, 0, size, &got) && got == size)
+		ret = 0;
+	fs_close();
+	return ret;
+}
+
+static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
+		       char *const argv[])
+{
+	static const char *const names[] = {"image", "initrd", "dtb"};
+	static const u32 limits[] = {SZ_128M, SZ_128M, SZ_2M};
+	u8 data[BODY_LEN + SHA256_SUM_LEN], digest[SHA256_SUM_LEN];
+	char dev[16], uuid[37] = {}, slot[80] = "kernels/", key[24], hex[65];
+	u32 sizes[3];
+	int i;
+
+	if (argc != 2 || (strcmp(argv[1], "current") && strcmp(argv[1], "previous")))
+		return CMD_RET_USAGE;
+	if (env_set("umi_slot", NULL) || read_slot(argv[1], data, uuid, dev)) {
+		printf("Umi: cannot read %s on userdata\n", argv[1]);
+		return CMD_RET_FAILURE;
+	}
+	sha256_csum_wd(data, BODY_LEN, digest, CHUNKSZ_SHA256);
+	if (memcmp(data, "UMISLOT1", 8) || strlen(uuid) != 36 ||
+	    memcmp(data + 8, uuid, 36) ||
+	    memcmp(data + BODY_LEN, digest, SHA256_SUM_LEN)) {
+		puts("Umi: invalid slot or root UUID\n");
+		return CMD_RET_FAILURE;
+	}
+	for (i = 0; i < 3; i++) {
+		sizes[i] = get_unaligned_be32(data + 44 + 36 * i);
+		if (!sizes[i] || sizes[i] > limits[i])
+			return CMD_RET_FAILURE;
+	}
+
+	*bin2hex(slot + 8, digest, SHA256_SUM_LEN) = '\0';
+	for (i = 0; i < 3; i++) {
+		snprintf(key, sizeof(key), "umi_%s_size", names[i]);
+		if (env_set_hex(key, sizes[i]))
+			return CMD_RET_FAILURE;
+		snprintf(key, sizeof(key), "umi_%s_sha", names[i]);
+		*bin2hex(hex, data + 48 + 36 * i, SHA256_SUM_LEN) = '\0';
+		if (env_set(key, hex))
+			return CMD_RET_FAILURE;
+	}
+	if (env_set("umi_dev", dev) || env_set("umi_uuid", uuid) ||
+	    env_set("umi_slot", slot))
+		return CMD_RET_FAILURE;
+	printf("Umi: %s %s on %s %s\n", argv[1], slot, UMI_IFACE, dev);
+	return CMD_RET_SUCCESS;
+}
+
+U_BOOT_CMD(umi_slot, 2, 0, do_umi_slot, "read a Umi Btrfs slot", "current|previous");

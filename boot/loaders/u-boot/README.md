@@ -105,8 +105,49 @@ bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img \
 
 该镜像将单槽大小、摘要和启动参数固化在 Boot 中，使用板级分配的 RAM
 地址。当前实验固定选择 `scsi 0:22`，对应验收机的 userdata。更换布局、
-内核或根 UUID 需要重建镜像。运行时槽配置、更新与自动回滚尚未实现。
+内核或根 UUID 需要重建该固定配置镜像。
 真机结果见[验收记录](../../../docs/xiaomi-umi/evidence/uboot-efi-persistent-20261225.md)。
+
+## efi-slots
+
+实验配置扫描 SCSI 0 的前 128 个 GPT 表项，要求其中只有一个名为 userdata 的 Btrfs 分区。
+在 Linux 上用已核对的槽目录和离线根卷 UUID 准备文件，输出目录的父目录需已存在。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img NEW_BUILD efi-slots
+python3 boot/loaders/u-boot/publish-slot.py PREPARED_SLOT OFFLINE_ROOT/.umi-boot ROOT_UUID
+```
+
+发布器以目录锁串行化操作，在同一文件系统内暂存、同步并按内容摘要命名目录。
+再次发布不同内容时，先将旧 current 清单同步到 `pending.bin`，再原子替换 current 和 previous，
+最后同步目录并移除 pending。若在 current 替换后中断，重试会依据 pending 修复 previous 后再返回；
+若在 current 替换前中断，重试会清除 pending 并继续发布。固件只读取 current 与 previous。
+发布器不安装模块、不迁移旧布局、不删除历史版本。只用于可信离线目录。
+每个清单为 184 字节，依次为 UMISLOT1、36 字节小写根 UUID、Image/initramfs/umi.dtb
+各自的 4 字节大端长度和 32 字节 SHA-256，最后为前 152 字节的 SHA-256。
+固件按这一摘要定位 kernels 下的目录。清单不接受命令、地址、路径或内核参数。
+摘要只能检测损坏，不能认证发布者。
+
+扫描成功后先验证 current。清单读取、根 UUID、长度或摘要校验失败时，自动尝试
+previous 一次，重新读取清单并校验三个文件。双槽都失败、扫描失败或
+`bootefi` 返回时进入 ACM 诊断。串口可用 `run umi_current` 或
+`run umi_previous` 单独启动指定槽。固件不会改写磁盘清单，也不处理内核挂起或用户态失败。
+
+两槽都要配好模块。若离线根卷已有[早期 RAM 探针](../../../docs/xiaomi-umi/evidence/uboot-efi-slots-20261225.md)
+留下的带重启计时器的 previous，先用无计时器的可信槽重新准备。以飞牛官方内核为首选时，
+在新的离线目录先发布参考槽，再发布 [c1193 构建](../../../docs/xiaomi-umi/build.md#c1193) 的 slot。
+
+主机复测使用锁定源码的 sandbox_defconfig，在 cmd/ 下与构建脚本相同地编入
+umi-slot.c，启用 FS_BTRFS、CMD_BTRFS、ZSTD、LIB_UUID、CMD_HASH、HASH_VERIFY、
+CMD_ITEST、EFI_PARTITION。需要 sgdisk、mkfs.btrfs 和 dd。真实文件测试将
+SANDBOX_RAM_SIZE_MB 设为 512。测试在新目录中操作副本，以 host 磁盘替代 SCSI，
+记录 EFI 参数并模拟返回值，保留每个场景的日志。不会执行 ARM64 内核。
+
+```bash
+python3 boot/loaders/u-boot/test-efi-slots.py SANDBOX_BUILD NEW_TEST_DIR
+python3 boot/loaders/u-boot/test-efi-slots.py SANDBOX_BUILD NEW_REAL_TEST_DIR \
+  --slots NEW_OUTPUT/slot REFERENCE_SLOT
+```
 
 ## Zstd extent 主机测试
 

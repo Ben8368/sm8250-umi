@@ -12,6 +12,43 @@
 - 每个产物记录源码完整 SHA、Linux SHA、profile、包 SHA-256 和构建/审计日志。使用 CI 时另记录 Run ID、Attempt、工作流路径和实际结果；不得用本地测试推断 CI 成功。
 - `Build Umi kernel` 默认 profile 为 `csot`。对同一源码重跑 CI 时使用 `gh run rerun RUN_ID --repo OWNER/REPO`，并记录新的 Attempt。
 
+## c1193
+
+实验用途为锁定 ISO 中已安装系统的官方内核。安装器、其他 OTA 内核和常规原生构建另行处理。
+输入为[锁定的 trimfs.tgz](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)、
+按[源码清单](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)保留相对路径的 Linux Stable
+源码和该机已清理运行时 DTB 的参考槽。只在 Linux 私有目录构建。需要 Python 3.11+、
+AArch64 GNU 交叉工具链、make、kmod、zstd、cpio 和 fdtget。官方头文件中的构建工具为
+ARM64，x86 主机需 QEMU binfmt 和 ARM64 sysroot。
+
+```bash
+python3 distributions/fnos/scripts/build-umi-official.py TRIMFS LINUX REFERENCE_SLOT NEW_OUTPUT
+python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --root NEW_OUTPUT/tree
+```
+
+构建器校验归档和驱动源文件，检查外置模块 vermagic、导入符号 CRC、设备别名及早期依赖。
+参考 DTB 须提供启用的 Umi CSOT 及 PM8150B 节点。BSP 构建包含 GCC、pinctrl、互连、显示、
+GPU 与视频时钟。充电器依赖补齐 ADC5、VBUS 和 PMIC TCPM，ADC5 沿用项目的采样修正。
+PON 使用 c1193 导出的重启 notifier，按参考 DTB 的 `mode-bootloader` 写入重启原因，并保留电源键探测。
+显示加载 ABL framebuffer 的 simpledrm 及原生 MSM DRM、CSOT 面板驱动。
+输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档、`rootfs-network-overlay.tar`
+和 audit.json。审计记录项目提交、工作树状态、构建输入摘要、BSP Linux revision 和编译器版本。
+Overlay 保留根卷上的 NetworkManager 连接配置，更新 USB 服务、物理口自动连接约束和 15 秒启动等待上限。
+超时仍由 systemd 记录为失败。静态 USB 配置只在创建原生镜像时写入。启用 OVS 后，
+`172.16.42.1/24` 应只在 `umiusb0-ovs` 上，向主机 `172.16.42.2` 的回程也应走该接口。
+若旧包已造成地址重复，需先备份并修复物理口配置，重新解包会保留现状。
+主机包清单写入 `packages.tsv`；没有
+`dpkg-query` 时明确记录不可用，不阻断组装。
+initramfs 预加载板级驱动、QRTR、USB gadget、电源和显示模块。构建器由 `modprobe` 解析
+完整依赖并在 initramfs 中复查。历史结果见[电源和网络复验](evidence/official-c1193-power-network-20261225.md)。
+新候选真机验收应记录充电器及 TCPM 的绑定、电流与保护读数、电源键和 `systemctl reboot bootloader`
+往返、framebuffer 及原生 DRM 的实际画面，并分别测量有无 USB 主机时的等待及 NCM/OVS 状态。
+实验前应保留原生启动和恢复路径。
+完整模块目录需与根卷配套，现有原生镜像不保证具备该目录。使用
+[离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
+已有根卷还需部署配套的网络 overlay，根卷模块目录与 overlay 均独立于槽发布。
+模块版本一致不能证明硬件可用，也不能据此启用 OTA 自动切换。
+
 ## 原生 fnOS 真机验收
 
 推荐本地编译后用 `native-local-debug` 组装。也可使用 `Build Umi kernel` 的候选包，随后执行 `native-debug` 或 `native-acceptance`。构建和 CI 不写设备。
