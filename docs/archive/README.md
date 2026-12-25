@@ -53,6 +53,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-25 | [Umi Boot 内置 fnOS](../xiaomi-umi/evidence/uefi-boot-contained-20261225.md) | 候选构建通过，真机启动未达到 fnOS 判据 |
+| 2026-12-25 | [Umi Boot 对照与 DTB 复核](../xiaomi-umi/evidence/uefi-boot-control-20261225.md) | 对照启动位置未知，原生 DTB 的主机覆盖检查通过 |
 | 2026-12-24 | [Umi SMMU v2 与 QRTR 复测](../xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md) | 两份 CRC 通过，USB、SSH、HTTP 恢复，等待网络超时 |
 | 2026-12-24 | [Umi fnOS 登录与 OVS 重试](../xiaomi-umi/evidence/uefi-survey-v2-20261224-retry.md) | 第四张照片与串口记录，多用户目标已到达，网络仍异常 |
 | 2026-12-24 | [Umi SMMU v2 启动后续](../xiaomi-umi/evidence/uefi-survey-v2-20261224-followup.md) | 三张照片与同次串口回放，确认 OVS 启动超时 |
