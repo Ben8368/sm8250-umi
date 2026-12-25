@@ -1,6 +1,6 @@
 # Umi CSOT 临时串口探针
 
-目标是让 ABL 在 RAM 中启动 U-Boot，通过 USB ACM 手动枚举 UFS。只适用于 Xiaomi Mi 10 CSOT。该探针保留交互式 shell，操作范围限于下方诊断命令。
+目标是让 ABL 在 RAM 中启动 U-Boot，通过 USB ACM 手动枚举 UFS 并只读检查 Btrfs。只适用于 Xiaomi Mi 10 CSOT。该探针保留交互式 shell，操作范围限于下方诊断命令。
 
 ## 构建
 
@@ -44,3 +44,26 @@ part list scsi 0
 ```
 
 逐条执行并保存回显。初始化失败时先记录首个错误。仅在扫描列出设备后按实际编号读取分区表，确认 UFS LUN 与分区内容。空提示符和单独的 Fastboot OKAY 均不足以证明读盘。结束时用 `reset` 重启，保留本机日志。
+
+## V6 Btrfs 只读探针
+
+配置启用 Btrfs、Zstd、通用文件读取、子卷列表及 CRC32，关闭 booti。
+构建检查验证最终配置与命令符号，沿用 SCSI 写入禁用及 DTBO 全表预检。
+读取文件会写入 RAM。UFS 初始化仍会改变控制器与 DMA 状态。
+
+完成 `ufs init`、`scsi scan` 和 `part list scsi 0` 后，按本次 GPT 中的
+userdata 分区选择设备和编号。参考机的第 34 项写作 `0:22`。执行并保留输出。
+
+```text
+fstype scsi 0:22
+btrsubvol scsi 0:22
+ls scsi 0:22 /
+ls scsi 0:22 /etc
+ls scsi 0:22 /lib/modules
+```
+
+选择现有的小文件和大文件，确认大小及安全的空闲 RAM 地址后，用
+`load scsi 0:22 <addr> <path>` 读入 RAM，随后执行 `crc32 <addr> ${filesize}`。
+与 Linux 对同一文件计算的 CRC32 比较。压缩验证需另选已确认有压缩 extent
+的文件，挂载选项本身不足以证明。若探测失败，记录首个错误、文件系统特性和
+设备编号。此阶段不启动内核，也不证明 Linux 已完成 UFS 重新接管。

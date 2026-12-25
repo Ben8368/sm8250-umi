@@ -42,14 +42,14 @@ make qcom_defconfig qcom-phone.config umi.config
 make -j"$(nproc)" u-boot-nodtb.bin
 cp .config "$out/umi.config.resolved"
 for option in INTERCONNECT_QCOM_RPMH DM_REGULATOR_QCOM_RPMH CLK_QCOM_RPMH USB_FUNCTION_ACM USB_DWC3_GADGET CMD_UFS CMD_SCSI CMD_PART UFS_QCOM \
-              CMD_FAT FS_FAT CMD_FS_GENERIC \
+              CMD_FAT FS_FAT CMD_FS_GENERIC FS_BTRFS CMD_BTRFS CMD_CRC32 ZSTD \
               PHY_QCOM_QMP_UFS EFI_PARTITION ENV_IS_NOWHERE CONSOLE_MUX CMD_RUN; do
     grep -qx "CONFIG_$option=y" .config || { echo "missing $option"; exit 1; }
 done
 for option in USB_FUNCTION_MASS_STORAGE USB_FUNCTION_FASTBOOT CMD_USB_MASS_STORAGE \
               FASTBOOT CMD_FASTBOOT CMD_DFU DFU EFI_LOADER BOOTSTD CMD_SAVEENV \
               BOOT_RETRY USE_PREBOOT CMD_BOOTMENU CMD_GPT MMC FAT_WRITE FAT_RENAME \
-              CMD_EXT4_WRITE EXT4_WRITE; do
+              CMD_EXT4_WRITE EXT4_WRITE CMD_BOOTI; do
     if grep -qx "CONFIG_$option=y" .config; then
         echo "unexpected $option" >&2
         exit 1
@@ -57,7 +57,10 @@ for option in USB_FUNCTION_MASS_STORAGE USB_FUNCTION_FASTBOOT CMD_USB_MASS_STORA
 done
 ${CROSS_COMPILE}nm u-boot > "$out/symbols"
 grep -q 'qnoc_sm8250_ufs$' "$out/symbols" || { echo "missing SM8250 ICC driver"; exit 1; }
-if grep -E ' (scsi_write|scsi_erase|do_ums|do_fastboot|do_bootefi)(\.|$)' "$out/symbols"; then
+for symbol in btrfs_probe do_ls do_load _u_boot_list_2_cmd_2_crc32 _u_boot_list_2_cmd_2_btrsubvol; do
+    grep -q " ${symbol}$" "$out/symbols" || { echo "missing $symbol" >&2; exit 1; }
+done
+if grep -E ' (scsi_write|scsi_erase|do_ums|do_fastboot|do_bootefi|do_booti)(\.|$)' "$out/symbols"; then
     exit 1
 fi
 
