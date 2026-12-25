@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import json
+import io
 import runpy
 from pathlib import Path
 import shutil
@@ -71,6 +72,66 @@ class KernelAuditTests(unittest.TestCase):
             packages, status = inventory()
         self.assertIn('NOT AVAILABLE', packages)
         self.assertEqual(status, 'unavailable: dpkg-query not installed')
+
+    def test_pwrkey_pon_module_does_not_require_unexported_reboot_mode(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        source = self.root / 'qcom-pon.c'
+        source.write_text('''#include <linux/reboot-mode.h>
+struct qcom_pon {
+	struct reboot_mode_driver reboot_mode;
+	long reason_shift;
+};
+static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
+					    unsigned int magic)
+{
+	return 0;
+}
+
+static int qcom_pon_probe(struct platform_device *pdev)
+{
+	long reason_shift;
+	reason_shift = (long)of_device_get_match_data(&pdev->dev);
+
+	if (reason_shift != NO_REASON_SHIFT) {
+		devm_reboot_mode_register(&pdev->dev, &pon->reboot_mode);
+	}
+	platform_set_drvdata(pdev, pon);
+	return devm_of_platform_populate(&pdev->dev);
+}
+''')
+        builder['pwrkey_only_pon'](source)
+        text = source.read_text()
+        self.assertNotIn('reboot-mode.h', text)
+        self.assertNotIn('devm_reboot_mode_register', text)
+        self.assertIn('devm_of_platform_populate', text)
+
+    def test_network_overlay_keeps_usb_profile_static_and_bundles_files(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        archive = self.root / 'rootfs-network-overlay.tar'
+        files = builder['network_support_bundle'](archive)
+        with __import__('tarfile').open(archive) as tar:
+            names = set(tar.getnames())
+            connection = tar.extractfile(
+                'etc/NetworkManager/system-connections/umi-usb-setup.nmconnection').read()
+        self.assertEqual(len(files), 5)
+        self.assertIn('usr/local/sbin/umi-usb-network', names)
+        self.assertIn(b'method=manual', connection)
+        self.assertNotIn(b'method=auto', connection)
+
+    def test_duplicate_archive_paths_follow_last_member(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        archive = self.root / 'duplicate.tar'
+        with __import__('tarfile').open(archive, 'w') as tar:
+            for content in (b'first', b'last'):
+                member = __import__('tarfile').TarInfo('file')
+                member.size = len(content)
+                member.mode = 0o644
+                tar.addfile(member, io.BytesIO(content))
+        path = self.root / 'tree/file'
+        with __import__('tarfile').open(archive, 'r|') as tar:
+            results = [builder['extract_member'](tar, member, path) for member in tar]
+        self.assertEqual(results, [(False, False), (True, True)])
+        self.assertEqual(path.read_bytes(), b'last')
 
     def test_bsp_symbol_versions(self):
         check = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))['check_versions']

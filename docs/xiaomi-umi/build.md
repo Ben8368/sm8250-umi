@@ -27,9 +27,14 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 ```
 
 构建器校验归档和驱动源文件，检查外置模块 vermagic、导入符号 CRC、设备别名及早期依赖。
-输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档和 audit.json；审计记录完整项目
-提交、`experimental-fnos-c1193` profile、BSP Linux revision 及编译器版本。主机包清单写入
-`packages.tsv`；没有 `dpkg-query` 时明确记录不可用，不阻断组装。
+除 GCC、pinctrl、互连外，还构建 SM8250 显示、GPU 与视频时钟，Umi PM8150B 电量计、充电器，
+以及 PON/电源键子节点探测模块。PON 模块不注册 reboot-mode：c1193 的 `Module.symvers`
+不导出该接口；进入 bootloader 的 PMIC 重启原因仍需官方内核源码或可用导出符号才能接入。
+输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档、`rootfs-network-overlay.tar`
+和 audit.json；审计记录完整项目提交、`experimental-fnos-c1193` profile、BSP Linux revision
+及编译器版本。Overlay 含静态 USB NetworkManager profile，旧根卷在启动此候选前需先应用它，
+避免设备侧 DHCP 客户端与 USB DHCP 服务并行。主机包清单写入 `packages.tsv`；没有
+`dpkg-query` 时明确记录不可用，不阻断组装。
 initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
 使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
 使用另加恢复计时器的测试副本，构建器输出不含计时器。后续[无计时器复验](evidence/uboot-efi-fallback-ram-20261225.md)
