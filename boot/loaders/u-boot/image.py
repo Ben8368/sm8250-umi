@@ -87,7 +87,7 @@ def check_payload(payload, persistent_env=None):
         require(b"\0".join(env) + b"\0" in payload, "unexpected persistent environment")
         commands = [line for line in env if line.startswith(b"bootcmd=")]
         require(commands in ([b"bootcmd=run serial_gadget; run umi_efi_persist"],
-                             [b"bootcmd=run umi_scan && run umi_current; run serial_gadget"])
+                             [b"bootcmd=run umi_scan && run umi_auto; run serial_gadget"])
                 and b"bootdelay=3" in env, "wrong persistent startup")
         return
     env = Path(__file__).with_name("umi.env").read_bytes().splitlines()

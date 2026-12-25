@@ -19,9 +19,37 @@
 /* magic + lowercase Btrfs UUID + three (big-endian size, SHA-256) pairs */
 #define BODY_LEN (8 + 36 + 3 * (4 + SHA256_SUM_LEN))
 
+/* A first-match lookup could silently select a different root for both slots. */
+static int userdata_partition(struct blk_desc *desc)
+{
+	static const char label[] = "userdata";
+	gpt_entry entry;
+	int i, ret, found = 0;
+	size_t j;
+
+	for (i = 1; i <= GPT_ENTRY_NUMBERS; i++) {
+		ret = part_get_gpt_pte(desc, i, &entry);
+		/* The pinned GPT driver returns -EPERM for unused entries. */
+		if (ret == -EPERM)
+			continue;
+		if (ret)
+			return -1;
+		for (j = 0; j < sizeof(label); j++)
+			if (le16_to_cpu(entry.partition_name[j]) != label[j])
+				break;
+		if (j != sizeof(label))
+			continue;
+		if (found) {
+			puts("Umi: ambiguous userdata partition\n");
+			return -1;
+		}
+		found = i;
+	}
+	return found;
+}
+
 static int read_slot(const char *name, u8 *data, char *uuid, char *dev)
 {
-	struct disk_partition info;
 	struct blk_desc *desc;
 	char path[48];
 	loff_t size, got;
@@ -29,7 +57,7 @@ static int read_slot(const char *name, u8 *data, char *uuid, char *dev)
 
 	if (blk_get_device_by_str(UMI_IFACE, "0", &desc) < 0)
 		return -1;
-	part = part_get_info_by_name(desc, "userdata", &info);
+	part = userdata_partition(desc);
 	if (part <= 0)
 		return -1;
 	snprintf(dev, 16, "0:%x", part);

@@ -30,7 +30,8 @@ python3 tools/verify/official-kernel-audit.py --release 6.18.18.c1193-trim --roo
 输出官方解压 Image、定制 initramfs、参考 DTB、独立模块归档和 audit.json。
 initramfs 预加载三项板级驱动、QRTR、configfs、libcomposite、ACM、NCM 及其依赖，
 使 QRTR 在根卷用户态探测 ath11k 之前完成注册。[RAM 测试](evidence/uboot-efi-slots-20261225.md)
-使用另加恢复计时器的测试副本，构建器输出不含计时器。
+使用另加恢复计时器的测试副本，构建器输出不含计时器。后续[无计时器复验](evidence/uboot-efi-fallback-ram-20261225.md)
+中未见电池和充电电源节点，也未发现 qcom-pon 绑定。实验前应保留原生启动和恢复路径。
 完整模块目录需与根卷配套，现有原生镜像不保证具备该目录。使用
 [离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
 已有根卷还需配套[设备网络脚本](../../devices/xiaomi/umi/rootfs-overlay/usr/local/sbin/umi-usb-network)。

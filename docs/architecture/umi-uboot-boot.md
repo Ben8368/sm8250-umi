@@ -48,7 +48,8 @@ EFI Secure Boot、认证变量与完整规范符合性均未验收。
 
 固定配置镜像把单槽大小、摘要和启动参数固化在 U-Boot。
 [efi-slots 实验](../../boot/loaders/u-boot/README.md#efi-slots)另用磁盘清单，
-只读装载 current 或手动选择 previous。U-Boot 不自动
+默认只读校验 current，交接前校验失败时对 previous 独立校验一次。
+每次自动启动最多调用一次 bootefi，返回后进入串口诊断。U-Boot 不自动
 写盘或保存环境变量。EFI 应用及内存中的 BootOrder 加载已实测，持久变量、
 通用自动发现和 GRUB 集成仍待验证或实现。
 
@@ -61,8 +62,9 @@ Linux 离线发布工具只更新启动文件和两个清单。完整更新器�
 
 自动回滚需要可持久化的尝试计数、启动成功确认和明确的失败路径。当前
 U-Boot 块写入关闭，单靠只读配置无法跨重启累计失败次数。需先选择经过
-断电验证的状态存储机制，并验证看门狗和用户态成功确认；仅提供手动
-previous 入口不代表自动回滚。保留 Fastboot 恢复原 Boot 的路径。
+断电验证的状态存储机制，并验证看门狗和用户态成功确认。
+[交接前回退](../xiaomi-umi/evidence/uboot-efi-fallback-20261225.md)无法处理内核挂起或用户态失败。
+保留 Fastboot 恢复原 Boot 的路径。
 
 ## 验收顺序
 

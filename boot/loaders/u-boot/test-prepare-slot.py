@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 import runpy
 import struct
+import subprocess
 import tempfile
 import unittest
 
@@ -37,6 +38,36 @@ def fixture():
 
 
 class SlotTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'requires Bash')
+    def test_auto_handoff_boundary(self):
+        # Offline CI checks branching only. The sandbox exercises the real reads and hashes.
+        env = {}
+        for file in ('efi-lab.env', 'efi-slots.env'):
+            for line in (HERE / file).read_text().splitlines():
+                if line and not line.startswith('#'):
+                    key, value = line.split('=', 1)
+                    env[key] = value
+        harness = '''
+            run() { eval "${!1}"; }
+            umi_slot() { umi_slot=$1; echo "select $1"; [[ $1 != "$reject" ]]; }
+            umi_scan='[[ $reject != scan ]]'
+            umi_check='echo "verify $umi_slot"; [[ $reject != "$umi_slot-data" && $reject != both ]]'
+            umi_efi_start='echo "start $umi_slot"; false'
+            serial_gadget='echo diagnostic'
+            run bootcmd
+        '''
+        current = ['select current', 'verify current']
+        previous = ['select previous', 'verify previous']
+        for reject, actions in [('scan', []), ('none', current + ['start current']),
+                                ('current', current[:1] + previous + ['start previous']),
+                                ('current-data', current + previous + ['start previous']),
+                                ('both', current + previous)]:
+            with self.subTest(reject=reject):
+                result = subprocess.run(['bash', '-uc', harness], check=True, text=True,
+                                        capture_output=True, env=dict(env, reject=reject))
+                self.assertEqual([line for line in result.stdout.splitlines()
+                                  if not line.startswith('Umi:')], actions + ['diagnostic'])
+
     @unittest.skipUnless(os.name == 'posix', 'Linux filesystem operations')
     def test_publication(self):
         publish = runpy.run_path(str(HERE / 'publish-slot.py'))['publish']
