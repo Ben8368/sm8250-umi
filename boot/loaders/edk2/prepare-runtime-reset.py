@@ -33,6 +33,11 @@ def prepare(source, target, overlay, dsc, replace_once):
         shutil.copyfile(source / relative, local)
         replace_once(parent, f'!include {previous}', f'!include umiLinuxPkg/Include/{local.name}')
         parent = local
+    # The upstream global entries point to ResetSystemLib providers, which do
+    # not implement HwResetSystemLib. The runtime driver below supplies the
+    # matching UmiRuntimeResetLib explicitly.
+    replace_once(dsc, '  HwResetSystemLib|umiLinuxPkg/Library/UmiResetSystemLib/UmiResetSystemLib.inf\n', '')
+    replace_once(parent, '  HwResetSystemLib|ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.inf\n', '')
     replace_once(parent, f'  {RESET_DRIVER}\n',
                  f'  {RESET_DRIVER} {{\n'
                  '    <LibraryClasses>\n'

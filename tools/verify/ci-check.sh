@@ -38,6 +38,7 @@ python3 -B boot/loaders/edk2/test-fdt-replay.py
 python3 -B boot/loaders/edk2/test-runtime-warm.py
 python3 -B boot/loaders/edk2/test-runtime-shutdown.py
 python3 -B boot/loaders/edk2/test-fnos-efi-payload.py
+python3 -B boot/loaders/edk2/test-fnos-boot.py
 python3 -B boot/loaders/edk2/test-fnos-esp.py
 python3 -B boot/loaders/edk2/test-umi-ufs.py
 bash distributions/fnos/scripts/tests/test_kernel_patches.sh
