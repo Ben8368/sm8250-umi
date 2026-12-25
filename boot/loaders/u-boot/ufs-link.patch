@@ -81,7 +81,7 @@
  	.vreg_list		= qmp_ufs_vreg_l,
  	.num_vregs		= ARRAY_SIZE(qmp_ufs_vreg_l),
  	.reset_list		= qmp_ufs_reset_l,
-@@ -1500,11 +1505,58 @@
+@@ -1500,11 +1505,62 @@
  	return 0;
  }
  
@@ -101,6 +101,8 @@
 +		struct udevice *supply;
 +		char property[32];
 +		u32 min_uv, max_uv;
++		int was_enabled;
++		int enabled_here = 0;
 +
 +		snprintf(property, sizeof(property), "%s-supply", qmp->cfg->vreg_list[i]);
 +		ret = device_get_supply_regulator(dev, property, &supply);
@@ -111,21 +113,23 @@
 +		    dev_read_u32(supply, "regulator-max-microvolt", &max_uv) ||
 +		    min_uv != max_uv)
 +			return -EINVAL;
-+		ret = regulator_get_enable(supply);
-+		if (ret < 0)
-+			return ret;
++		was_enabled = regulator_get_enable(supply);
++		if (was_enabled < 0)
++			return was_enabled;
 +		ret = regulator_set_value(supply, min_uv);
 +		if (ret)
 +			return ret;
-+		if (!ret) {
++		if (!was_enabled) {
 +			ret = regulator_set_enable(supply, true);
 +			if (ret && ret != -EALREADY)
 +				return ret;
-+			if (!ret)
++			if (!ret) {
 +				enabled[(*count)++] = supply;
++				enabled_here = 1;
++			}
 +		}
-+		printf("UFS PHY supply %s %s=%u enable=%d\n",
-+		       property, supply->name, min_uv, ret);
++		printf("UFS PHY supply %s %s=%u was_enabled=%d acquired_vote=%d\n",
++		       property, supply->name, min_uv, was_enabled, enabled_here);
 +	}
  	return 0;
 +}

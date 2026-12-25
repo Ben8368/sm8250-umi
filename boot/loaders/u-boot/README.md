@@ -22,6 +22,8 @@ bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-
 
 第三版现场回读发现 GCC 的 UFS 参考时钟门控关闭。链路补丁启用设备树声明的 `qref`，按板级固定约束请求 PHY 和 PLL 电源，并读取 UFS OPP 表配置 UniPro 时钟。GCC 频率表依据[锁定的 Linux 参考](linux-reference.json)。请求成功无法证明物理电压或时钟频率已经达到目标。
 
+PHY 供电日志将 PMIC 当前状态记为 `was_enabled`，仅把本次成功增加的 enable vote 记为 `acquired_vote=1`。初始化失败时只按相反顺序释放本次取得的 vote；预先已启用的供电保持原状态。
+
 补丁记录设备复位调用结果和 DME_LINK_STARTUP 的结果码。现有复位脉冲与释放延时保持 10 µs，与 Linux Qualcomm 驱动一致。编译后可在 Linux 使用 `python3 boot/loaders/u-boot/test-link.py /path/to/umi.dtb` 检查 PHY 时钟、固定供电、OPP 及三个错误夹具。
 
 ## 参考时钟与物理分区读取
