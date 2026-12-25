@@ -171,6 +171,24 @@ class EmbeddedBootTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PACKAGE["check_capacity"](bytes(1024**2 + 1), 1)
 
+    def test_native_sections_use_one_verified_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build, boot, native_sha, *_ = build_fixture(Path(tmp))
+            expected_dtb = PACKAGE["SECTIONS"](boot.read_bytes())[2]
+            payloads = PACKAGE["PACK"]["payloads"]
+
+            def replace_after_payload(*args, **kwargs):
+                files = payloads(*args, **kwargs)
+                boot.write_bytes(b"replaced during packaging")
+                return files
+
+            with patch.dict(PACKAGE["PACK"], payloads=replace_after_payload):
+                _, parts, metadata = PACKAGE["inputs"](build, boot, native_sha, ROOT)
+            self.assertEqual(parts[4], expected_dtb)
+            self.assertEqual(metadata["boot_dtb_sha256"], sha256(expected_dtb).hexdigest())
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                PACKAGE["inputs"](build, boot, native_sha, ROOT)
+
     @unittest.skipUnless(all(shutil.which(tool) for tool in
                              ("mkfs.fat", "fsck.fat", "mcopy", "mmd", "dtc", "fdtget", "fdtput", "fdtoverlay")),
                          "requires dosfstools, mtools and device-tree-compiler")

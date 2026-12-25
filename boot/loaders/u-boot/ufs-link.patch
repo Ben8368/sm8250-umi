@@ -81,9 +81,13 @@
  	.vreg_list		= qmp_ufs_vreg_l,
  	.num_vregs		= ARRAY_SIZE(qmp_ufs_vreg_l),
  	.reset_list		= qmp_ufs_reset_l,
-@@ -1502,8 +1507,35 @@
+@@ -1500,11 +1505,58 @@
+ 	return 0;
+ }
  
- static int qmp_ufs_vreg_init(struct udevice *dev, struct qmp_ufs_priv *qmp)
+-static int qmp_ufs_vreg_init(struct udevice *dev, struct qmp_ufs_priv *qmp)
++static int qmp_ufs_vreg_init(struct udevice *dev, struct qmp_ufs_priv *qmp,
++			     struct udevice **enabled, int *count)
  {
 -	/* TOFIX: Add regulator support, but they should be voted at boot time already */
 -
@@ -107,19 +111,39 @@
 +		    dev_read_u32(supply, "regulator-max-microvolt", &max_uv) ||
 +		    min_uv != max_uv)
 +			return -EINVAL;
++		ret = regulator_get_enable(supply);
++		if (ret < 0)
++			return ret;
 +		ret = regulator_set_value(supply, min_uv);
 +		if (ret)
 +			return ret;
-+		ret = regulator_set_enable(supply, true);
-+		if (ret && ret != -EALREADY)
-+			return ret;
++		if (!ret) {
++			ret = regulator_set_enable(supply, true);
++			if (ret && ret != -EALREADY)
++				return ret;
++			if (!ret)
++				enabled[(*count)++] = supply;
++		}
 +		printf("UFS PHY supply %s %s=%u enable=%d\n",
 +		       property, supply->name, min_uv, ret);
 +	}
  	return 0;
++}
++
++/* Release only votes acquired by this probe, in reverse order. */
++static void qmp_ufs_vreg_unwind(struct udevice **enabled, int count)
++{
++	while (count) {
++		struct udevice *supply = enabled[--count];
++		int ret = regulator_set_enable(supply, false);
++
++		if (ret && ret != -EALREADY)
++			dev_warn(supply, "failed to release PHY supply: %d\n", ret);
++	}
  }
  
-@@ -1550,7 +1582,10 @@
+ static int qmp_ufs_reset_init(struct udevice *dev, struct qmp_ufs_priv *qmp)
+@@ -1550,7 +1602,10 @@
  		return -ENOMEM;
  
  	for (i = 0; i < num; i++) {
@@ -131,7 +155,7 @@
  		if (ret < 0)
  			goto clk_get_err;
  
-@@ -1566,8 +1601,7 @@
+@@ -1566,8 +1621,7 @@
  	return 0;
  
  clk_get_err:
@@ -141,14 +165,24 @@
  		dev_warn(dev, "failed to disable all clocks\n");
  
  	return ret;
-@@ -1675,15 +1709,15 @@
+@@ -1665,7 +1719,8 @@
+ static int qmp_ufs_probe(struct udevice *dev)
+ {
+ 	struct qmp_ufs_priv *qmp = dev_get_priv(dev);
+-	int ret;
++	struct udevice *enabled[ARRAY_SIZE(qmp_ufs_vreg_l)];
++	int count = 0, ret;
+ 
+ 	qmp->serdes = (void __iomem *)dev_read_addr(dev);
+ 	if (IS_ERR(qmp->serdes))
+@@ -1675,23 +1730,23 @@
  	if (!qmp->cfg)
  		return -EINVAL;
  
-+	ret = qmp_ufs_vreg_init(dev, qmp);
++	ret = qmp_ufs_vreg_init(dev, qmp, enabled, &count);
 +	if (ret) {
 +		dev_err(dev, "failed to get UFS voltage regulators: %d\n", ret);
-+		return ret;
++		goto err_vregs;
 +	}
 +
  	ret = qmp_ufs_clk_init(dev, qmp);
@@ -160,10 +194,60 @@
 -	ret = qmp_ufs_vreg_init(dev, qmp);
 -	if (ret) {
 -		dev_err(dev, "failed to get UFS voltage regulators\n");
+-		return ret;
 +		dev_err(dev, "failed to get UFS clks: %d\n", ret);
- 		return ret;
++		goto err_vregs;
  	}
  
+ 	if (qmp->cfg->no_pcs_sw_reset) {
+ 		ret = qmp_ufs_reset_init(dev, qmp);
+ 		if (ret) {
+ 			dev_err(dev, "failed to get UFS resets\n");
+-			return ret;
++			goto err_clks;
+ 		}
+ 	}
+ 
+@@ -1701,7 +1756,7 @@
+ 		ret = qmp_ufs_probe_dt_children(dev);
+ 		if (ret) {
+ 			dev_err(dev, "failed to get UFS dt regs\n");
+-			return ret;
++			goto err_clks;
+ 		}
+ 	} else {
+ 		const struct qmp_ufs_offsets *offs = qmp->cfg->offsets;
+@@ -1709,13 +1764,14 @@
+ 
+ 		if (!qmp->cfg->offsets) {
+ 			dev_err(dev, "missing UFS offsets\n");
+-			return -EINVAL;
++			ret = -EINVAL;
++			goto err_clks;
+ 		}
+ 
+ 		ret = ofnode_read_resource(dev_ofnode(dev), 0, &res);
+ 		if (ret) {
+ 			dev_err(dev, "can't get reg property\n");
+-			return ret;
++			goto err_clks;
+ 		}
+ 
+ 		qmp->serdes = (void __iomem *)res.start + offs->serdes;
+@@ -1730,6 +1786,13 @@
+ 	}
+ 
+ 	return 0;
++
++err_clks:
++	if (clk_release_all(qmp->clks, qmp->clk_count))
++		dev_warn(dev, "failed to release PHY clocks\n");
++err_vregs:
++	qmp_ufs_vreg_unwind(enabled, count);
++	return ret;
+ }
+ 
+ static struct phy_ops qmp_ufs_ops = {
 --- a/drivers/ufs/ufs-qcom.c
 +++ b/drivers/ufs/ufs-qcom.c
 @@ -117,9 +117,11 @@

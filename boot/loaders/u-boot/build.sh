@@ -27,7 +27,8 @@ dtbo=$(realpath "$3")
 if [[ $profile == efi-persistent ]]; then
     slot_env=$(realpath "$6")
 fi
-mkdir "$4"
+mkdir -p -- "$(dirname -- "$4")"
+mkdir -- "$4"
 out=$(realpath "$4")
 cd "$out"
 verify() {

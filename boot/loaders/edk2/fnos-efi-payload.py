@@ -18,7 +18,7 @@ def payload(boot, expected_sha, root_uuid):
         raise ValueError('a lowercase boot image SHA-256 is required')
     if not root_uuid or str(uuid.UUID(root_uuid)) != root_uuid:
         raise ValueError('a canonical lowercase root UUID is required')
-    data = Path(boot).read_bytes()
+    data = boot if isinstance(boot, bytes) else Path(boot).read_bytes()
     if sha256(data).hexdigest() != expected_sha:
         raise ValueError('native boot image SHA-256 mismatch')
     header, kernel, initrd, _ = runpy.run_path(str(PACKER))['split_boot'](data)

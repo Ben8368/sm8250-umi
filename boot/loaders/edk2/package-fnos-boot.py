@@ -81,15 +81,17 @@ def inputs(build, native_boot, native_sha, root_uuid):
     }
     if any(key not in manifest or manifest[key] != value for key, value in expected.items()):
         raise ValueError("expected matching pinned native firmware without an ESP, UFS adapter or survey")
+    # Both payload and DTB must come from the same digest-validated snapshot.
+    native = native_boot.read_bytes()
     files = PACK["payloads"](None, build, False, runtime_reset=True,
-                             native_inputs=(native_boot, native_sha, root_uuid), umi_wrapper=True)
+                             native_inputs=(native, native_sha, root_uuid), umi_wrapper=True)
     shim, fd, dtb, template = (RECORDED(build, name) for name in
                                ("BootShim.bin", "SILICIUM_UEFI.fd", "umiLinux.dtb", TEMPLATE))
     if (digest(dtb) != lock["device_dtb_sha256"] or
             manifest.get("device_dtb_sha256") != lock["device_dtb_sha256"]):
         raise ValueError("expected the pinned Umi CSOT device tree")
-    image, initrd, _ = NATIVE["payload"](native_boot, native_sha, root_uuid)
-    boot_dtb = SECTIONS(native_boot.read_bytes())[2]
+    image, initrd, _ = NATIVE["payload"](native, native_sha, root_uuid)
+    boot_dtb = SECTIONS(native)[2]
     metadata = {
         "schema": 1, "mode": "abl-edk2-ram-fat", "native_boot_sha256": native_sha,
         "root_uuid": root_uuid, "kernel_sha256": digest(image), "initrd_sha256": digest(initrd),
