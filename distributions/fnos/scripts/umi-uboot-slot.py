@@ -128,7 +128,7 @@ def build_workspace():
         lock.close()
 
 
-def build(release, tree, slot_root, dtb=None, force=False):
+def build(release, tree, slot_root, dtb=None, force=False, *, trial=False):
     if not re.fullmatch(r'[0-9][0-9A-Za-z.+_-]*-trim', release):
         raise ValueError('unexpected kernel release')
     tree, slot_root = Path(tree), Path(slot_root)
@@ -140,7 +140,7 @@ def build(release, tree, slot_root, dtb=None, force=False):
         if not path.exists():
             raise ValueError(f'missing kernel input {path}')
     current = slot_root / 'current.bin'
-    if current.is_file() and not current.is_symlink() and not force:
+    if current.is_file() and not current.is_symlink() and not force and not trial:
         data = current.read_bytes()
         if len(data) == 184 and data[:8] == b'UMISLOT1':
             slot = slot_root / 'kernels' / data[-32:].hex()
@@ -151,7 +151,7 @@ def build(release, tree, slot_root, dtb=None, force=False):
                             'slot': str(slot), 'skipped': 'current slot matches release'}
     if (headers / 'include/config/kernel.release').read_text().strip() != release:
         raise ValueError('headers release mismatch')
-    if not initrd.is_file():
+    if not initrd.is_file() and not trial:
         subprocess.run(['update-initramfs', '-c', '-k', release], check=True)
     if not initrd.is_file():
         raise ValueError('missing official initrd')
@@ -168,18 +168,23 @@ def build(release, tree, slot_root, dtb=None, force=False):
             (extra / f'{name}.ko').chmod(0o644)
         subprocess.run(['depmod', '-b', str(tree), release], check=True)
         report['msm_fbdev'] = COMPAT['patch_msm_fbdev'](tree, release)
-        (out / 'Image').write_bytes(load_image(vmlinuz))
+        image, report['qseecom'] = COMPAT['patch_qseecom_image'](
+            load_image(vmlinuz), tree, release)
+        (out / 'Image').write_bytes(image)
         canonical_dtb(find_reference_dtb(tree, slot_root, dtb), out / 'umi.dtb')
+        if trial:
+            runpy.run_path(str(HERE / 'umi_trial.py'))['reserve_page'](out / 'umi.dtb')
         firmware = COMPAT['load_firmware_tree'](tree)
         report['firmware'] = {name: __import__('hashlib').sha256(data).hexdigest()
                               for name, data in sorted(firmware.items())}
-        INITRD['build_ramdisk'](initrd, tree, release, firmware, out / 'initramfs', work)
+        INITRD['build_ramdisk'](initrd, tree, release, firmware, out / 'initramfs', work,
+                                trial=trial)
         files = {name: {'size': (out / name).stat().st_size, 'sha256': sha(out / name)}
                  for name in PUBLISH['FILES']}
         meta = dict(format=1, root_uuid=root, release=release, files=files)
         (out / 'boot.json').write_text(json.dumps(meta, indent=2) + '\n')
         report['files'] = files
-        report['slot'] = str(PUBLISH['publish'](out, slot_root, root))
+        report['slot'] = str(PUBLISH['publish'](out, slot_root, root, trial=trial))
         return report
 
 

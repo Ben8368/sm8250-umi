@@ -60,11 +60,11 @@ Linux 离线发布工具只更新启动文件和两个清单。完整更新器�
 `/lib/modules/<版本>`，直到回滚窗口结束。断电、空间不足和并发更新
 需要测试。fnOS OTA 与 U-Boot 更新器的兼容性需单独验证。
 
-自动回滚需要可持久化的尝试计数、启动成功确认和明确的失败路径。当前
-U-Boot 块写入关闭，单靠只读配置无法跨重启累计失败次数。需先选择经过
-断电验证的状态存储机制，并验证看门狗和用户态成功确认。
-[交接前回退](../xiaomi-umi/evidence/uboot-efi-fallback-20261225.md)无法处理内核挂起或用户态失败。
-保留 Fastboot 恢复原 Boot 的路径。
+原 efi-slots 的[交接前回退](../xiaomi-umi/evidence/uboot-efi-fallback-20261225.md)无法处理内核挂起或用户态失败。
+新实验配置 [efi-trial](../../boot/loaders/u-boot/README.md#efi-trial) 在原有两份清单之外使用 trial.bin。
+系统只请求一次试启动，current 在确认前保持不变。U-Boot 不写 UFS，尝试前消费带槽摘要的
+暖重启请求。断电丢失请求时仍走 current。该设计不依赖 EFI 变量或 GRUB。
+冷启动、异常重启和真实 OTA 须分别验证。保留 Fastboot 恢复原 Boot 的路径。
 
 ## 验收顺序
 

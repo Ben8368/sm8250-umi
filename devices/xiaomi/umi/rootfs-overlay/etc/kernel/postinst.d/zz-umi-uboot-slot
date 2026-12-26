@@ -7,7 +7,8 @@ case "$version" in
     *) exit 0 ;;
 esac
 [ -e /.umi-boot/current.bin ] || exit 0
-[ -x /usr/local/sbin/umi-uboot-slot ] || exit 0
+[ -f /etc/umi-ota-trial.enabled ] || exit 0
 [ -f "/boot/vmlinuz-$version" ] || exit 0
-exec /usr/local/sbin/umi-uboot-slot build "$version" \
-    --report "/var/log/umi-uboot-slot-$version.json" >>/var/log/umi-uboot-slot.log 2>&1
+# Headers and modules can still be unpacked when the image is configured.
+exec /usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py \
+    queue "$version" >>/var/log/umi-uboot-slot.log 2>&1

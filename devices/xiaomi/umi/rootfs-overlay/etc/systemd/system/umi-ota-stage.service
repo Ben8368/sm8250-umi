@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare an official fnOS kernel trial on reboot
+After=local-fs.target
+Before=trim_init.service multi-user.target
+ConditionPathExists=/etc/umi-ota-trial.enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py stage
+TimeoutStopSec=8min
+StandardOutput=append:/var/log/umi-uboot-slot.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

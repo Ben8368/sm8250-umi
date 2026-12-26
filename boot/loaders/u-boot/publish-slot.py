@@ -90,7 +90,7 @@ def recover_pending(target, kernels, root):
     sync_dir(target)
 
 
-def publish(source, target, root):
+def publish(source, target, root, *, trial=False, expected_current=None):
     import fcntl
 
     expected = record(source, root)
@@ -109,6 +109,12 @@ def publish(source, target, root):
         if new.is_symlink():
             raise ValueError('unsafe slot path')
         recover_pending(target, kernels, root)
+        candidate = target / 'trial.bin'
+        if candidate.is_symlink() or (candidate.exists() and
+                                      (not trial or candidate.read_bytes() != expected)):
+            raise ValueError('unresolved trial slot')
+        if (trial or expected_current is not None) and not current.is_file():
+            raise ValueError('a trial requires a stable current slot')
         previous = target / 'previous.bin'
         pending = target / 'pending.bin'
         if current.is_symlink() or previous.is_symlink() or pending.is_symlink():
@@ -136,7 +142,14 @@ def publish(source, target, root):
         sync_dir(kernels)
         if current.exists():
             old = current.read_bytes()
+            if expected_current is not None and old != expected_current:
+                raise ValueError('current changed before publication')
             manifest_slot(old, kernels, root, 'current')
+            if trial:
+                if old == expected:
+                    raise ValueError('trial matches current')
+                replace(candidate, expected)
+                return new
             if old == expected:
                 return new
             # Save the outgoing current manifest so a retry can finish previous
