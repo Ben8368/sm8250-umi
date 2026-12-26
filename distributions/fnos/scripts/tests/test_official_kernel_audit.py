@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import hashlib
 import json
 import io
 import runpy
@@ -76,6 +77,48 @@ class KernelAuditTests(unittest.TestCase):
             copy.write_bytes(b'wrong')
             with self.assertRaisesRegex(ValueError, 'inconsistent initrd module'):
                 prepare(tree, stage)
+
+    def test_early_modules_replace_only_the_patched_msm(self):
+        builder = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))
+        tree, stage = (self.root / name for name in ('tree', 'initrd'))
+        base = Path('usr/lib/modules') / builder['REL']
+        msm = Path(builder['COMPAT']['MSM_MODULE_PATH'])
+        source = tree / base / msm
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b'patched' + builder['COMPAT']['MSM_MAGIC'])
+        staged = stage / base / msm
+        staged.parent.mkdir(parents=True)
+        staged.write_bytes(b'\x7fELF' + b' original vendor msm drm_fb_helper_fill_info')
+        modules = stage / 'conf/modules'
+        modules.parent.mkdir(parents=True)
+        modules.write_text('ath11k_pci\n')
+
+        def resolve(_, name):
+            return [msm] if name == 'msm' else []
+
+        prepare = builder['prepare_early_modules']
+        with patch.dict(prepare.__globals__, module_dependencies=resolve), patch('subprocess.run'):
+            prepare(tree, stage)
+            self.assertEqual(staged.read_bytes(), source.read_bytes())
+            staged.write_bytes(b'unexpected replacement')
+            with self.assertRaisesRegex(ValueError, 'inconsistent initrd module'):
+                prepare(tree, stage)
+
+    def test_load_firmware_uses_verified_archive_snapshot(self):
+        compat = runpy.run_path(str(Path(__file__).parents[1] / 'umi_official_compat.py'))
+        archive = self.root / 'firmware.tar'
+        files = {'qcom/a650_sqe.fw': b'sqe', 'qcom/a650_gmu.bin': b'gmu',
+                 'qcom/sm8250/a650_zap.mbn': b'zap'}
+        with __import__('tarfile').open(archive, 'w') as tar:
+            for name, data in files.items():
+                info = __import__('tarfile').TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        loaded = compat['load_firmware'](archive, digest)
+        self.assertEqual(loaded, files)
+        with self.assertRaisesRegex(ValueError, 'unrecognized Umi firmware archive'):
+            compat['load_firmware'](archive, '0' * 64)
 
     def test_package_inventory_without_dpkg_query(self):
         inventory = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))[

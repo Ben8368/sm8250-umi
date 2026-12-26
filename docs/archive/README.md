@@ -18,6 +18,8 @@
 | 2026-12-25 | [官方 c1193 验收改动恢复复核](../xiaomi-umi/evidence/official-c1193-restore-20261225.md) | 重启后恢复模块目录、网络文件和 U-Boot 清单，并与现场备份逐项比对 |
 | 2026-12-25 | [官方 c1193 BSP 候选](../xiaomi-umi/evidence/official-c1193-bsp-build-20261225.md) | 充电、PON、显示和网络的主机构建及双槽故障测试 |
 | 2026-12-26 | [原生 USB 网络修复](../xiaomi-umi/evidence/umi-usb-ovs-repair-20261226.md) | 物理口与 OVS 地址重复、回程路由及重启后连通性 |
+| 2026-12-26 | [Umi c1193 显示与持久 U-Boot 验收](../xiaomi-umi/evidence/uboot-c1193-display-20261226.md) | 面板 reset 修复、Adreno/refgen/msm 兼容、USB/服务/充电节点/PON、Boot 持久启动与回退 |
+| 2026-12-26 | [Umi U-Boot 官方 c1275 内核 OTA 转换试验](../xiaomi-umi/evidence/uboot-ota-c1275-20261226.md) | 官方 c1275 包转换、设备端槽生成与确定性发布，真机启动停在 U-Boot Logo |
 | 2026-12-25 | [官方 c1193 BSP 候选 RAM 验收](../xiaomi-umi/evidence/official-c1193-bsp-ram-20261225.md) | EFI 槽启动、实际花屏、USB 连通性失败和原生恢复状态 |
 | 2026-12-25 | [U-Boot UFS PHY 供电所有权复验](../xiaomi-umi/evidence/uboot-regulator-rollback-20261225.md) | 真机 RAM 启动、预启供电 vote 与 UFS/Btrfs 只读摘要 |
 | 2026-12-25 | [U-Boot UFS PHY regulator 故障注入](../xiaomi-umi/evidence/uboot-regulator-fault-injection-20261225.md) | 真机第二路 regulator 注入错误、首路新增 vote unwind 与 fnOS 恢复 |

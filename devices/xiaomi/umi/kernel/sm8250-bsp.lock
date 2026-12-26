@@ -26,6 +26,7 @@
     "drivers/power/reset/qcom-pon.c": "0a66cef8594e53fe1995c63130166cd81b6d4caadc4a8ab69960e2ef340ffbf9",
     "drivers/iio/adc/qcom-spmi-adc5.c": "f70143e7f5cee6fe67cfed927a32d4a6b1a83979885658dc9380ab21632bff9c",
     "drivers/regulator/qcom_usb_vbus-regulator.c": "b0f78bd8db7a57573a1e9ff31f03a1c25e78039fc4c4fc0b5802babebf96e459",
+    "drivers/regulator/qcom-refgen-regulator.c": "14f4fe6675c626bf44484ea11d1bbb71569e346f09179b1ad503e6a361cac956",
     "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c": "952b48a562f1d774b71552216d1e26ecc41d410ebb374600adfdc747f78f9ec4",
     "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.h": "6e4830e8e02095c48b405c6fe70a57cd50360e274cefcc5ac4fbfa86fa21be6c",
     "drivers/usb/typec/tcpm/qcom/qcom_pmic_typec_pdphy.c": "52c06c7fcbfa20c2036f83e3086ca303497d615af83be64cae9e239ff7bec877",

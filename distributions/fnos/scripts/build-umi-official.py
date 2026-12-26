@@ -20,13 +20,10 @@ ISO = REPO / 'distributions/fnos/sources/fnos-arm64-uefi-iso.lock'
 AUDIT = runpy.run_path(str(REPO / 'tools/verify/official-kernel-audit.py'))
 SLOTS = runpy.run_path(str(REPO / 'boot/loaders/u-boot/publish-slot.py'))
 BSP = runpy.run_path(str(Path(__file__).with_name('official_c1193_bsp.py')))
+COMPAT = runpy.run_path(str(Path(__file__).with_name('umi_official_compat.py')))
 REL = '6.18.18.c1193-trim'
 sha = AUDIT['file_sha']
-EARLY = ('gcc-sm8250', 'pinctrl-sm8250', 'sm8250', 'dispcc-sm8250',
-         'gpucc-sm8250', 'videocc-sm8250', 'qcom-pon', 'qcom-spmi-adc5',
-         'qcom_usb_vbus-regulator', 'qcom_pmic_tcpm', 'qcom_fg', 'qcom_pm8150b_charger',
-         'sd_mod', 'ufs-qcom', 'qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm',
-         'simpledrm', 'panel-xiaomi-umi-csot', 'msm')
+EARLY = COMPAT['EARLY']
 
 
 def output(*cmd):
@@ -73,29 +70,7 @@ def extract_member(tar, member, path):
 
 
 def network_support_bundle(destination):
-    overlay = REPO / 'devices/xiaomi/umi/rootfs-overlay'
-    # This archive upgrades an existing fnOS root. Only native image creation
-    # may seed the physical NIC's profile. fnOS moves its IPv4 address to OVS.
-    names = {'etc/NetworkManager/conf.d/90-umi-usb-setup.conf': 0o644,
-             'etc/systemd/network/10-umi-usb-setup.link': 0o644,
-             'usr/lib/systemd/system/umi-usb-network.service': 0o644,
-             'usr/local/sbin/umi-usb-network': 0o755}
-    files = {name: (overlay / name, mode) for name, mode in names.items()}
-    timeout = 'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf'
-    files[timeout] = (REPO / 'distributions/fnos/overlays/c1193' / timeout, 0o644)
-    digests = {}
-    with tarfile.open(destination, 'x') as tar:
-        for name, (path, mode) in files.items():
-            if path.is_symlink() or not path.is_file():
-                raise ValueError(f'missing safe USB network support file: {name}')
-            # Preserve the deployment modes even when building on a Windows mount.
-            data = path.read_bytes()
-            member = tarfile.TarInfo(name)
-            member.mode = mode
-            member.size = len(data)
-            tar.addfile(member, io.BytesIO(data))
-            digests[name] = hashlib.sha256(data).hexdigest()
-    return digests
+    return COMPAT['network_support_bundle'](REPO, destination)
 
 
 def extract(archive, tree):
@@ -159,11 +134,18 @@ def prepare_early_modules(tree, stage):
         dependencies.update(module_dependencies(tree, name))
     for relative in sorted(dependencies):
         path = base / relative
+        src = source / relative
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source / relative, path)
-        elif sha(path) != sha(source / relative):
-            raise ValueError(f'inconsistent initrd module {relative}')
+            shutil.copyfile(src, path)
+        elif sha(path) != sha(src):
+            # The locked initrd ships the original vendor msm.ko. Replace that
+            # single verified copy with the patched module in the root tree.
+            if COMPAT['allow_stage_replace'](relative, src.read_bytes(), path.read_bytes()):
+                shutil.copyfile(src, path)
+                path.chmod(0o644)
+            else:
+                raise ValueError(f'inconsistent initrd module {relative}')
     modules = stage / 'conf/modules'
     modules.write_text('\n'.join(EARLY) + '\n' + modules.read_text())
     subprocess.run(['depmod', '-b', stage, REL], check=True)
@@ -172,7 +154,7 @@ def prepare_early_modules(tree, stage):
             raise ValueError(f'incomplete initrd dependency closure for {name}')
 
 
-def ramdisk(tree, stage, dest):
+def ramdisk(tree, stage, dest, firmware):
     stage.mkdir()
     with subprocess.Popen(['zstd', '-dc', tree / 'boot' / f'initrd.img-{REL}'],
                           stdout=subprocess.PIPE) as proc:
@@ -184,13 +166,15 @@ def ramdisk(tree, stage, dest):
     if (stage / 'lib/modules').resolve() != base.parent or not (base / 'modules.order').is_file():
         raise ValueError('unexpected initrd layout')
     prepare_early_modules(tree, stage)
+    COMPAT['install_firmware'](stage, firmware)
     subprocess.run(['bash', '-euo', 'pipefail', '-c',
                     'find . -print0 | LC_ALL=C sort -z | cpio --quiet -o -0 -H newc '
                     '--owner=0:0 | zstd -q -3 -T2 -o "$1"', 'pack', dest], cwd=stage, check=True)
     listing = output('bash', '-euo', 'pipefail', '-c',
                      'zstd -dc "$1" | cpio --quiet -it', 'list', dest).splitlines()
     extra = [str(p.relative_to(stage)) for p in (base / 'extra').glob('*.ko')]
-    for path in ['init', 'conf/modules', *extra]:
+    firmware_paths = [f'usr/lib/firmware/{name}' for name in firmware]
+    for path in ['init', 'conf/modules', *firmware_paths, *extra]:
         if path not in listing:
             raise ValueError(f'initrd omitted {path}')
 
@@ -229,7 +213,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('trimfs', 'linux', 'reference_slot', 'output'):
         parser.add_argument(key, type=Path)
+    parser.add_argument('--firmware-archive', type=Path)
+    parser.add_argument('--firmware-sha256')
     args = parser.parse_args()
+    if bool(args.firmware_archive) != bool(args.firmware_sha256):
+        parser.error('firmware archive and digest must be supplied together')
     out = args.output.resolve()
     source = args.reference_slot
     root = json.loads((source / 'boot.json').read_text())['root_uuid']
@@ -239,10 +227,12 @@ def main():
     out.mkdir(mode=0o700)
     tree, work, slot = out / 'tree', out / 'bsp', out / 'slot'
     report = extract(args.trimfs, tree)
+    report['msm_fbdev'] = COMPAT['patch_msm_fbdev'](tree, REL)
     report['project_revision'] = output('git', '-C', REPO, 'rev-parse', 'HEAD')
     report['project_dirty'] = bool(output('git', '-C', REPO, 'status', '--porcelain'))
     report['project_inputs_sha256'] = {
-        path.name: sha(path) for path in (Path(__file__), Path(BSP['__file__']), BSP['BSP'])
+        path.name: sha(path) for path in (Path(__file__), Path(BSP['__file__']),
+                                         Path(COMPAT['__file__']), BSP['BSP'])
     }
     report['profile'] = 'experimental-fnos-c1193'
     report['bsp'] = BSP['build'](args.linux, tree, work, REL)
@@ -252,7 +242,7 @@ def main():
     slot.mkdir()
     image = gzip.decompress((tree / 'boot' / f'vmlinuz-{REL}').read_bytes())
     (slot / 'Image').write_bytes(image)
-    shutil.copyfile(dtb, slot / 'umi.dtb')
+    COMPAT['canonical_runtime_dtb'](dtb, slot / 'umi.dtb', output)
     # The existing Umi root deliberately omits the vendor module directory.
     # Keep the complete matching tree alongside the slot, never install it here.
     modules = tree / 'usr/lib/modules' / REL
@@ -262,7 +252,12 @@ def main():
         shutil.copyfile(work / (name + '.ko'), extra / (name + '.ko'))
     (tree / 'lib').symlink_to('usr/lib')
     subprocess.run(['depmod', '-b', tree, REL], check=True)
-    ramdisk(tree, out / 'initrd', slot / 'initramfs')
+    firmware = {}
+    if args.firmware_archive:
+        firmware = COMPAT['load_firmware'](args.firmware_archive, args.firmware_sha256)
+        report['firmware'] = {name: hashlib.sha256(data).hexdigest()
+                             for name, data in sorted(firmware.items())}
+    ramdisk(tree, out / 'initrd', slot / 'initramfs', firmware)
     report['early_modules'] = EARLY
     bundle = out / f'modules-{REL}.tar'
     with tarfile.open(bundle, 'x') as tar:
