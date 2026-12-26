@@ -149,6 +149,42 @@ python3 boot/loaders/u-boot/test-efi-slots.py SANDBOX_BUILD NEW_REAL_TEST_DIR \
   --slots NEW_OUTPUT/slot REFERENCE_SLOT
 ```
 
+## efi-trial
+
+实验固件继承 efi-slots 的文件验证，保留原有只读 UFS 策略。只适用于本项目
+CSOT 参考 DTB。首次迁移需配套固件与稳定槽 DTB，普通内核更新只更新文件。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img NEW_BUILD efi-trial
+python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE_ROOT
+```
+
+后一个命令打包锁定的 BSP 源文件、设备适配、发布器、postinst 与两个 systemd 单元。
+输出供本地使用，在目录中运行 `sha256sum -c usr/lib/umi/SHA256SUMS`。构建不连接设备或启用更新。
+部署到设备时用 `tar --no-same-owner --no-same-permissions` 解包，或以 root 复制并确认
+`/` 与受影响目录仍为 `0:0 0755`，不要把构建用户的属主带到设备根目录。
+设备需要匹配的头文件、编译工具、kmod、dtc、cpio、zstd、Python 3.11+、官方 initrd 和 Umi 固件。
+在已验证的 EFI 当前槽备份启动文件、模块和旧工具后部署。设备端 umi_ota_trial.py 的 enroll
+只为当前槽创建配有独立请求页的副本，保留原槽为 previous。先在 RAM 启动新固件复核当前槽、
+请求页、看门狗与恢复路径，再考虑持久安装。两项服务需启用，且启用标志 /etc/umi-ota-trial.enabled
+存在才接管更新。不要在旧 efi-slots 配置上启用。
+
+1. 内核 postinst 只记录目标 release。umi-ota-stage 在系统重启的停止阶段检查
+   dpkg、headers、模块、运行槽及根 UUID，构建并验证 trial.bin 对应的候选文件。
+2. Linux 将 UMITRY01 和清单末尾的 32 字节摘要写入 0xb03fe000 预留页。
+   Linux DTB 从原 4 MiB ramoops 区域拆分该页，保持原范围整体预留。U-Boot
+   读取后立即清除并刷出缓存。请求缺失、校验失败或看门狗无法启动则按原策略启动。
+3. 试启动前开启 30 秒硬件看门狗，Linux 早期加载 qcom-wdt，设置首次打开期限 210 秒。
+   EFI 返回则复位。umi-ota-confirm 核对实际 release、槽摘要、模块、服务和 WebUI。
+   两次健康检查通过才关闭试启动看门狗，依次更新 previous 和 current。
+4. 试启动失败后下次复位默认使用原 current。该流程只回退内核槽，不撤销软件包或数据迁移。
+   同 release 重装、仍被上一槽使用的 release 和未解决的试启动均不可覆盖。
+   若系统更新器跳过 postinst、直接复位或清理旧模块，自动更新或恢复仍可能失败。
+5. 2026-12-26 真机验证状态：enroll、稳定槽启动及旧候选清单的 rolled-back 状态可见，但
+   Linux 通过 /dev/mem 写入请求页后，U-Boot 读到的摘要字节与写入值不一致，`umi_auto`
+   因此落回稳定槽；自动试启动、成功确认和正式 OTA 更新尚未通过，需继续定位请求页
+   写入/保持问题后再验收。
+
 ## Zstd extent 主机测试
 
 在 Linux 上用锁定的 U-Boot 源码构建 sandbox，启用 Btrfs、CRC32 和

@@ -240,6 +240,85 @@ def load_firmware(archive, expected_sha256):
     return selected
 
 
+def _config_values(path):
+    values = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text().splitlines():
+        if line.startswith('CONFIG_') and '=' in line:
+            key, value = line.split('=', 1)
+            values[key[7:]] = value
+    return values
+
+
+def _kernel_symbols(path):
+    symbols = {}
+    for line in path.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 3:
+            try:
+                symbols[parts[2]] = int(parts[0], 16)
+            except ValueError:
+                continue
+    return symbols
+
+
+def _image_file_offset(image, rva):
+    if image[:2] != b'MZ':
+        raise ValueError('expected a PE image')
+    pe = struct.unpack_from('<I', image, 0x3c)[0]
+    if image[pe:pe + 4] != b'PE\0\0':
+        raise ValueError('missing PE header')
+    sections = struct.unpack_from('<H', image, pe + 6)[0]
+    optional = struct.unpack_from('<H', image, pe + 20)[0]
+    table = pe + 24 + optional
+    for index in range(sections):
+        offset = table + 40 * index
+        _, virtual, raw_size, raw = struct.unpack_from('<IIII', image, offset + 8)
+        if virtual <= rva < virtual + raw_size:
+            return raw + rva - virtual
+    raise ValueError('symbol is outside PE sections')
+
+
+def patch_qseecom_image(image, tree, release):
+    """Skip the untested QSEECOM probe on Umi for fnOS kernels that ship its allowlist loop.
+
+    fnOS c1275 scans qcom_scm_qseecom_allowlist without stopping at the empty
+    terminator and walks past the image when the machine is not in the list.
+    Force qcom_scm_qseecom_get_version() to fail so qcom_scm_qseecom_init()
+    returns early, matching the upstream "untested machine, skipping" policy.
+    """
+    tree = Path(tree)
+    config = _config_values(tree / 'boot' / f'config-{release}')
+    if config.get('QCOM_QSEECOM') not in ('y', 'm'):
+        return bytes(image), {'enabled': False}
+    symbols = _kernel_symbols(tree / 'boot' / f'System.map-{release}')
+    base, target = symbols.get('_text'), symbols.get('qcom_scm_qseecom_get_version')
+    if base is None or target is None:
+        raise ValueError('missing qcom_scm_qseecom_get_version symbols')
+    if target < base:
+        raise ValueError('unexpected kernel symbol base')
+    offset = _image_file_offset(image, target - base)
+    data = bytearray(image)
+    if struct.unpack_from('<II', data, offset) == (0xd503201f, 0xd503201f):
+        offset += 8
+    if struct.unpack_from('<I', data, offset)[0] == 0xd503233f:
+        body = offset
+    elif struct.unpack_from('<II', data, offset) == (0x12800000, 0xd65f03c0):
+        return bytes(image), {'enabled': True, 'already_patched': True,
+                              'symbol': 'qcom_scm_qseecom_get_version'}
+    else:
+        raise ValueError('unexpected qcom_scm_qseecom_get_version prologue')
+    struct.pack_into('<II', data, body, 0x12800000, 0xd65f03c0)
+    return bytes(data), {
+        'enabled': True,
+        'symbol': 'qcom_scm_qseecom_get_version',
+        'offset': hex(target - base),
+        'original_sha256': hashlib.sha256(image).hexdigest(),
+        'patched_sha256': hashlib.sha256(data).hexdigest(),
+    }
+
+
 def load_firmware_tree(tree):
     root = Path(tree) / 'usr/lib/firmware'
     selected = {}

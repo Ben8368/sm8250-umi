@@ -12,12 +12,12 @@ field() {
 }
 commit=$(field revision)
 if [[ $# != 4 && $# != 5 && $# != 6 ]]; then
-    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR [diagnostic|efi-lab|efi-slots|efi-persistent SLOT_ENV]" >&2
+    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR [diagnostic|efi-lab|efi-slots|efi-trial|efi-persistent SLOT_ENV]" >&2
     exit 2
 fi
 profile=${5:-diagnostic}
 case "$profile" in
-    diagnostic|efi-lab|efi-slots) [[ $# == 4 || $# == 5 ]] || exit 2 ;;
+    diagnostic|efi-lab|efi-slots|efi-trial) [[ $# == 4 || $# == 5 ]] || exit 2 ;;
     efi-persistent) [[ $# == 6 ]] || exit 2 ;;
     *) echo "unknown U-Boot profile: $profile" >&2; exit 2 ;;
 esac
@@ -55,13 +55,19 @@ if [[ $profile == efi-* ]]; then
     cp "$here/efi-lab.config" board/qualcomm/
     if [[ $profile == efi-persistent ]]; then
         python3 "$here/make-persistent-env.py" "$slot_env" board/qualcomm/umi.env
-    elif [[ $profile == efi-slots ]]; then
+    elif [[ $profile == efi-slots || $profile == efi-trial ]]; then
         cp "$here/umi-slot.c" cmd/
         printf '\nobj-y += umi-slot.o\n' >> cmd/Makefile
         {
             sed -E '/^(bootcmd|bootdelay)=/d' "$here/umi.env"
             sed -E '/^umi_efi_(current|previous)=/d' "$here/efi-lab.env"
-            cat "$here/efi-slots.env"
+            if [[ $profile == efi-trial ]]; then
+                printf '\nCFLAGS_umi-slot.o += -DUMI_TRIAL\n' >> cmd/Makefile
+                sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest}/' "$here/efi-slots.env"
+                cat "$here/efi-trial.env"
+            else
+                cat "$here/efi-slots.env"
+            fi
         } > board/qualcomm/umi.env
     else
         cat "$here/umi.env" "$here/efi-lab.env" > board/qualcomm/umi.env
@@ -91,9 +97,14 @@ grep -q 'qnoc_sm8250_ufs$' "$out/symbols" || { echo "missing SM8250 ICC driver";
 for symbol in btrfs_probe do_ls do_load _u_boot_list_2_cmd_2_crc32 _u_boot_list_2_cmd_2_btrsubvol; do
     grep -q " ${symbol}$" "$out/symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
-if [[ $profile == efi-slots ]]; then
+if [[ $profile == efi-slots || $profile == efi-trial ]]; then
     grep -qx 'CONFIG_LIB_UUID=y' .config
     grep -q ' _u_boot_list_2_cmd_2_umi_slot$' "$out/symbols"
+fi
+if [[ $profile == efi-trial ]]; then
+    for option in WDT WDT_QCOM CMD_WDT SYSRESET_CMD_RESET; do
+        grep -qx "CONFIG_$option=y" .config
+    done
 fi
 if [[ $profile == efi-* ]]; then
     for option in EFI_LOADER EFI_BINARY_EXEC EFI_BOOTMGR EFI_LOAD_FILE2_INITRD \
@@ -125,6 +136,19 @@ cat >> "$out/umi.dts" <<'DTS'
     reset-gpios = <&tlmm 180 GPIO_ACTIVE_LOW>;
 };
 DTS
+if [[ $profile == efi-trial ]]; then
+    cat >> "$out/umi.dts" <<'DTS'
+/ {
+    reserved-memory {
+        umi-trial@b03fe000 {
+            compatible = "xiaomi,umi-trial";
+            reg = <0 0xb03fe000 0 0x1000>;
+            no-map;
+        };
+    };
+};
+DTS
+fi
 cpp -nostdinc -I dts/upstream/include -I dts/upstream/src/arm64/qcom -undef -D__DTS__ \
     -x assembler-with-cpp "$out/umi.dts" > "$out/umi.pp"
 cd "$out"
@@ -134,7 +158,7 @@ python3 "$here/image.py" "$packer" "$donor"
 python3 "$board/kernel/scripts/abl-display.py" raw.dtb umi.dtb \
     "$platform/sources/display-90/kernel/umi-csot-dtbo-targets.txt" donor.dtb
 python3 "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" all umi.dtb --protect-live
-if [[ $profile == efi-persistent || $profile == efi-slots ]]; then
+if [[ $profile == efi-persistent || $profile == efi-slots || $profile == efi-trial ]]; then
     python3 "$here/image.py" "$packer" "$donor" --pack --persistent-env "$out/src/board/qualcomm/umi.env"
 else
     python3 "$here/image.py" "$packer" "$donor" --pack
