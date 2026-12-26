@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -e
+version="$1"
+case "$version" in
+    *-trim) ;;
+    *) exit 0 ;;
+esac
+[ -e /.umi-boot/current.bin ] || exit 0
+[ -x /usr/local/sbin/umi-uboot-slot ] || exit 0
+[ -f "/boot/vmlinuz-$version" ] || exit 0
+exec /usr/local/sbin/umi-uboot-slot build "$version" \
+    --report "/var/log/umi-uboot-slot-$version.json" >>/var/log/umi-uboot-slot.log 2>&1

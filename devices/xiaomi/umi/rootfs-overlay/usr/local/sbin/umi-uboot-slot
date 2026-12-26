@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -e
+exec /usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi-uboot-slot.py "$@"

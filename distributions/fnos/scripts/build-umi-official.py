@@ -23,11 +23,7 @@ BSP = runpy.run_path(str(Path(__file__).with_name('official_c1193_bsp.py')))
 COMPAT = runpy.run_path(str(Path(__file__).with_name('umi_official_compat.py')))
 REL = '6.18.18.c1193-trim'
 sha = AUDIT['file_sha']
-EARLY = ('gcc-sm8250', 'pinctrl-sm8250', 'sm8250', 'dispcc-sm8250',
-         'gpucc-sm8250', 'videocc-sm8250', 'qcom-pon', 'qcom-spmi-adc5',
-         'qcom_usb_vbus-regulator', 'qcom_pmic_tcpm', 'qcom_fg', 'qcom_pm8150b_charger',
-         'sd_mod', 'ufs-qcom', 'qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm',
-         'qcom-refgen-regulator', 'simpledrm', 'panel-xiaomi-umi-csot', 'msm')
+EARLY = COMPAT['EARLY']
 
 
 def output(*cmd):
@@ -138,11 +134,18 @@ def prepare_early_modules(tree, stage):
         dependencies.update(module_dependencies(tree, name))
     for relative in sorted(dependencies):
         path = base / relative
+        src = source / relative
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source / relative, path)
-        elif sha(path) != sha(source / relative):
-            raise ValueError(f'inconsistent initrd module {relative}')
+            shutil.copyfile(src, path)
+        elif sha(path) != sha(src):
+            # The locked initrd ships the original vendor msm.ko. Replace that
+            # single verified copy with the patched module in the root tree.
+            if COMPAT['allow_stage_replace'](relative, src.read_bytes(), path.read_bytes()):
+                shutil.copyfile(src, path)
+                path.chmod(0o644)
+            else:
+                raise ValueError(f'inconsistent initrd module {relative}')
     modules = stage / 'conf/modules'
     modules.write_text('\n'.join(EARLY) + '\n' + modules.read_text())
     subprocess.run(['depmod', '-b', stage, REL], check=True)

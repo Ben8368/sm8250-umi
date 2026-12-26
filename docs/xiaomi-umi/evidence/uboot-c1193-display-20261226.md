@@ -105,7 +105,7 @@ not_covered: 其他面板或内核版本、自动回滚、持久 EFI 变量、�
 `TYPE=USB, ONLINE=1, STATUS=Not charging, VOLTAGE_NOW=4865136, CURRENT_NOW=356505`；
 `qcom-battery` 报告容量 81%、`Discharging`。从 c1193 多次执行
 `systemctl reboot bootloader` 均进入 ABL Fastboot（`fastboot devices` 可见
-`ec04f57f`），可完成 RAM 启动和分区写入。
+已识别的设备，序列号已脱敏），可完成 RAM 启动和分区写入。
 
 ```umi-evidence
 level: L3
@@ -149,7 +149,7 @@ USB/七项服务/WebUI 正常且屏幕自动显示。
 
 ```umi-evidence
 level: L3
-claim: Umi 从刷入 Boot 的 U-Boot 持久冷启动进入 c1193 v15，current 缺失时回退 previous 7.3.10，恢复清单后回到 c1193
+claim: Umi 从刷入 Boot 的 U-Boot 持久启动并经普通重启验证进入 c1193 v15，current 缺失时回退 previous 7.3.10，恢复清单后回到 c1193
 result: PASS
 date: 2026-12-26
 environment: Xiaomi Umi CSOT，ABL Fastboot，Boot 分区 U-Boot efi-slots，USB NCM/ACM，fnOS SSH
@@ -180,3 +180,13 @@ not_covered: 断电冷启动、内核挂起/用户态失败后跨重启自动回
 - 尚未实现/验收：启动尝试计数、用户态成功确认、看门狗、kernel hang/用户态失败后的跨重启回滚；
   EFI 变量持久化；设备端 OTA 内核包到槽的提交器与模块重建；安装器；OTA 目标内核 c1275/c1276；
   Iris、摄像头/指纹等外设。
+
+## 复核更正（2026-12-26）
+
+PR #42 复核指出本记录的 L3 `source_sha` 仅指向基线提交，而测试使用的是未提交工作区。
+复核确认当时 `build-umi-official.py`、`official_c1193_bsp.py` 与 `sm8250-bsp.lock`
+的缩略摘要与提交 `7d462fc` 不一致，原始测试源码快照未保留；已提交构建器还会因
+锁定 initrd 含有原始 `msm.ko` 而中止。因此，上文三条 PASS 只能作为绑定已保留槽产物
+（`current.bin` 摘要 `1685537363dbe933f672810dce0f34b79913372a3e0bf3f5b988babec3c7e80a`）
+的历史真机结果，不能由其 `source_sha` 完整复核源码。后续构建器已修正为校验并替换
+initrd 中的原始 `msm.ko`；新真机记录须先保留源码快照与完整输入清单摘要。

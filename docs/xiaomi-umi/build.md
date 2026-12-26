@@ -17,7 +17,8 @@
 实验用途为锁定 ISO 中已安装系统的官方内核。安装器、其他 OTA 内核和常规原生构建另行处理。
 输入为[锁定的 trimfs.tgz](../../distributions/fnos/sources/fnos-arm64-uefi-iso.lock)、
 按[源码清单](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)保留相对路径的 Linux Stable
-源码和该机已清理运行时 DTB 的参考槽。只在 Linux 私有目录构建。需要 Python 3.11+、
+源码和该机已清理运行时 DTB 的参考槽。`REFERENCE_SLOT` 必须提供设备已清理的参考槽；
+构建器输出因根节点已追加 `qcom,sm8250`，不能作为后续构建的参考槽输入。只在 Linux 私有目录构建。需要 Python 3.11+、
 AArch64 GNU 交叉工具链、make、kmod、zstd、cpio、fdtget 和 fdtput。官方头文件中的构建工具为
 ARM64，x86 主机需 QEMU binfmt 和 ARM64 sysroot。
 
@@ -54,6 +55,10 @@ initramfs 预加载板级驱动、QRTR、USB gadget、电源和显示模块。�
 [离线发布器](../../boot/loaders/u-boot/README.md#efi-slots)只准备启动文件。
 已有根卷还需部署配套的网络 overlay，根卷模块目录与 overlay 均独立于槽发布。
 模块版本一致不能证明硬件可用，也不能据此启用 OTA 自动切换。
+设备端实验工具 `distributions/fnos/scripts/umi-uboot-slot.py` 可由官方内核包安装后的
+release 生成并发布槽，依赖同仓库 BSP 源、通用 `msm.ko` trampoline 补丁和官方 initramfs。
+当前仍需手工部署 `/usr/lib/umi` 源树与 `etc/kernel/postinst.d/zz-umi-uboot-slot` 钩子；
+c1275 转换可完成，但真机启动未通过，见[c1275 试验](evidence/uboot-ota-c1275-20261226.md)。
 
 ## 原生 fnOS 真机验收
 
