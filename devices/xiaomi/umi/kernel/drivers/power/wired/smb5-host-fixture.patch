@@ -41,7 +41,9 @@ index 6987d90..2e5227a 100644
  static int charge_status, status_error;
  static unsigned int input_limit = 3000000;
  static struct iio_channel input_voltage_channel;
-@@ -141,6 +145,12 @@ static void log_message(const char *fmt, ...) { (void)fmt; }
+@@ -140,7 +144,14 @@ static void log_message(const char *fmt, ...) { (void)fmt; }
+ #define dev_info(d,...) log_message(__VA_ARGS__)
++#define dev_dbg(d,...) log_message(__VA_ARGS__)
  #define dev_err(d,...) log_message(__VA_ARGS__)
  static int smb5_get_prop_usb_online(struct smb5_chip *c, int *v)
  { (void)c; *v = online; return usb_error; }
