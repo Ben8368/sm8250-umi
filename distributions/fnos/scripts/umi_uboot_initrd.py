@@ -36,6 +36,10 @@ def is_builtin(tree, release, name):
     tree = Path(tree)
     if name.replace('-', '_') in builtin_names(tree, release):
         return True
+    symbol = BSP['CONFIG_SYMBOLS'].get(name)
+    config = BSP['config_values'](tree / 'boot' / f'config-{release}')
+    if symbol and config.get(symbol) == 'y':
+        return True
     compat = BSP['NAMES'].get(name)
     if not compat:
         return False

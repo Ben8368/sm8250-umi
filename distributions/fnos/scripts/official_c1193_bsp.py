@@ -36,6 +36,7 @@ NAMES = {
     'qcom_usb_vbus-regulator': 'qcom,pm8150b-vbus-reg',
     'qcom_pmic_tcpm': 'qcom,pm8150b-typec',
     'panel-xiaomi-umi-csot': 'xiaomi,umi-csot',
+    'umi-trial-memory': 'xiaomi,umi-trial',
 }
 CONFIG_SYMBOLS = {
     'gcc-sm8250': 'SM_GCC_8250',
@@ -111,6 +112,7 @@ def stage_sources(linux, work, lock, root=REPO, active=None):
     sources = {}
     for directory, names in (
             (power, sorted(power_files)),
+            (device / 'drivers/boot', ('umi-trial-memory.c',)),
             (display, ('panel-xiaomi-umi-csot.c', 'umi_csot_commands.h', 'umi_csot_rate_90.h'))):
         for name in names:
             dest = work / name

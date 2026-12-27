@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Restore the last synchronized clock before journald starts
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=systemd-journald.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/umi-restore-clock

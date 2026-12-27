@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Preserve the wall clock after persistent journald has stopped
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=systemd-timesyncd.service systemd-journald.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/local/sbin/umi-save-clock

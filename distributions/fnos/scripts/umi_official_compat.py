@@ -25,7 +25,7 @@ EARLY = ('ramoops', 'simpledrm', 'gcc-sm8250', 'pinctrl-sm8250', 'sm8250',
          'dispcc-sm8250', 'gpucc-sm8250', 'videocc-sm8250', 'qcom-pon', 'qcom-spmi-adc5',
          'qcom_usb_vbus-regulator', 'qcom_pmic_tcpm', 'qcom_fg', 'qcom_pm8150b_charger',
          'sd_mod', 'ufs-qcom', 'qrtr', 'libcomposite', 'usb_f_acm', 'usb_f_ncm',
-         'qcom-refgen-regulator', 'panel-xiaomi-umi-csot', 'msm')
+         'qcom-refgen-regulator', 'umi-trial-memory', 'panel-xiaomi-umi-csot', 'msm')
 
 
 def sha(path):

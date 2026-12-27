@@ -4,6 +4,8 @@
 
 **首个交付目标改为验证 `fnOS 1.1.31 → 1.2.1202` 在保留 Umi 内核时能否安全复用。** 这条路径已通过飞牛 Web「系统更新」完成安装和自动重启，管理页显示 1.2.1202，重启后仍运行 `6.18.66-csot90-sm8250`。升级清单实际包含官方内核、模块和固件。下一阶段优先复现这次混合包事务、核对 Boot 和板级文件的实际变化、验证有数据场景，再决定是否将这一精确组合列为支持路径。Umi 内核需要换版时，再接入单 Boot 的候选构建、受控提交和恢复流程。[真机实测总结](evidence/ota-20261202/README.md)
 
+**当前进度（2026-12-26）**　U-Boot `efi-trial` 的候选启动、健康确认和失败回退已有独立实测记录。[本轮真实 OTA](evidence/fnos-ota-c1193-c1275-20261226.md)从运行中的 c1193 通过 fnOS WebUI 安装 1.2.1202 和官方 c1275 内核包。首次关机暂存因原生镜像组装删除 c1193 头文件而失败。镜像组装现保留锁定的 c1193 headers，暂存辅助代码也按内核配置识别内置 BSP 模块。恢复缺失头文件并应用辅助脚本修正后，设备经真实重启启动 `6.18.18.c1275-trim`，确认服务成功，current 为 c1275、previous 保留 c1193，dpkg 审计干净，核心服务和 WebUI 正常。本次未重刷 Android `boot` 分区。验证限于一台设备和这一组版本，修正后的全新镜像、重复更新、冷启动与断电恢复仍待验收，U-Boot OTA 继续标为实验性。
+
 ## 一、12 月 2 日真机结果
 
 | 检查项 | 已记录的结果 | 对方案的影响 |
@@ -33,7 +35,7 @@
 | --- | --- | --- |
 | `retain-umi-kernel`：官方 OTA 后保留 Umi 内核 | 官方原界面按原签名包执行。 | 仅观察到 1.1.31 → 1.2.1202 在当前 ABL 启动链下重启后仍运行 Umi 内核；缺少完整包字节、非空卷与 ACL 恢复演练、前后完整 Boot/DTBO 摘要和签名兼容记录，当前不列为普遍支持。 |
 | `official-kernel`：直接启动官方内核 | 候选要求独立 EFI 内核、Umi DTB、initramfs 和匹配模块。 | 未完成官方内核对 Umi 设备树、UFS/PHY、SMMU、Btrfs、trimafs/trimacl 与 ABI 的静态及真机审计；目前禁止成为启动候选。官方 ARM64 ISO 审计记录在 [UEFI 文档](uefi/official-arm-iso-audit.md)。 |
-| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 以固定 Linux Stable SHA 和明确 profile 构建 Umi EFI 内核、DTB、initramfs、模块与固件，先暂存，再由 EFI 启动菜单一次启动候选。 | Linux EFI Stub、Umi DTB、GRUB 持久启动变量、健康检查及自动回退尚未实现；不依赖 dpkg 伪造，也不写 UEFI/Android boot 分区。 |
+| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 用官方内核包作为 ABI 输入，构建 Umi EFI Image、DTB、initramfs、模块与固件，暂存到 Btrfs 槽，由 U-Boot 一次启动候选，fnOS 健康检查后提升 current。 | c1275 暖重启候选与健康确认通过；不可启动候选未获确认并在后续复位后回到原 current。真实 WebUI/LiveUpdate 包事务、postinst 覆盖、硬件看门狗复位因果、冷启动和重复更新仍未通过验收；这条实验不写 Android `boot` 分区。 |
 | 某个目标确实为纯用户态 | 沿用相同的版本和功能核验，确认实际包和脚本不要求更换启动内核。 | 该组合独立验收。现有混合包记录仍归入上一行。 |
 | 目标依赖新 ABI 或现有 Umi 内核无法支持 | 针对目标版本移植有明确来源和许可的源码变更，用 Umi 构建链产出同源 Image、DTB、模块、initramfs 及适用的 OpenZFS。 | 官方依赖和真实成功判定可以正确满足。验证新 ABI、模块字节、vermagic 与符号，按单 Boot 流程通过首启和恢复。若厂商强制校验官方内核身份而无兼容入口，暂停这个组合。 |
 
@@ -49,9 +51,11 @@
 
 ### 需要更换 Umi 内核时
 
+U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子记录新 release；重启停止阶段验证 dpkg 与 ABI、构建槽并暂存 `trial.bin`，Linux 通过 `umi-trial-memory.ko` 写入带候选摘要的一次性请求，U-Boot 读取并清除请求后启动候选。fnOS 核对实际 release、槽、模块、服务和 WebUI 后才提升 current，失败则保留原 current。普通更新文件写入 userdata 的 Btrfs 槽，无需重刷 Android `boot`。当前已验证 c1275 的脚本驱动试启动、成功确认及不可启动候选在后续复位后回到 current；真实 fnOS OTA 事务、postinst 自动触发、看门狗复位因果和冷启动仍未验。细节见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
+
 实验性 EDK2 路径可将内核和 initramfs 封装进 Boot 镜像，无需独立 ESP。
 内核变更时须在主机重建匹配的固件并生成[候选镜像](../../boot/loaders/edk2/README.md#boot-contained-fnos-candidate)。
-现有 OTA 工具尚未提交此类镜像，冷启动与恢复验收仍待完成。
+该路径与 U-Boot efi-trial 分开验收；冷启动与恢复仍待完成。
 
 1. **预检和暂存。** 核对 Umi/profile、实际分区身份和容量、根 UUID、供电、空间及现装 DTBO。按项目要求完成原厂 DTBO 预检。如果设备安装过随完整包提供的 LineageOS DTBO，额外确认现装来源、实际摘要和活动索引，验证候选 DTB overlay。先读出本机旧 Boot，记录长度、分区容量和 SHA-256，并在机外复读备份。以受信任的固定模板和同一构建的输入组装 ABL v2 Boot，使用本机现有根 UUID，并验证加载窗口、cmdline、initramfs fstab、Btrfs、模块及镜像字节。旧模板用于组装，实际旧 Boot 用于恢复。[Boot 配对](../../distributions/fnos/scripts/build-boot-pair.sh) · [initramfs 生成](../../distributions/fnos/scripts/build-initramfs.sh) · [ABL 打包](../../distributions/fnos/scripts/build-boot.sh)
 2. **提交。** 模块保留旧版与候选版，避免相同 release 名称互相覆盖。先验证官方事务成功、包管理一致并且重启可控，再由独立提交器仅写入经核验的唯一 `boot`，刷新并按候选长度回读比对 SHA-256。包维护脚本负责暂存，Boot 写权限限定到经验证的单个节点。分区提交需明确授权。事务状态保留前后摘要和当前步骤，重启或重试先根据实读摘要和包状态继续或转入恢复。匹配旧摘要仍需检查用户态是否已改动，两个摘要均不匹配时停止自动提交。[板级定义](../../devices/xiaomi/umi/board.yaml) · [安装预检](../flash-acceptance.md)

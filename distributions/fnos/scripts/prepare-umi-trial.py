@@ -19,6 +19,7 @@ def project_files():
     yield ROOT / 'boot/loaders/u-boot/publish-slot.py'
     yield bsp.BSP
     yield bsp.PON_PATCH
+    yield BOARD / 'kernel/drivers/boot/umi-trial-memory.c'
     for name in ('umi-uboot-slot', 'umi_uboot_initrd', 'umi_official_compat',
                  'umi_trial', 'umi_ota_trial', 'official_c1193_bsp'):
         yield SCRIPTS / (name + '.py')
@@ -56,6 +57,7 @@ def prepare(linux, output):
     for source in project_files():
         install(source, base / source.relative_to(ROOT))
     for name in ('etc/kernel/postinst.d/zz-umi-uboot-slot',
+                 'etc/systemd/system/umi-ota-enroll.service',
                  'etc/systemd/system/umi-ota-confirm.service',
                  'etc/systemd/system/umi-ota-stage.service'):
         install(OVERLAY / name, output / name, 'postinst.d' in name)

@@ -58,7 +58,7 @@ initramfs 预加载板级驱动、QRTR、USB gadget、电源和显示模块。�
 设备端实验工具 `distributions/fnos/scripts/umi-uboot-slot.py` 可由官方内核包安装后的
 release 生成并发布槽，依赖同仓库 BSP 源、通用 `msm.ko` trampoline 补丁和官方 initramfs。
 当前仍需手工部署 `/usr/lib/umi` 源树与 `etc/kernel/postinst.d/zz-umi-uboot-slot` 钩子；
-c1275 转换可完成，但真机启动未通过，见[c1275 试验](evidence/uboot-ota-c1275-20261226.md)。
+c1275 转换和暖重启试启动、健康确认已通过，较早的失败记录由[后续真机记录](evidence/uboot-ota-trial-20261226.md)更正；真实 fnOS OTA 事务仍待验。
 
 ## 原生 fnOS 真机验收
 
@@ -167,8 +167,9 @@ sparse。全部完成后生成校验清单并通知刷写。磁盘或内存紧�
 并行模式下，原始 RootFS 的 SHA-256 与 sparse 转换同时读取已完成的镜像。两者均成功后
 才生成最终校验清单。`raw_hash` 记录原始镜像摘要耗时，日志另记录最终清单耗时。
 `native-acceptance` 在提权前校验该参数，并将其显式传给组装进程。
-组装入口将 sparse 的摘要计算留给最终 `SHA256SUMS`，避免重复读取大镜像。单独运行
-`make-sparse-image.sh` 时仍输出摘要。
+组装入口将 sparse 的摘要计算留给最终 `SHA256SUMS`，避免重复读取大镜像。转换器生成
+Android sparse v1.0 RAW-only chunks，展开后与 raw 镜像字节一致，避免镜像范围内的全零区段被 Fastboot 跳过。
+这不会清除目标分区超出 raw 镜像长度的尾部，也不会清除其他分区。全新设备验收若要求清除这些范围，需由单独的维护流程处理并记录。单独运行 `make-sparse-image.sh` 时仍输出摘要。
 并行任务应限制磁盘与内存占用，避免同时写入同一输出目录或复用未完成文件。
 可用 `UMI_LINEAGE_DTBO_CACHE=/path/to/dtbo.img` 提供预下载的 DTBO；入口仍查询官方
 最新元数据，仅在长度和摘要一致时复用。可在内核编译期间用 `lineage-dtbo.py` 在独立
@@ -219,7 +220,7 @@ python3 -B tools/source/stage_fnos_userland.py --iso /path/to/fnos.iso
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-guestfs libguestfs-tools btrfs-progs rsync \
-  mkbootimg cpio kmod initramfs-tools-core uuid-runtime android-sdk-libsparse-utils libdeflate-tools
+  mkbootimg cpio kmod initramfs-tools-core uuid-runtime libdeflate-tools
 ```
 
 构建机还需可用的 libguestfs appliance 内核。工作目录使用原生 Linux 文件系统，不要放在 WSL 的 `/mnt/c`、`/mnt/d` 等挂载点。

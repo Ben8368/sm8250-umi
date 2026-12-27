@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Queue in postinst, stage after package configuration, confirm after boot."""
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ SLOT = runpy.run_path(str(Path(__file__).with_name('umi-uboot-slot.py')))
 DIR = Path('/.umi-boot')
 QUEUE = DIR / 'requested'
 REPORT = DIR / 'trial.json'
+ENROLL_READ_ATTEMPTS = 3
 
 
 def installed(release):
@@ -30,6 +32,30 @@ def installed(release):
         raise ValueError('incomplete fnOS kernel transaction')
 
 
+def require_fallback(release, modules_root=Path('/usr/lib/modules'),
+                     modules_trim_root=Path('/usr/lib/modules_trim'), package_files=None):
+    """Keep the currently selected kernel bootable if the trial fails."""
+    installed(release)
+    tree = modules_root / release
+    if not (tree / 'modules.dep').is_file():
+        raise ValueError('missing stable modules')
+    if package_files is None:
+        package = 'linux-modules-trim-' + release
+        package_files = SLOT['output']('dpkg-query', '-L', package).splitlines()
+    roots = {
+        f'/usr/lib/modules/{release}/': modules_root / release,
+        f'/lib/modules/{release}/': modules_root / release,
+        f'/usr/lib/modules_trim/{release}/': modules_trim_root / release,
+        f'/lib/modules_trim/{release}/': modules_trim_root / release,
+    }
+    modules = [root / path[len(prefix):] for path in package_files for prefix, root in roots.items()
+               if path.startswith(prefix) and path.endswith(('.ko', '.ko.gz', '.ko.xz', '.ko.zst'))]
+    if not modules:
+        raise ValueError('missing stable module package files')
+    if any(not path.is_file() for path in modules):
+        raise ValueError('incomplete stable module package files')
+
+
 def running():
     params = trial.boot_parameters(Path('/proc/cmdline').read_text())
     if not Path('/sys/firmware/efi').is_dir():
@@ -37,25 +63,103 @@ def running():
     return params, SLOT['root_uuid'](DIR), platform.release()
 
 
+def read_slot_for_enroll(directory, root, name):
+    """Retry transient UFS read errors while validating the stable slot."""
+    for attempt in range(ENROLL_READ_ATTEMPTS):
+        try:
+            return trial.read_slot(directory, root, name)
+        except OSError as error:
+            if error.errno != errno.EIO or attempt + 1 == ENROLL_READ_ATTEMPTS:
+                raise
+            print(f'EIO reading {name} U-Boot slot, retry {attempt + 2}/'
+                  f'{ENROLL_READ_ATTEMPTS}', flush=True)
+            time.sleep(attempt + 1)
+
+
+def ensure_request_module(release):
+    """Build and load the reserved-page driver for the running stable kernel."""
+    if release != platform.release():
+        raise ValueError('request driver must match the running kernel')
+    modules = Path('/usr/lib/modules') / release
+    source = Path(__file__).resolve().parents[3] / (
+        'devices/xiaomi/umi/kernel/drivers/boot/umi-trial-memory.c')
+    build = Path('/lib/modules') / release / 'build'
+    if not build.exists():
+        build = Path('/usr/src') / ('linux-headers-' + release)
+    if not source.is_file() or not build.is_dir():
+        raise ValueError('request driver source or matching headers are missing')
+
+    module = modules / 'extra/umi-trial-memory.ko'
+    stamp = modules / 'extra/umi-trial-memory.source-sha256'
+    digest = SLOT['sha'](source)
+    loaded = Path('/sys/module/umi_trial_memory').is_dir()
+    if (not module.is_file() or not stamp.is_file()
+            or stamp.read_text().strip() != digest):
+        with tempfile.TemporaryDirectory(prefix='umi-trial-memory-') as temp:
+            work = Path(temp)
+            shutil.copyfile(source, work / source.name)
+            (work / 'Makefile').write_text('obj-m := umi-trial-memory.o\n')
+            subprocess.run(['make', '-C', str(build), f'M={work}', 'modules'], check=True)
+            module.parent.mkdir(parents=True, exist_ok=True)
+            staged = module.with_suffix('.ko.new')
+            shutil.copyfile(work / 'umi-trial-memory.ko', staged)
+            staged.chmod(0o644)
+            os.replace(staged, module)
+            staged_stamp = stamp.with_suffix('.new')
+            staged_stamp.write_text(digest + '\n')
+            staged_stamp.chmod(0o644)
+            os.replace(staged_stamp, stamp)
+        subprocess.run(['depmod', '-a', release], check=True)
+    if loaded:
+        subprocess.run(['modprobe', '-r', 'umi-trial-memory'], check=True)
+    subprocess.run(['modprobe', 'umi-trial-memory'], check=True)
+    if (not Path('/sys/module/umi_trial_memory').is_dir()
+            or not Path('/dev/umi-trial-request').exists()):
+        raise RuntimeError('reserved-page request driver did not register')
+
+
 def queue(release):
     trial.release_name(release)
     with trial.locked(DIR):
         if (DIR / 'trial.bin').exists():
             raise ValueError('unresolved kernel trial')
+        if QUEUE.is_symlink():
+            raise ValueError('unexpected request link')
+        root = SLOT['root_uuid'](DIR)
+        _, current = trial.read_slot(DIR, root, 'current')
+        if release == current:
+            if QUEUE.is_file() and QUEUE.read_text() == release:
+                QUEUE.unlink()
+                trial.SLOTS['sync_dir'](DIR)
+                os.sync()
+            return
         if QUEUE.exists() and QUEUE.read_text() != release:
             raise ValueError('multiple kernel releases in the transaction')
         trial.SLOTS['replace'](QUEUE, release.encode())
 
 
+def cancel(release):
+    """Remove only the request belonging to an aborted kernel transaction."""
+    trial.release_name(release)
+    with trial.locked(DIR):
+        if QUEUE.is_symlink():
+            raise ValueError('unexpected request link')
+        if QUEUE.is_file() and QUEUE.read_text() == release:
+            QUEUE.unlink()
+            trial.SLOTS['sync_dir'](DIR)
+            os.sync()
+
+
 def enroll():
     """Prepare the stable DTB once, keeping the exact original as previous."""
     root = SLOT['root_uuid'](DIR)
-    current, release = trial.read_slot(DIR, root, 'current')
+    current, release = read_slot_for_enroll(DIR, root, 'current')
     if (release != platform.release() or not Path('/sys/firmware/efi').is_dir()
             or (DIR / 'trial.bin').exists() or QUEUE.exists()):
         raise ValueError('boot the verified current slot before enrollment')
     if 'umi.trial=' in Path('/proc/cmdline').read_text():
         raise ValueError('cannot enroll from a trial')
+    ensure_request_module(release)
     source = DIR / 'kernels' / current[-32:].hex()
     with tempfile.TemporaryDirectory(dir=DIR) as temp:
         dest = Path(temp)
@@ -85,6 +189,8 @@ def stage():
     trial_page = Path('/sys/firmware/devicetree/base' + trial.NODE)
     if (trial_page / 'reg').read_bytes() != trial.REG:
         raise ValueError('stable kernel lacks trial memory')
+    ensure_request_module(active)
+    require_fallback(active)
     if (DIR / 'previous.bin').exists():
         _, previous = trial.read_slot(DIR, root, 'previous')
         if previous == release:
@@ -96,8 +202,6 @@ def stage():
             raise ValueError('missing ' + key)
     if config.get('QCOM_WDT') not in ('y', 'm'):
         raise ValueError('Qualcomm watchdog unavailable')
-    if not (Path('/usr/lib/modules') / stable / 'modules.dep').is_file():
-        raise ValueError('missing stable modules')
     report = SLOT['build'](release, Path('/'), DIR, trial=True)
     with trial.locked(DIR):
         candidate, new = trial.read_slot(DIR, root, 'trial')
@@ -166,13 +270,15 @@ def confirm():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('enroll', 'queue', 'stage', 'confirm'))
+    parser.add_argument('command', choices=('enroll', 'queue', 'cancel', 'stage', 'confirm'))
     parser.add_argument('release', nargs='?')
     args = parser.parse_args()
     if args.command == 'enroll':
         enroll()
     elif args.command == 'queue':
         queue(args.release)
+    elif args.command == 'cancel':
+        cancel(args.release)
     elif args.command == 'stage':
         stage()
     else:

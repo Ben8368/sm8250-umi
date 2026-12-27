@@ -19,6 +19,14 @@ spec.loader.exec_module(capture)
 
 
 class NativeUsbTests(unittest.TestCase):
+    def test_network_services_wait_for_their_runtime_prerequisites(self):
+        usb_unit = (overlay / "usr/lib/systemd/system/umi-usb-network.service").read_text()
+        self.assertIn("Wants=NetworkManager.service ovs-vswitchd.service", usb_unit)
+        self.assertIn("After=umi-usb-acm.service NetworkManager.service ovs-vswitchd.service", usb_unit)
+        avahi_dropin = (overlay / "etc/systemd/system/avahi-daemon.service.d/90-umi-compat.conf").read_text()
+        self.assertIn("Wants=NetworkManager.service", avahi_dropin)
+        self.assertIn("After=NetworkManager.service", avahi_dropin)
+
     def test_ncm_template_requires_umi_controller(self):
         script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
         with tempfile.TemporaryDirectory() as tmp:
@@ -30,6 +38,15 @@ class NativeUsbTests(unittest.TestCase):
             script = script.replace("/sys/class/net/umiusb0", tmp)
             script = script.replace("/sys/class/udc/a600000.usb/device", str(root / "controller"))
             script = script.replace("exec /usr/sbin/dnsmasq", "echo dnsmasq")
+            nmcli = r'''
+                nmcli() {
+                    if [[ "$*" == "-g GENERAL.STATE dev show umiusb0-ovs" ]]; then
+                        echo "100 (connected)"
+                    else
+                        echo setup
+                    fi
+                }
+            '''
             for name, controller, expected in (
                     ("umiusb%d", "controller", True), ("umiusb%d", "other", False),
                     ("umiusb%d", None, False), ("umiusb1", "controller", False),
@@ -40,7 +57,7 @@ class NativeUsbTests(unittest.TestCase):
                     device.unlink(missing_ok=True)
                     if controller:
                         device.symlink_to(root / controller / "gadget", target_is_directory=True)
-                    run = subprocess.run(["bash", "-c", "ip() { return 0; }\n" + script],
+                    run = subprocess.run(["bash", "-c", "ip() { return 0; }\n" + nmcli + script],
                                          capture_output=True, text=True)
                     self.assertEqual(run.returncode == 0, expected, run.stderr)
                     self.assertEqual("--dhcp-host=02:00:00:00:00:01,172.16.42.2" in run.stdout, expected)
@@ -55,22 +72,42 @@ class NativeUsbTests(unittest.TestCase):
             script = script.replace("/sys/class/net/umiusb0", tmp)
             script = script.replace("exec /usr/sbin/dnsmasq", "echo dnsmasq")
             mock = r'''
-                ip() { [[ $ovs == yes ]]; }
+                ip() {
+                    if [[ $ovs == yes ]]; then
+                        [[ "$*" == "link show dev umiusb0-ovs" ]]
+                    else
+                        [[ "$*" == "link show dev umiusb0" ]]
+                    fi
+                }
                 nmcli() {
                     case "$1 $2" in
                         "-g GENERAL.CONNECTION") echo "$current" ;;
+                        "-g GENERAL.STATE")
+                            if [[ "$5" == "umiusb0-ovs" && $ovs == yes ]]; then
+                                echo "100 (connected)"
+                            elif [[ "$5" == "umiusb0" && $physical == yes ]]; then
+                                echo "100 (connected)"
+                            else
+                                echo "20 (unavailable)"
+                            fi ;;
                         "-g ipv4.method") echo "$method" ;;
-                        "--wait 15") echo activated; ovs=$appears; return "$status" ;;
+                        "--wait 15")
+                            echo activated
+                            ovs=$appears
+                            [[ $status != 0 ]] || physical=yes
+                            return "$status" ;;
                         *) return 99 ;;
                     esac
                 }
-                ovs=$1 current=$2 method=$3 appears=$4 status=$5
+                ovs=$1 current=$2 method=$3 appears=$4 status=$5 physical=no
+                [[ $current == -- ]] || physical=yes
+                sleep() { :; }
             '''
             for args, activate, success in (
                     (("no", "--", "manual", "no", "0"), True, True),
                     (("yes", "--", "manual", "no", "0"), False, True),
                     (("no", "vendor", "manual", "no", "0"), False, True),
-                    (("no", "--", "auto", "no", "0"), False, True),
+                    (("no", "--", "auto", "no", "0"), False, False),
                     (("no", "--", "manual", "yes", "3"), True, True),
                     (("no", "--", "manual", "no", "3"), True, False)):
                 with self.subTest(args=args):
@@ -80,6 +117,147 @@ class NativeUsbTests(unittest.TestCase):
                     self.assertEqual(run.returncode == 0, success)
                     self.assertEqual("activated" in run.stdout, activate)
                     self.assertEqual("--dhcp-host=02:00:00:00:00:01,172.16.42.2" in run.stdout, success)
+
+    def test_dnsmasq_waits_for_ovs_and_binds_only_to_the_active_interface(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ifname").write_text("umiusb0\n")
+            (root / "host_addr").write_bytes(b"02:00:00:00:00:01\n")
+            counter_file = root / "ovs-state-count"
+            counter_file.write_text("0")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace(
+                "exec /usr/sbin/dnsmasq", 'echo "dnsmasq interface=$dhcp_interface"')
+            mock = r'''
+                state_count_file=__STATE_COUNT_FILE__
+                ip() {
+                    if [[ "$*" == "link show dev umiusb0-ovs" ]]; then return 1; fi
+                    return 1
+                }
+                nmcli() {
+                    case "$1 $2" in
+                        "-g GENERAL.CONNECTION") echo -- ;;
+                        "-g GENERAL.STATE")
+                            polls=$(< "$state_count_file")
+                            polls=$((polls + 1))
+                            printf '%s' "$polls" > "$state_count_file"
+                            if [[ "$5" == "umiusb0-ovs" && $polls -ge 3 ]]; then
+                                echo "100 (connected)"
+                            else
+                                echo "20 (unavailable)"
+                            fi ;;
+                        "-g ipv4.method") echo manual ;;
+                        "--wait 15") echo activated ;;
+                        *) return 99 ;;
+                    esac
+                }
+                sleep() { :; }
+            '''
+            mock = mock.replace("__STATE_COUNT_FILE__", str(counter_file))
+            run = subprocess.run(["bash", "-c", mock + script], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("dnsmasq interface=umiusb0-ovs", run.stdout)
+
+    def test_dnsmasq_only_names_interfaces_that_exist_at_startup(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ifname").write_text("umiusb0\n")
+            (root / "host_addr").write_text("02:00:00:00:00:01\n")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace(
+                "exec /usr/sbin/dnsmasq", 'printf "interface=%s\\n" "$dhcp_interface"')
+            mock = r'''
+                ip() { [[ "$*" == "link show dev umiusb0-ovs" ]] && return 1; return 1; }
+                nmcli() {
+                    case "$1 $2" in
+                        "-g GENERAL.CONNECTION") echo -- ;;
+                        "-g GENERAL.STATE")
+                            if [[ "$5" == "umiusb0-ovs" ]]; then echo "100 (connected)";
+                            else echo "20 (unavailable)"; fi ;;
+                        "-g ipv4.method") echo manual ;;
+                        "--wait 15") echo activated ;;
+                        *) return 99 ;;
+                    esac
+                }
+                sleep() { :; }
+            '''
+            run = subprocess.run(["bash", "-c", mock + script], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("interface=umiusb0-ovs", run.stdout)
+
+    def test_dnsmasq_uses_physical_interface_when_ovs_is_not_ready(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ifname").write_text("umiusb0\n")
+            (root / "host_addr").write_text("02:00:00:00:00:01\n")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace("exec /usr/sbin/dnsmasq", 'echo "interface=$dhcp_interface"')
+            mock = r'''
+                ip() {
+                    [[ "$*" == "link show dev umiusb0" ]]
+                }
+                nmcli() {
+                    case "$1 $2" in
+                        "-g GENERAL.CONNECTION") echo vendor ;;
+                        "-g GENERAL.STATE")
+                            if [[ "$5" == "umiusb0" ]]; then echo "100 (connected)";
+                            else echo "20 (unavailable)"; fi ;;
+                        *) return 99 ;;
+                    esac
+                }
+                sleep() { :; }
+            '''
+            run = subprocess.run(["bash", "-c", mock + script], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("interface=umiusb0", run.stdout)
+
+    def test_dnsmasq_rejects_nm_connected_physical_device_that_is_absent(self):
+        script = (overlay / "usr/local/sbin/umi-usb-network").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ifname").write_text("umiusb0\n")
+            (root / "host_addr").write_text("02:00:00:00:00:01\n")
+            script = script.replace("/sys/kernel/config/usb_gadget/umi-acm/functions/ncm.usb0", tmp)
+            script = script.replace("/sys/class/net/umiusb0", tmp)
+            script = script.replace("exec /usr/sbin/dnsmasq", 'echo "interface=$dhcp_interface"')
+            mock = r'''
+                ip() { return 1; }
+                nmcli() {
+                    case "$1 $2" in
+                        "-g GENERAL.CONNECTION") echo vendor ;;
+                        "-g GENERAL.STATE")
+                            if [[ "$5" == "umiusb0" ]]; then echo "100 (connected)";
+                            else echo "20 (unavailable)"; fi ;;
+                        *) return 99 ;;
+                    esac
+                }
+                sleep() { :; }
+            '''
+            run = subprocess.run(["bash", "-c", mock + script], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertNotIn("interface=", run.stdout)
+
+    def test_networkmanager_dispatcher_restarts_only_after_usb_interface_up(self):
+        script = (overlay / "etc/NetworkManager/dispatcher.d/90-umi-usb-network").read_text()
+        script = script.replace("/usr/bin/systemctl", "systemctl")
+        script = script.replace(">/dev/null 2>&1 || :", "|| :")
+        mock = r'''
+            systemctl() { printf '%s\n' "$*"; }
+            ''' + script
+        for interface, action, expected in (
+                ("umiusb0", "up", True), ("umiusb0-ovs", "up", True),
+                ("wlp1s0", "up", False), ("umiusb0", "down", False)):
+            with self.subTest(interface=interface, action=action):
+                run = subprocess.run(["sh", "-c", mock, "test", interface, action],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0)
+                self.assertEqual("--no-block restart umi-usb-network.service" in run.stdout, expected)
 
     def test_dtbo_size_uses_blockdev_compatible_arguments(self):
         script = (overlay / "usr/local/sbin/umi-usb-bootlog").read_text()

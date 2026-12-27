@@ -100,7 +100,8 @@ NATIVE_SERVICE_POLICY = {
         "ExecCondition=/usr/bin/grep -Eiq '^[[:space:]]*MONITOR[[:space:]]+' /etc/nut/upsmon.conf\n"),
     "usr/lib/systemd/system/nut-driver-enumerator.service": (
         "/usr/libexec/nut-driver-enumerator.sh", "[Service]\n"
-        "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver) exit 0;; *) exit 1;; esac'\n"),
+        "ExecCondition=/bin/sh -c 'case \"$${MODE:-none}\" in standalone|netserver) exit 0;; *) exit 1;; esac'\n"
+        "ExecCondition=/usr/bin/grep -Eq '^[[:space:]]*[[][^]]+[]]' /etc/nut/ups.conf\n"),
     # The donor starts this tracker with nfs-server but leaves it running
     # after rpc.nfsd closes the pipe. Propagate stop/restart and bound the
     # transient burst between the server stopping and the tracker exiting.

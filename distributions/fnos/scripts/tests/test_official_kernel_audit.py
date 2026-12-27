@@ -9,12 +9,31 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
+from pathlib import PurePosixPath
 
 
 TOOL = Path(__file__).resolve().parents[4] / 'tools/verify/official-kernel-audit.py'
 RELEASE = '6.18.18.c1276-trim'
+
+
+def extract_test_bundle(tar, destination):
+    """Extract generated regular files safely on Python 3.11 and newer."""
+    if getattr(tarfile, 'data_filter', None):
+        tar.extractall(destination, filter='data')
+        return
+    for member in tar:
+        path = PurePosixPath(member.name)
+        if (path.is_absolute() or '..' in path.parts or '\\' in member.name
+                or not member.isfile()):
+            raise ValueError('unsafe generated bundle member')
+        target = destination.joinpath(*path.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tar.extractfile(member) as source, target.open('wb') as output:
+            shutil.copyfileobj(source, output)
+        target.chmod(member.mode & 0o777)
 
 
 class KernelAuditTests(unittest.TestCase):
@@ -26,6 +45,21 @@ class KernelAuditTests(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, str(TOOL), '--release', RELEASE, *args],
                               text=True, capture_output=True)
+
+    def test_builtin_bsp_module_uses_kernel_config_name(self):
+        initrd = runpy.run_path(str(Path(__file__).parents[1] / 'umi_uboot_initrd.py'))
+        tree = self.root
+        release = '6.18.18.c1275-trim'
+        modules = tree / 'usr/lib/modules' / release
+        modules.mkdir(parents=True)
+        (modules / 'modules.builtin').write_text(
+            'kernel/drivers/interconnect/qcom/qnoc-sm8250.ko\n')
+        (tree / 'boot').mkdir()
+        config = tree / 'boot' / f'config-{release}'
+        config.write_text('CONFIG_INTERCONNECT_QCOM_SM8250=y\n')
+        self.assertTrue(initrd['is_builtin'](tree, release, 'sm8250'))
+        config.write_text('CONFIG_INTERCONNECT_QCOM_SM8250=m\n')
+        self.assertFalse(initrd['is_builtin'](tree, release, 'sm8250'))
 
     def test_transaction_is_not_package_evidence(self):
         log = self.root / 'ota.log'
@@ -147,7 +181,7 @@ class KernelAuditTests(unittest.TestCase):
                     if method == 'manual':
                         original += 'address1=172.16.42.1/24\n'
                     key.write_text(original)
-                    tar.extractall(target, filter='data')
+                    extract_test_bundle(tar, target)
                     self.assertEqual(key.read_text(), original)
             timeout = tar.extractfile(
                 'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf').read()

@@ -17,7 +17,10 @@
 ## 原生 Btrfs 子卷
 
 原生镜像仍以顶层 ID 5 为根。打包时预建 `/var/lib/machines` 和
-`/var/lib/portables` 两个空的 `root:root`、`0700` 子卷，对应 ISO 用户态的
-`Q` tmpfiles 规则。这样可避开 systemd 252 首次创建时用 `O_PATH` 描述符
-执行配额 ioctl 导致的 `EBADF`（systemd #25468），不启用配额、不覆盖
-ISO 规则，也不引入系统快照或 OTA 子卷布局。成品验证拒绝其他子卷或不同的默认 ID。
+`/var/lib/portables` 两个空的 `root:root`、`0700` 子卷。启动日志证明，
+systemd 252 即使遇到已存在的子卷，仍会按 ISO 用户态中的 `Q` 规则执行配额
+ioctl，并因 `O_PATH` 描述符报 `EBADF`（systemd #25468）。因此镜像在
+`/etc/tmpfiles.d/` 为这两个同名配置生成高优先级副本，只将对应 `Q` 规则改为
+普通目录 `d` 规则，并保留同一文件内的其他规则。子卷布局由镜像构建预置，
+不启用配额、不改写 `/usr/lib/tmpfiles.d/` 中的 ISO 原件，也不引入系统快照
+或 OTA 子卷布局。成品验证检查两个子卷、默认 ID 和配置副本。

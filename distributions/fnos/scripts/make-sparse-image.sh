@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Convert a raw Umi rootfs image to an Android sparse image for fastboot.
+# Convert a raw Umi rootfs image to a RAW-only Android sparse image for fastboot.
 # Usage: make-sparse-image.sh ROOTFS_IMG [SPARSE_IMG]
 set -euo pipefail
 
@@ -24,21 +24,14 @@ fi
 out=$(resolve "${2:-$default}")
 [[ $out != "$raw" && ! -e $out && ! -L $out ]] ||
     { echo "Refusing to overwrite: $out" >&2; exit 1; }
-command -v img2simg >/dev/null 2>&1 || {
-    echo 'img2simg is required (Debian/Ubuntu: android-sdk-libsparse-utils; macOS: run in a Linux VM).' >&2
+command -v python3 >/dev/null 2>&1 || {
+    echo 'python3 is required to create the Android sparse image.' >&2
     exit 1
 }
 
 trap 'rm -f -- "$out"' ERR
-img2simg "$raw" "$out"
-python3 - "$out" <<'PY'
-import sys
-
-with open(sys.argv[1], 'rb') as image:
-    magic = image.read(4)
-if magic != bytes.fromhex("3aff26ed"):
-    raise SystemExit(f"Not an Android sparse image: {sys.argv[1]}")
-PY
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+python3 "$script_dir/android_sparse_raw.py" "$raw" "$out"
 trap - ERR
 
 if [[ ${UMI_SPARSE_SKIP_HASH:-0} == 1 ]]; then

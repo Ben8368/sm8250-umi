@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -u
+
+clock_file=${UMI_TIMESYNC_CLOCK_FILE:-/var/lib/systemd/timesync/clock}
+[ -f "$clock_file" ] || exit 0
+
+saved=$(stat -c '%Y' -- "$clock_file" 2>/dev/null) || exit 0
+case $saved in ''|*[!0-9]*) exit 0 ;; esac
+now=$(date +%s 2>/dev/null) || exit 0
+case $now in ''|*[!0-9]*) exit 0 ;; esac
+
+# systemd-timesyncd restores this same saved time later in boot. Do that before
+# journald opens persistent journals, but never move a clock that is ahead.
+if [ "$saved" -gt "$now" ]; then
+	date -u --set="@$saved" >/dev/null 2>&1 || :
+fi
+exit 0

@@ -1,0 +1,6 @@
+# Umi networking is managed by NetworkManager and the USB setup units.
+# Keep ifupdown's legacy service limited to the loopback interface.
+auto lo
+iface lo inet loopback
+
+source-directory /etc/network/interfaces.d

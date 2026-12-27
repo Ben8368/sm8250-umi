@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import errno
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,32 @@ class TrialTests(unittest.TestCase):
         for source, trial in [(self.old, True), (self.new, False)]:
             with self.assertRaises(ValueError):
                 self.t.SLOTS['publish'](source, self.dir, self.root, trial=trial)
+
+    def test_enroll_retries_transient_slot_read_eio(self):
+        expected = (self.original, '1-trim')
+        with patch.object(self.t, 'read_slot', side_effect=[
+                OSError(errno.EIO, 'read failed'), expected]) as read, \
+                patch.object(self.ota.time, 'sleep') as sleep:
+            self.assertEqual(
+                self.ota.read_slot_for_enroll(self.dir, self.root, 'current'), expected)
+        self.assertEqual(read.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_enrollment_io_error_preserves_every_slot_file(self):
+        before = {path.relative_to(self.dir): path.read_bytes()
+                  for path in self.dir.rglob('*') if path.is_file()}
+        with patch.multiple(self.ota, DIR=self.dir), \
+                patch.dict(self.ota.SLOT, root_uuid=lambda directory: self.root), \
+                patch.object(self.t, 'read_slot', side_effect=OSError(errno.EIO, 'read failed')), \
+                patch.object(self.ota.time, 'sleep'), \
+                patch.object(self.ota, 'ensure_request_module') as ensure:
+            with self.assertRaises(OSError) as raised:
+                self.ota.enroll()
+            ensure.assert_not_called()
+        self.assertEqual(raised.exception.errno, errno.EIO)
+        after = {path.relative_to(self.dir): path.read_bytes()
+                 for path in self.dir.rglob('*') if path.is_file()}
+        self.assertEqual(after, before)
 
     def test_only_confirm_exact_release_and_slot(self):
         with self.assertRaises(ValueError):
@@ -119,11 +146,91 @@ class TrialTests(unittest.TestCase):
                 self.t.boot_parameters(cmd)
 
     def test_request_is_bound_to_digest(self):
-        page = bytearray(b'\xff' * 4096)
-        self.t.write_request(page, self.pending)
-        self.assertEqual(page[:8], b'UMITRY01')
-        self.assertEqual(page[8:40].hex(), self.candidate.name)
-        self.assertEqual(page[40:], b'\xff' * (4096 - 40))
+        request = self.t.request_bytes(self.pending)
+        self.assertEqual(request[:8], b'UMITRY01')
+        self.assertEqual(request[8:].hex(), self.candidate.name)
+        with self.assertRaises(ValueError):
+            self.t.request_bytes(b'short')
+
+    def test_request_driver_is_preloaded_for_trial(self):
+        self.assertIn('umi-trial-memory', self.ota.SLOT['BSP']['NAMES'])
+        self.assertIn('umi-trial-memory', self.ota.SLOT['COMPAT']['EARLY'])
+
+    def test_request_driver_must_match_running_kernel(self):
+        with patch.object(self.ota.platform, 'release', return_value='2-trim'):
+            with self.assertRaisesRegex(ValueError, 'running kernel'):
+                self.ota.ensure_request_module('1-trim')
+
+    def test_fallback_requires_installed_package_set(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        modules = Path(temp.name)
+        release = '1-trim'
+        tree = modules / release
+        tree.mkdir()
+        (tree / 'modules.dep').write_text('')
+        with patch.object(self.ota, 'installed', side_effect=ValueError('missing package')) as check:
+            with self.assertRaisesRegex(ValueError, 'missing package'):
+                self.ota.require_fallback(release, modules)
+        check.assert_called_once_with(release)
+
+    def test_fallback_requires_module_tree(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        modules = Path(temp.name)
+        with patch.object(self.ota, 'installed') as check:
+            with self.assertRaisesRegex(ValueError, 'missing stable modules'):
+                self.ota.require_fallback('1-trim', modules)
+        check.assert_called_once_with('1-trim')
+
+    def test_fallback_accepts_installed_module_tree(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        modules = Path(temp.name)
+        tree = modules / '1-trim'
+        module = tree / 'kernel/test.ko'
+        module.parent.mkdir(parents=True)
+        (tree / 'modules.dep').write_text('')
+        module.write_bytes(b'ko')
+        package_files = ['/usr/lib/modules/1-trim/modules.dep',
+                         '/usr/lib/modules/1-trim/kernel/test.ko']
+        with patch.object(self.ota, 'installed') as check:
+            self.ota.require_fallback('1-trim', modules, package_files=package_files)
+        check.assert_called_once_with('1-trim')
+
+    def test_fallback_rejects_missing_owned_module_file(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        modules = Path(temp.name)
+        tree = modules / '1-trim'
+        tree.mkdir()
+        (tree / 'modules.dep').write_text('')
+        package_files = ['/usr/lib/modules/1-trim/modules.dep',
+                         '/usr/lib/modules/1-trim/kernel/test.ko']
+        with patch.object(self.ota, 'installed') as check:
+            with self.assertRaisesRegex(ValueError, 'incomplete stable module package'):
+                self.ota.require_fallback('1-trim', modules, package_files=package_files)
+        check.assert_called_once_with('1-trim')
+
+    def test_fallback_checks_trim_module_package_files(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        modules = root / 'modules'
+        modules_trim = root / 'modules_trim'
+        module_tree = modules / '1-trim'
+        module_tree.mkdir(parents=True)
+        (module_tree / 'modules.dep').write_text('')
+        package_files = ['/usr/lib/modules/1-trim/modules.dep',
+                         '/usr/lib/modules_trim/1-trim/vendor/test.ko']
+        with patch.object(self.ota, 'installed') as check:
+            with self.assertRaisesRegex(ValueError, 'incomplete stable module package'):
+                self.ota.require_fallback('1-trim', modules, modules_trim, package_files)
+            module = modules_trim / '1-trim/vendor/test.ko'
+            module.parent.mkdir(parents=True)
+            module.write_bytes(b'ko')
+            self.ota.require_fallback('1-trim', modules, modules_trim, package_files)
+        self.assertEqual(check.call_count, 2)
 
     def test_stopping_unit_alone_cannot_arm(self):
         queue = self.dir / 'requested'
@@ -137,16 +244,30 @@ class TrialTests(unittest.TestCase):
 
     def test_postinst_queue(self):
         q = self.dir / 'requested'
-        with patch.multiple(self.ota, DIR=self.dir, QUEUE=q):
+        with patch.multiple(self.ota, DIR=self.dir, QUEUE=q), \
+                patch.dict(self.ota.SLOT, root_uuid=lambda directory: self.root):
             with self.assertRaises(ValueError):
                 self.ota.queue('2-trim')
             (self.dir / 'trial.bin').unlink()
+            q.write_text('1-trim')
+            self.ota.queue('1-trim')
+            self.assertFalse(q.exists())
             self.ota.queue('2-trim')
             self.ota.queue('2-trim')
             for version in ['3-trim', '../bad-trim', '3-generic']:
                 with self.assertRaises(ValueError):
                     self.ota.queue(version)
             self.assertEqual(q.read_text(), '2-trim')
+
+    def test_postinst_abort_cancels_only_matching_release(self):
+        q = self.dir / 'requested'
+        q.write_text('2-trim')
+        with patch.multiple(self.ota, DIR=self.dir, QUEUE=q):
+            self.ota.cancel('1-trim')
+            self.assertEqual(q.read_text(), '2-trim')
+            self.ota.cancel('2-trim')
+            self.assertFalse(q.exists())
+            self.ota.cancel('2-trim')
 
     def test_firmware_policy(self):
         env = dict(line.split('=', 1) for line in (BOOT / 'efi-trial.env').read_text().splitlines())

@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 import fcntl
 import json
-import mmap
 import os
 from pathlib import Path
 import re
@@ -44,9 +43,14 @@ def reserve_page(dtb):
             subprocess.run(['fdtput', '-c', dtb, node], check=True)
             put(node, 'reg', 0, address, 0, length)
             subprocess.run(['fdtput', dtb, node, 'no-map'], check=True)
+    subprocess.run(['fdtput', '-t', 's', dtb, NODE, 'compatible',
+                    'xiaomi,umi-trial'], check=True)
+    compatible = subprocess.check_output(
+        ['fdtget', '-t', 's', dtb, NODE, 'compatible'], text=True).strip()
     if (get(RAMOOPS, 'reg') != (0, 0xb0000000, 0, 0x300000)
             or get(RAMOOPS, 'pmsg-size') != (0x100000,)
-            or get(NODE, 'reg') != (0, PAGE, 0, 4096) or get(NODE, 'no-map')):
+            or get(NODE, 'reg') != (0, PAGE, 0, 4096) or get(NODE, 'no-map')
+            or compatible != 'xiaomi,umi-trial'):
         raise ValueError('no dedicated warm reset page')
 
 
@@ -91,18 +95,10 @@ def read_slot(directory, root, name):
     return data, meta.get('release')
 
 
-def write_request(page, data):
-    # ARM64 device mappings fault on unaligned vectorized memcpy. Use aligned
-    # word accesses and publish the first word only after all other words.
-    words = struct.unpack('<10I', b'UMITRY01' + data[-32:])
-    with memoryview(page).cast('I') as dest:
-        dest[0] = 0
-        for index in range(1, len(words)):
-            dest[index] = words[index]
-        dest[0] = words[0]
-        if tuple(dest[:10]) != words:
-            dest[0] = 0
-            raise OSError('failed to arm trial')
+def request_bytes(manifest):
+    if len(manifest) < 32:
+        raise ValueError('invalid trial manifest')
+    return b'UMITRY01' + manifest[-32:]
 
 
 def arm(data):
@@ -110,10 +106,17 @@ def arm(data):
     if ((node / 'reg').read_bytes() != REG or (node / 'no-map').read_bytes() != b''
             or os.sysconf('SC_PAGE_SIZE') != 4096):
         raise ValueError('wrong running DTB or page size')
-    fd = os.open('/dev/mem', os.O_RDWR | os.O_SYNC)
+    fd = os.open('/dev/umi-trial-request', os.O_WRONLY | os.O_CLOEXEC)
     try:
-        with mmap.mmap(fd, 4096, offset=PAGE) as page:
-            write_request(page, data)
+        request = request_bytes(data)
+        if os.write(fd, request) != len(request):
+            raise OSError('short trial request write')
+    finally:
+        os.close(fd)
+    fd = os.open('/dev/umi-trial-request', os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        if os.read(fd, len(request)) != request:
+            raise OSError('trial request readback mismatch')
     finally:
         os.close(fd)
 

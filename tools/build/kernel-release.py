@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -236,11 +236,34 @@ def unpack_kernel(bundle, version, rate, provenance, output):
             if not allowed or name in seen or ".." in Path(name).parts:
                 raise ValueError(f"Unexpected kernel archive member: {name}")
             seen.add(name)
-        archive.extractall(output, members=members, filter="data")
+        extract_kernel_members(archive, members, output)
     build = read_build(output)
     if (not (output / module_path / "modules.dep").is_file()
             or any(build[key] != provenance[key] for key in build)):
         raise ValueError(f"Archive contents or provenance do not match {bundle.name}")
+
+
+def extract_kernel_members(archive, members, output):
+    """Extract validated regular files and directories on Python 3.11+ safely."""
+    output.mkdir(parents=True, exist_ok=True)
+    root = output.resolve()
+    for member in members:
+        name = PurePosixPath(member.name)
+        target = output.joinpath(*name.parts)
+        resolved = target.resolve()
+        if name.is_absolute() or ".." in name.parts or not resolved.is_relative_to(root):
+            raise ValueError(f"Unsafe kernel archive member: {member.name}")
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+            target.chmod(0o755)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source = archive.extractfile(member)
+        if source is None:
+            raise ValueError(f"Unreadable kernel archive member: {member.name}")
+        with source, target.open("xb") as destination:
+            shutil.copyfileobj(source, destination)
+        target.chmod(0o644)
 
 
 def read_build(root):

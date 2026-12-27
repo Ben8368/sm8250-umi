@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Check sparse conversion wrapper behavior with a synthetic converter."""
+"""Check that sparse conversion explicitly writes zero-filled blocks."""
 import hashlib
 import os
 from pathlib import Path
@@ -7,21 +7,53 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import struct
 
-SCRIPT = Path(__file__).resolve().parents[1] / "make-sparse-image.sh"
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
+SCRIPT = SCRIPT_DIR / "make-sparse-image.sh"
+HELPER = SCRIPT_DIR / "android_sparse_raw.py"
+MAGIC = 0xED26FF3A
+RAW = 0xCAC1
+FILE_HEADER = struct.Struct("<IHHHHIIII")
+CHUNK_HEADER = struct.Struct("<HHII")
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "Linux shell fixture")
 class SparseImageTests(unittest.TestCase):
-    def test_hash_can_be_deferred_to_publisher(self):
+    def test_zero_blocks_are_explicit_raw_chunks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            converter = root / "img2simg"
-            converter.write_text("#!/bin/bash\nprintf '\\x3a\\xff\\x26\\xeddata' > \"$2\"\n")
-            converter.chmod(0o755)
             raw = root / "root.img"
-            raw.touch()
-            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}")
+            raw_data = bytes(4096) + bytes(range(256)) * 16
+            raw.write_bytes(raw_data)
+            output = root / "root.simg"
+            result = subprocess.run(
+                [sys.executable, HELPER, raw, output], check=True, text=True, capture_output=True)
+            sparse = output.read_bytes()
+            (magic, major, minor, file_header_size, chunk_header_size,
+             block_size, total_blocks, total_chunks, checksum) = FILE_HEADER.unpack_from(sparse)
+            self.assertEqual((magic, major, minor), (MAGIC, 1, 0))
+            self.assertEqual((file_header_size, chunk_header_size),
+                             (FILE_HEADER.size, CHUNK_HEADER.size))
+            self.assertEqual((block_size, total_blocks, total_chunks), (4096, 2, 1))
+            self.assertEqual(checksum, 0)
+
+            chunk_type, reserved, chunk_blocks, total_size = CHUNK_HEADER.unpack_from(
+                sparse, file_header_size)
+            self.assertEqual(chunk_type, RAW)
+            self.assertEqual(reserved, 0)
+            self.assertEqual(chunk_blocks, 2)
+            self.assertEqual(total_size, CHUNK_HEADER.size + len(raw_data))
+            self.assertEqual(sparse[file_header_size + chunk_header_size:], raw_data)
+            self.assertIn("dont_care_chunks=0", result.stdout)
+            self.assertIn(hashlib.sha256(raw_data).hexdigest(), result.stdout)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux shell fixture")
+    def test_wrapper_hash_can_be_deferred_to_publisher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "root.img"
+            raw.write_bytes(bytes(4096))
+            env = dict(os.environ)
             for defer in (False, True):
                 output = root / f"{defer}.simg"
                 result = subprocess.run(
@@ -29,7 +61,7 @@ class SparseImageTests(unittest.TestCase):
                     env=dict(env, UMI_SPARSE_SKIP_HASH=str(int(defer))))
                 digest = hashlib.sha256(output.read_bytes()).hexdigest()
                 self.assertEqual(f"sha256={digest}" in result.stdout, not defer)
-            self.assertEqual((root / "False.simg").read_bytes(), (root / "True.simg").read_bytes())
+                self.assertIn("dont_care_chunks=0", result.stdout)
 
 
 if __name__ == "__main__":

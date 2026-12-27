@@ -55,16 +55,20 @@ EFI Secure Boot、认证变量与完整规范符合性均未验收。
 
 ## 更新与恢复
 
-Linux 离线发布工具只更新启动文件和两个清单。完整更新器还需将新内核、匹配的 initramfs、DTB 与模块写入
-独立暂存位置，校验后同步文件和目录，再原子切换槽位配置。保留上一版本的
-`/lib/modules/<版本>`，直到回滚窗口结束。断电、空间不足和并发更新
-需要测试。fnOS OTA 与 U-Boot 更新器的兼容性需单独验证。
+Linux 离线发布工具只更新启动文件和两个清单。设备端 `umi_ota_trial.py` 已实现官方内核包到
+EFI 候选槽的构建、暂存和健康确认逻辑，保留上一版本的 `/lib/modules/<版本>`。
+2026-12-26 在一台 Umi 上通过 fnOS WebUI 完成 1.2.1011 → 1.2.1202，官方 c1275 包经 U-Boot
+试启动并确认。首次暂存暴露原生镜像组装删除 c1193 headers 的问题。恢复头文件并调整 built-in
+模块检测后，已安装的 c1275 包成功暂存并启动；完整新镜像复测、重复更新、冷启动、断电、空间不足、
+并发更新、更新包失败和数据恢复仍需测试。
 
 原 efi-slots 的[交接前回退](../xiaomi-umi/evidence/uboot-efi-fallback-20261225.md)无法处理内核挂起或用户态失败。
-新实验配置 [efi-trial](../../boot/loaders/u-boot/README.md#efi-trial) 在原有两份清单之外使用 trial.bin。
-系统只请求一次试启动，current 在确认前保持不变。U-Boot 不写 UFS，尝试前消费带槽摘要的
-暖重启请求。断电丢失请求时仍走 current。该设计不依赖 EFI 变量或 GRUB。
-冷启动、异常重启和真实 OTA 须分别验证。保留 Fastboot 恢复原 Boot 的路径。
+新实验配置 [efi-trial](../../boot/loaders/u-boot/README.md#efi-trial) 在原有两份清单之外使用 `trial.bin`。
+Linux 通过 `umi-trial-memory.ko` 写入一次性保留页请求，U-Boot 消费带槽摘要的暖重启请求；
+current 在确认前保持不变。断电丢失请求时仍走 current。该设计不依赖 EFI 变量或 GRUB。
+2026-12-26 的 c1275 暖重启、服务健康检查和成功确认已通过真机试验，[记录](../xiaomi-umi/evidence/uboot-ota-trial-20261226.md)。
+随后构造的无效 initramfs 和静态 PID 1 挂起候选均未获确认，后续启动回到原 current，且 previous 保持不变；挂起试验的串口未覆盖 U-Boot 阶段，复位原因未采集，不能据此确认硬件看门狗因果。
+先前的候选启动与回退试验直接调用了队列和暂存脚本，未经过 fnOS WebUI/LiveUpdate。本次真实事务由 WebUI 安装 c1275 包，首次重启在暂存阶段被头文件缺失阻断，修复后由真实关机流程暂存同一已安装 release 并完成确认。postinst abort 阶段遗留队列也已修复并经 kernel postinst 的 run-parts 分发测试。失败候选的复位原因、冷启动与重复更新仍待验证。全程未写 Android Boot，Fastboot 仍作为原 Boot 救援路径保留。
 
 ## 验收顺序
 

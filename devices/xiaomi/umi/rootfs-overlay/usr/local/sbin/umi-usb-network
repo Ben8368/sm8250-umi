@@ -32,13 +32,37 @@ if ! ip link show dev umiusb0-ovs >/dev/null 2>&1; then
 	fi
 fi
 
+# NetworkManager may activate the physical NCM device before the OVS internal
+# port. Prefer OVS for the full startup window, and use the physical link only
+# as a fallback after confirming both NM state and the kernel interface exist.
+dhcp_interface=
+for _ in {1..120}; do
+	state=$(nmcli -g GENERAL.STATE dev show umiusb0-ovs 2>/dev/null || true)
+	if [[ $state == 100* ]]; then
+		dhcp_interface=umiusb0-ovs
+		break
+	fi
+	sleep 0.5
+done
+if [[ -z $dhcp_interface ]]; then
+	state=$(nmcli -g GENERAL.STATE dev show umiusb0 2>/dev/null || true)
+	if [[ $state == 100* ]] && ip link show dev umiusb0 >/dev/null 2>&1; then
+		dhcp_interface=umiusb0
+	fi
+fi
+[[ -n $dhcp_interface ]] || exit 1
+
+# dnsmasq warns when --interface names a device that has not appeared yet.
+# Bind only the interface NetworkManager reported as connected above. A
+# dispatcher restarts this unit when either interface comes up after handoff.
+
 # This is an isolated setup link, not a router or DNS server. Never read the
 # vendor/host dnsmasq configuration or serve any client other than the USB
 # peer, even if an administrator adds another port to the OVS bridge.
 # NetworkManager owns the address. The fnOS OVS toggle moves it to or
 # from the OVS internal port; follow hotplug without assigning it twice.
 exec /usr/sbin/dnsmasq --conf-file=/dev/null --pid-file= --keep-in-foreground --port=0 \
-	--interface=umiusb0 --interface=umiusb0-ovs --except-interface=lo --bind-dynamic \
+	--interface="$dhcp_interface" --except-interface=lo --bind-dynamic \
 	--dhcp-range=172.16.42.0,static,255.255.255.0,10m \
 	--dhcp-host="$host,172.16.42.2" --dhcp-ignore=tag:!known \
 	--dhcp-option=3 --dhcp-option=6 --leasefile-ro --quiet-dhcp

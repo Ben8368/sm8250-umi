@@ -165,12 +165,14 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
 `/` 与受影响目录仍为 `0:0 0755`，不要把构建用户的属主带到设备根目录。
 设备需要匹配的头文件、编译工具、kmod、dtc、cpio、zstd、Python 3.11+、官方 initrd 和 Umi 固件。
 在已验证的 EFI 当前槽备份启动文件、模块和旧工具后部署。设备端 umi_ota_trial.py 的 enroll
-只为当前槽创建配有独立请求页的副本，保留原槽为 previous。先在 RAM 启动新固件复核当前槽、
-请求页、看门狗与恢复路径，再考虑持久安装。两项服务需启用，且启用标志 /etc/umi-ota-trial.enabled
-存在才接管更新。不要在旧 efi-slots 配置上启用。
+先按当前运行内核 headers 构建、安装并加载 `umi-trial-memory.ko`，再为当前槽创建带独立请求页的副本，
+保留原槽为 previous。当前稳定槽必须已包含 `umi-trial` 预留区。先在 RAM 启动新固件复核当前槽、
+请求页、看门狗与恢复路径，再考虑持久安装。两项服务需启用，且启用标志 `/etc/umi-ota-trial.enabled`
+存在才接管更新。不要在旧 `efi-slots` 配置上启用。
 
 1. 内核 postinst 只记录目标 release。umi-ota-stage 在系统重启的停止阶段检查
-   dpkg、headers、模块、运行槽及根 UUID，构建并验证 trial.bin 对应的候选文件。
+   dpkg、headers、模块、运行槽及根 UUID，确认当前稳定槽对应的内核包和模块树仍可用，
+   再构建并验证 trial.bin 对应的候选文件。回退包或模块缺失时不发起试启动。
 2. Linux 将 UMITRY01 和清单末尾的 32 字节摘要写入 0xb03fe000 预留页。
    Linux DTB 从原 4 MiB ramoops 区域拆分该页，保持原范围整体预留。U-Boot
    读取后立即清除并刷出缓存。请求缺失、校验失败或看门狗无法启动则按原策略启动。
@@ -180,10 +182,12 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
 4. 试启动失败后下次复位默认使用原 current。该流程只回退内核槽，不撤销软件包或数据迁移。
    同 release 重装、仍被上一槽使用的 release 和未解决的试启动均不可覆盖。
    若系统更新器跳过 postinst、直接复位或清理旧模块，自动更新或恢复仍可能失败。
-5. 2026-12-26 真机验证状态：enroll、稳定槽启动及旧候选清单的 rolled-back 状态可见，但
-   Linux 通过 /dev/mem 写入请求页后，U-Boot 读到的摘要字节与写入值不一致，`umi_auto`
-   因此落回稳定槽；自动试启动、成功确认和正式 OTA 更新尚未通过，需继续定位请求页
-   写入/保持问题后再验收。
+5. 2026-12-26 真机结果：旧 `/dev/mem` 映射在 `no-map` 保留页上触发 `SIGBUS`，改由
+   `umi-trial-memory.ko` 使用 `memremap()` 和持久化屏障读写后，c1275 候选经一次性暖重启请求启动，
+   fnOS 健康检查通过并自动确认。随后在同一设备由 fnOS WebUI 安装 1.2.1202 和官方 c1275 包，
+   首次暂存因 c1193 headers 被镜像组装删除而失败。恢复头文件并修复 built-in 模块识别后，
+   真实关机暂存启动 c1275 并确认，current 为 c1275、previous 为 c1193。见[真实 OTA 记录](../../../docs/xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md)。
+   无效 initramfs 和静态 PID 1 挂起候选均未能确认，后续启动回到原 current，previous 未变。postinst 的 abort-upgrade 残留请求已修复并经 run-parts 分发测试。挂起候选试验的串口未覆盖 U-Boot 阶段，复位原因未采集，不能归因于硬件看门狗。全新镜像重建复测、断电冷启动和重复 OTA 仍待验收。
 
 ## Zstd extent 主机测试
 
