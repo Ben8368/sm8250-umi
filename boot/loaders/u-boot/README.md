@@ -190,7 +190,9 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
    fnOS 健康检查通过并自动确认。随后在同一设备由 fnOS WebUI 安装 1.2.1202 和官方 c1275 包，
    首次暂存因 c1193 headers 被镜像组装删除而失败。恢复头文件并修复 built-in 模块识别后，
    真实关机暂存启动 c1275 并确认，current 为 c1275、previous 为 c1193。见[真实 OTA 记录](../../../docs/xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md)。
-   无效 initramfs 和静态 PID 1 挂起候选均未能确认，后续启动回到原 current，previous 未变。postinst 的 abort-upgrade 残留请求已修复并经 run-parts 分发测试。挂起候选试验的串口未覆盖 U-Boot 阶段，复位原因未采集，不能归因于硬件看门狗。全新镜像重建复测、断电冷启动和重复 OTA 仍待验收。
+   无效 initramfs 和静态 PID 1 挂起候选均未能确认，后续启动回到原 current，previous 未变。postinst 的 abort-upgrade 残留请求已修复并经 run-parts 分发测试。
+6. 后续验收见[全清镜像和官方 OTA 复测](../../../docs/xiaomi-umi/evidence/uboot-ota-reliability-20261228.md)
+   与[真机回退诊断](../../../docs/xiaomi-umi/evidence/uboot-trial-diagnostics-20261228.md)。
 
 连上 USB 管理网络后，单独打开 <http://172.16.42.1:5668/umi-ota-status.html>
 查看运行内核、候选版本和结果。状态页使用独立的只读服务，无需修改 fnOS WebUI 配置或文件。
