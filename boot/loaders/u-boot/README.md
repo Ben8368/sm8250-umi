@@ -192,7 +192,9 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
    真实关机暂存启动 c1275 并确认，current 为 c1275、previous 为 c1193。见[真实 OTA 记录](../../../docs/xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md)。
    无效 initramfs 和静态 PID 1 挂起候选均未能确认，后续启动回到原 current，previous 未变。postinst 的 abort-upgrade 残留请求已修复并经 run-parts 分发测试。挂起候选试验的串口未覆盖 U-Boot 阶段，复位原因未采集，不能归因于硬件看门狗。全新镜像重建复测、断电冷启动和重复 OTA 仍待验收。
 
-WebUI 同源路径 `/umi-ota-status.html` 显示运行内核、候选版本和结果。此页面需要单独打开。
+连上 USB 管理网络后，单独打开 <http://172.16.42.1:5668/umi-ota-status.html>
+查看运行内核、候选版本和结果。状态页使用独立的只读服务，无需修改 fnOS WebUI 配置或文件。
+该页面没有登录要求，仅提供内核版本和结果。可通过 `systemctl disable --now umi-ota-status.socket` 关闭。
 命令行可用
 `python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py status`。失败详情在
 `journalctl -u umi-ota-stage -u umi-ota-confirm` 对应的单元日志及

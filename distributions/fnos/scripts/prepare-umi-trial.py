@@ -22,7 +22,7 @@ def project_files():
     yield BOARD / 'kernel/drivers/boot/umi-trial-memory.c'
     for name in ('umi-uboot-slot', 'umi_uboot_initrd', 'umi_official_compat',
                  'umi_trial', 'umi_ota_trial', 'umi_ota_health', 'umi_ota_status',
-                 'umi_ota_preflight', 'umi_slot_bootargs',
+                 'umi_ota_preflight', 'umi_ota_status_http', 'umi_slot_bootargs',
                  'official_c1193_bsp'):
         yield SCRIPTS / (name + '.py')
     for name in ('source_layout.py', 'apply_adc5_fix.py'):
@@ -62,7 +62,8 @@ def prepare(linux, output):
                  'etc/systemd/system/umi-ota-enroll.service',
                  'etc/systemd/system/umi-ota-confirm.service',
                  'etc/systemd/system/umi-ota-stage.service',
-                 'usr/trim/nginx/conf/conf.d/umi-ota-status.conf'):
+                 'etc/systemd/system/umi-ota-status.socket',
+                 'etc/systemd/system/umi-ota-status@.service'):
         install(OVERLAY / name, output / name, 'postinst.d' in name)
     manifest = []
     for entry in sorted(output.rglob('*')):

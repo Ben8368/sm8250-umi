@@ -3,8 +3,10 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
 
@@ -14,6 +16,7 @@ with patch.object(sys, 'path', [str(HERE), *sys.path]):
     import umi_ota_health as health
     import umi_ota_preflight as preflight
     import umi_ota_status as status
+    import umi_ota_status_http as status_http
     import umi_ota_trial as ota
     import umi_slot_bootargs as bootargs
 
@@ -57,6 +60,40 @@ class HealthTests(unittest.TestCase):
             scan.return_value.__enter__.return_value = iter(())
             self.assertTrue(health.volumes_ready({'/vol1': 'btrfs'}, mountinfo))
             scan.assert_called_once_with('/vol1')
+
+
+class StatusHTTPTests(unittest.TestCase):
+    def request(self, method, path):
+        connection, client = socket.socketpair()
+        with client:
+            client.settimeout(4)
+            connection.settimeout(4)
+
+            def serve():
+                with connection:
+                    status_http.StatusHandler(connection, ('127.0.0.1', 12345), None)
+
+            server = Thread(target=serve)
+            server.start()
+            try:
+                client.sendall(f'{method} {path} HTTP/1.0\r\n\r\n'.encode())
+                with client.makefile('rb') as response:
+                    return response.read()
+            finally:
+                server.join(5)
+
+    def test_reads_only_the_status_page_and_rejects_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / 'status.html'
+            with patch.object(status_http, 'PAGE', page):
+                self.assertIn(b' 503 ', self.request('GET', '/'))
+                page.write_bytes(b'current kernel status')
+                reply = self.request('GET', '/umi-ota-status.html')
+                self.assertIn(b'Cache-Control: no-store', reply)
+                self.assertTrue(reply.endswith(b'current kernel status'))
+                self.assertTrue(self.request('HEAD', '/').endswith(b'\r\n\r\n'))
+                self.assertIn(b' 404 ', self.request('GET', '/../passwd'))
+                self.assertIn(b' 501 ', self.request('POST', '/'))
 
 
 @unittest.skipUnless(os.name == 'posix', 'needs Linux filesystem synchronization')

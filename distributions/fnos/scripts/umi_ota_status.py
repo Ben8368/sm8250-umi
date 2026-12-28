@@ -51,8 +51,8 @@ def refresh(directory, report_path):
 
 
 def show(status, page):
-    # The fnOS nginx worker is unprivileged. Expose status only, with no logs,
-    # storage details, digests, configuration or package transaction output.
+    # Expose status only, with no logs, storage details, digests, configuration
+    # or package transaction output. The status reader is unprivileged.
     page.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     message = STATES.get(status['state'], 'Unknown kernel trial state')
     running = escape(status['running_kernel'])

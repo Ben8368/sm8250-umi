@@ -1,0 +1,12 @@
+[Unit]
+Description=Umi OTA status on the USB management address
+ConditionPathExists=/etc/umi-ota-trial.provisioned
+
+[Socket]
+ListenStream=172.16.42.1:5668
+FreeBind=yes
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target
