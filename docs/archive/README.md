@@ -23,6 +23,7 @@
 | 2026-12-26 | [U-Boot c1275 一次性试启动与健康确认](../xiaomi-umi/evidence/uboot-ota-trial-20261226.md) | no-map 请求页驱动、c1275 暖重启确认、无效请求及失败候选回到 current；真实 OTA 事务未验 |
 | 2026-12-26 | [fnOS c1193 → c1275 真实 OTA](../xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md) | WebUI 安装官方 c1275、修复 c1193 headers 与 built-in 识别、U-Boot 暂存启动和确认 |
 | 2026-12-27 | [全清重刷后的 c1193 首启](../xiaomi-umi/evidence/uboot-clean-c1193-reflash-20261227.md) | Fastboot 清除 userdata 与 sda35、重刷 c1193 和串口首启摘要，管理员初始化及本轮 OTA 未验 |
+| 2026-12-28 | [Umi OTA 可靠性验证](../xiaomi-umi/evidence/uboot-ota-reliability-20261228.md) | 全清 c1193 镜像、试启动登记、非空数据卷与官方更新复测 |
 | 2026-12-25 | [官方 c1193 BSP 候选 RAM 验收](../xiaomi-umi/evidence/official-c1193-bsp-ram-20261225.md) | EFI 槽启动、实际花屏、USB 连通性失败和原生恢复状态 |
 | 2026-12-25 | [U-Boot UFS PHY 供电所有权复验](../xiaomi-umi/evidence/uboot-regulator-rollback-20261225.md) | 真机 RAM 启动、预启供电 vote 与 UFS/Btrfs 只读摘要 |
 | 2026-12-25 | [U-Boot UFS PHY regulator 故障注入](../xiaomi-umi/evidence/uboot-regulator-fault-injection-20261225.md) | 真机第二路 regulator 注入错误、首路新增 vote unwind 与 fnOS 恢复 |

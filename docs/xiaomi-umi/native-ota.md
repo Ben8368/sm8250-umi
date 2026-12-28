@@ -116,6 +116,8 @@ python3 distributions/fnos/scripts/umi_ota_preflight.py RELEASE \
 
 ### 全新镜像验收
 
+修订后的镜像、首启和更新进展见 [Umi OTA 可靠性验证](evidence/uboot-ota-reliability-20261228.md)。
+
 从只包含 c1193 稳定槽的镜像开始，验证首启登记、配置管理员及测试数据卷，并记录卷上文件摘要。
 在 WebUI 点击升级后让系统自行重启，确认运行 release、current/previous、试启动结果、卷文件摘要和 WebUI。
 使用另一组已核对的官方包完成第二次 OTA。分别复测冷启动、试启动前和确认过程中断电、
