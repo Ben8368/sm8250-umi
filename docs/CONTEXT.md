@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-13](implementation-plan.md)：[全新系统 WebUI OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md) 首次自动启动并确认 c1275。下一步验证带卷 OTA、冷启动与断电恢复。
+1. [WP-13](implementation-plan.md)：[全新系统 WebUI OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md) 首次自动启动并确认 c1275。下一步验证带卷首轮自动切换、冷启动与断电恢复。
 2. [WP-04/WP-12](implementation-plan.md)：[主备 GPT 与 RAM EFI 交接](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)已验；物理 ESP、持久安装与平台独占待验。
 3. [WP-09/WP-10](implementation-plan.md)：[WebDAV 修复](known-issues.md)已复验；新镜像冷启动、认证文件访问、FTPS 和 Docker 待验。
