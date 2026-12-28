@@ -47,6 +47,16 @@ class SparseImageTests(unittest.TestCase):
             self.assertIn("dont_care_chunks=0", result.stdout)
             self.assertIn(hashlib.sha256(raw_data).hexdigest(), result.stdout)
 
+    def test_existing_destination_is_rejected_without_truncating_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "root.img"
+            raw.write_bytes(bytes(4096))
+            original = raw.read_bytes()
+            result = subprocess.run(
+                [sys.executable, HELPER, raw, raw], text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(raw.read_bytes(), original)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux shell fixture")
     def test_wrapper_hash_can_be_deferred_to_publisher(self):
         with tempfile.TemporaryDirectory() as tmp:

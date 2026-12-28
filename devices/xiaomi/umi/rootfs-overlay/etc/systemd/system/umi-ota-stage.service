@@ -1,6 +1,6 @@
 [Unit]
 Description=Prepare an official fnOS kernel trial on reboot
-After=local-fs.target
+After=local-fs.target umi-ota-enroll.service
 Before=trim_init.service multi-user.target
 ConditionPathExists=/etc/umi-ota-trial.enabled
 

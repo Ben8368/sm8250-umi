@@ -358,6 +358,7 @@ def canonical_runtime_dtb(source, dest, output):
 def network_support_bundle(repo, destination):
     overlay = repo / 'devices/xiaomi/umi/rootfs-overlay'
     names = {'etc/NetworkManager/conf.d/90-umi-usb-setup.conf': 0o644,
+             'etc/NetworkManager/dispatcher.d/90-umi-usb-network': 0o755,
              'etc/systemd/network/10-umi-usb-setup.link': 0o644,
              'usr/lib/systemd/system/umi-usb-network.service': 0o644,
              'usr/local/sbin/umi-usb-network': 0o755}

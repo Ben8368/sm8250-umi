@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """One-shot Umi boot requests. Only Linux promotes a healthy, exact slot."""
 from contextlib import contextmanager
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -16,6 +15,12 @@ PAGE = 0xb03fe000
 REG = struct.pack('>IIII', 0, PAGE, 0, 4096)
 NODE = '/reserved-memory/umi-trial@b03fe000'
 RAMOOPS = '/reserved-memory/ramoops@b0000000'
+
+
+class TrialArmError(RuntimeError):
+    def __init__(self, message, *, written):
+        super().__init__(message)
+        self.written = written
 
 
 def reserve_page(dtb):
@@ -77,6 +82,7 @@ def boot_parameters(text):
 
 @contextmanager
 def locked(directory):
+    import fcntl
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -105,18 +111,34 @@ def arm(data):
     node = Path('/sys/firmware/devicetree/base' + NODE)
     if ((node / 'reg').read_bytes() != REG or (node / 'no-map').read_bytes() != b''
             or os.sysconf('SC_PAGE_SIZE') != 4096):
-        raise ValueError('wrong running DTB or page size')
-    fd = os.open('/dev/umi-trial-request', os.O_WRONLY | os.O_CLOEXEC)
+        raise TrialArmError('wrong running DTB or page size', written=False)
+    try:
+        fd = os.open('/dev/umi-trial-request', os.O_WRONLY | os.O_CLOEXEC)
+    except OSError as error:
+        raise TrialArmError(str(error), written=False) from error
     try:
         request = request_bytes(data)
-        if os.write(fd, request) != len(request):
-            raise OSError('short trial request write')
+        try:
+            if os.write(fd, request) != len(request):
+                raise TrialArmError('short trial request write', written=True)
+        except TrialArmError:
+            raise
+        except OSError as error:
+            raise TrialArmError(str(error), written=True) from error
     finally:
         os.close(fd)
-    fd = os.open('/dev/umi-trial-request', os.O_RDONLY | os.O_CLOEXEC)
     try:
-        if os.read(fd, len(request)) != request:
-            raise OSError('trial request readback mismatch')
+        fd = os.open('/dev/umi-trial-request', os.O_RDONLY | os.O_CLOEXEC)
+    except OSError as error:
+        raise TrialArmError(str(error), written=True) from error
+    try:
+        try:
+            if os.read(fd, len(request)) != request:
+                raise TrialArmError('trial request readback mismatch', written=True)
+        except TrialArmError:
+            raise
+        except OSError as error:
+            raise TrialArmError(str(error), written=True) from error
     finally:
         os.close(fd)
 
@@ -124,25 +146,41 @@ def arm(data):
 def finish(directory, root, params, running, healthy):
     """Power loss between writes leaves current bootable and previous intact."""
     with locked(directory):
-        current, old = read_slot(directory, root, 'current')
+        SLOTS['recover_pending'](directory, directory / 'kernels', root)
+        current, current_release = read_slot(directory, root, 'current')
+        previous_path = directory / 'previous.bin'
         path = directory / 'trial.bin'
         if 'umi.trial' not in params:
-            if params['umi.slot'] != current[-32:].hex() or running != old:
-                raise ValueError('recovery boot is not the recorded current')
             if path.is_symlink() or not path.is_file():
                 raise ValueError('unexpected trial manifest')
-            # A corrupted candidate must not block recovery of a verified current.
-            action = 'confirmed' if current == path.read_bytes() else 'rolled-back'
+            if params['umi.slot'] == current[-32:].hex() and running == current_release:
+                action = 'confirmed' if current == path.read_bytes() else 'rolled-back'
+            elif previous_path.is_file():
+                previous, previous_release = read_slot(directory, root, 'previous')
+                if (params['umi.slot'] != previous[-32:].hex() or
+                        running != previous_release):
+                    raise ValueError('recovery boot is not a recorded slot')
+                SLOTS['replace'](directory / 'pending.bin', current)
+                SLOTS['replace'](directory / 'current.bin', previous)
+                SLOTS['replace'](previous_path, current)
+                (directory / 'pending.bin').unlink()
+                SLOTS['sync_dir'](directory)
+                action = 'rolled-back'
+            else:
+                raise ValueError('recovery boot is not a recorded slot')
         else:
             candidate, new = read_slot(directory, root, 'trial')
             if (candidate[-32:].hex() != params['umi.trial'] or new != running
                     or not healthy):
                 raise ValueError('trial not healthy or identity mismatch')
             if current != candidate:
-                if old == new:
+                if current_release == new:
                     raise ValueError('shared release would overwrite rollback modules')
-                SLOTS['replace'](directory / 'previous.bin', current)
+                SLOTS['replace'](directory / 'pending.bin', current)
                 SLOTS['replace'](directory / 'current.bin', candidate)
+                SLOTS['replace'](directory / 'previous.bin', current)
+                (directory / 'pending.bin').unlink()
+                SLOTS['sync_dir'](directory)
             action = 'confirmed'
         os.replace(path, directory / (action + '.bin'))
         SLOTS['sync_dir'](directory)

@@ -24,6 +24,7 @@
 | `distributions/fnos/scripts/tests/test_official_kernel_audit.py` | fnOS 维护者 | 后续扩展审计覆盖时拆分包夹具与转换兼容性测试 |
 | `distributions/fnos/scripts/umi-ota.py` | fnOS 维护者 | OTA 策略变更时拆分检查与执行，并保持安装入口 |
 | `distributions/fnos/scripts/umi_official_compat.py` | fnOS 维护者 | 兼容处理扩展时拆分 Image、固件和 initramfs 策略 |
+| `distributions/fnos/scripts/umi_ota_trial.py` | fnOS 维护者 | OTA 试启动稳定后拆分队列、暂存与确认路径 |
 | `tools/build/kernel-release.py` | 发布维护者 | 有发布服务替身时分离证据审核与托管操作 |
 | `tools/verify/docs_governance.py` | 工具维护者 | 下次扩展规则前分离文档结构与事实检查 |
 | `tools/verify/tests/test_docs_governance.py` | 工具维护者 | 下次扩展夹具时按规则类别拆分测试 |

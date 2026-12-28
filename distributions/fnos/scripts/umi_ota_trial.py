@@ -181,41 +181,48 @@ def stage():
         print('No reboot scheduled; preserving the queued kernel')
         return
     release = trial.release_name(QUEUE.read_text())
-    params, root, active = running()
-    current, stable = trial.read_slot(DIR, root, 'current')
-    if ('umi.trial' in params or current[-32:].hex() != params['umi.slot']
-            or stable != active or release == active or (DIR / 'trial.bin').exists()):
-        raise ValueError('refusing to modify the running or unresolved slot')
-    trial_page = Path('/sys/firmware/devicetree/base' + trial.NODE)
-    if (trial_page / 'reg').read_bytes() != trial.REG:
-        raise ValueError('stable kernel lacks trial memory')
-    ensure_request_module(active)
-    require_fallback(active)
-    if (DIR / 'previous.bin').exists():
-        _, previous = trial.read_slot(DIR, root, 'previous')
-        if previous == release:
-            raise ValueError('release still needed for rollback')
-    installed(release)
-    config = SLOT['BSP']['config_values'](Path('/boot/config-' + release))
-    for key in ('WATCHDOG', 'WATCHDOG_CORE', 'WATCHDOG_HANDLE_BOOT_ENABLED', 'EFI_STUB'):
-        if config.get(key) != 'y':
-            raise ValueError('missing ' + key)
-    if config.get('QCOM_WDT') not in ('y', 'm'):
-        raise ValueError('Qualcomm watchdog unavailable')
-    report = SLOT['build'](release, Path('/'), DIR, trial=True)
-    with trial.locked(DIR):
-        candidate, new = trial.read_slot(DIR, root, 'trial')
-        if (new != release or candidate[-32:].hex() != Path(report['slot']).name
-                or trial.read_slot(DIR, root, 'current')[0] != current
-                or QUEUE.read_text() != release):
-            raise ValueError('state changed during staging')
+    with SLOT['build_lock']():
+        params, root, active = running()
+        current, stable = trial.read_slot(DIR, root, 'current')
+        if ('umi.trial' in params or current[-32:].hex() != params['umi.slot']
+                or stable != active or release == active or (DIR / 'trial.bin').exists()):
+            raise ValueError('refusing to modify the running or unresolved slot')
+        trial_page = Path('/sys/firmware/devicetree/base' + trial.NODE)
+        if (trial_page / 'reg').read_bytes() != trial.REG:
+            raise ValueError('stable kernel lacks trial memory')
+        ensure_request_module(active)
+        require_fallback(active)
+        if (DIR / 'previous.bin').exists():
+            _, previous = trial.read_slot(DIR, root, 'previous')
+            if previous == release:
+                raise ValueError('release still needed for rollback')
         installed(release)
-        trial.SLOTS['replace'](REPORT, json.dumps(report, indent=2).encode())
-        QUEUE.unlink()
-        trial.SLOTS['sync_dir'](DIR)
-        os.sync()
-        trial.arm(candidate)
-        print('Armed once:', release)
+        config = SLOT['BSP']['config_values'](Path('/boot/config-' + release))
+        for key in ('WATCHDOG', 'WATCHDOG_CORE', 'WATCHDOG_HANDLE_BOOT_ENABLED', 'EFI_STUB'):
+            if config.get(key) != 'y':
+                raise ValueError('missing ' + key)
+        if config.get('QCOM_WDT') not in ('y', 'm'):
+            raise ValueError('Qualcomm watchdog unavailable')
+        report = SLOT['build'](release, Path('/'), DIR, trial=True, lock_held=True)
+        with trial.locked(DIR):
+            candidate, new = trial.read_slot(DIR, root, 'trial')
+            if (new != release or candidate[-32:].hex() != Path(report['slot']).name
+                    or trial.read_slot(DIR, root, 'current')[0] != current
+                    or QUEUE.read_text() != release):
+                raise ValueError('state changed during staging')
+            installed(release)
+            trial.SLOTS['replace'](REPORT, json.dumps(report, indent=2).encode())
+            try:
+                trial.arm(candidate)
+            except trial.TrialArmError as error:
+                if not error.written:
+                    (DIR / 'trial.bin').unlink()
+                    trial.SLOTS['sync_dir'](DIR)
+                raise
+            QUEUE.unlink()
+            trial.SLOTS['sync_dir'](DIR)
+            os.sync()
+            print('Armed once:', release)
 
 
 def healthy(release):
@@ -239,7 +246,12 @@ def confirm():
         return
     params, root, active = running()
     if 'umi.trial' not in params:
-        print(trial.finish(DIR, root, params, active, False))
+        _, trial_release = trial.read_slot(DIR, root, 'trial')
+        result = trial.finish(DIR, root, params, active, False)
+        if QUEUE.is_file() and QUEUE.read_text() == trial_release:
+            QUEUE.unlink()
+            trial.SLOTS['sync_dir'](DIR)
+        print(result)
         return
     installed(trial.release_name(active))
     report = json.loads(REPORT.read_text())
@@ -262,10 +274,11 @@ def confirm():
     if (watchdog / 'identity').read_text().strip() != 'qcom_wdt':
         raise ValueError('unexpected watchdog')
     with open('/dev/watchdog0', 'wb', buffering=0) as device:
+        result = trial.finish(DIR, root, params, active, True)
         device.write(b'V')
-    if (watchdog / 'state').read_text().strip() != 'inactive':
-        raise ValueError('watchdog still active')
-    print(trial.finish(DIR, root, params, active, True))
+        if (watchdog / 'state').read_text().strip() != 'inactive':
+            raise ValueError('watchdog still active')
+    print(result)
 
 
 def main():

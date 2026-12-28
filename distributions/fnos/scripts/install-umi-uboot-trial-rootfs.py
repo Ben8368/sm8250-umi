@@ -13,6 +13,7 @@ import uuid as uuidlib
 
 HERE = Path(__file__).resolve().parent
 PUBLISH = runpy.run_path(str(HERE.parents[2] / 'boot/loaders/u-boot/publish-slot.py'))
+TRIAL = runpy.run_path(str(HERE / 'umi_trial.py'))
 RELEASE = '6.18.18.c1193-trim'
 PACKAGES = {
     f'linux-image-{RELEASE}', f'linux-headers-{RELEASE}',
@@ -158,6 +159,12 @@ def install(root, official, slot, bundle, root_uuid):
     slot_meta = json.loads((slot / 'boot.json').read_text(encoding='utf-8'))
     if slot_meta.get('release') != RELEASE or slot_meta.get('root_uuid') != root_uuid:
         raise ValueError('initial slot must be the official c1193 kernel for this root UUID')
+    TRIAL['reserve_page'](slot / 'umi.dtb')
+    slot_meta['files']['umi.dtb'] = {
+        'size': (slot / 'umi.dtb').stat().st_size,
+        'sha256': sha(slot / 'umi.dtb'),
+    }
+    (slot / 'boot.json').write_text(json.dumps(slot_meta, indent=2) + '\n', encoding='utf-8')
     slot_root = root / '.umi-boot'
     PUBLISH['publish'](slot, slot_root, root_uuid)
     kernels = slot_root / 'kernels'

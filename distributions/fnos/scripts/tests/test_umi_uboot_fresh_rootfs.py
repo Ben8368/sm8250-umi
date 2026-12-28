@@ -6,7 +6,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parents[1]
 BOOT = HERE.parents[2] / 'boot/loaders/u-boot'
@@ -117,7 +117,10 @@ class FreshTrialRootTests(unittest.TestCase):
         hook.parent.mkdir(parents=True, exist_ok=True)
         hook.write_bytes(b'kernel hook\n')
         hook.chmod(0o644)
-        report = INSTALL['install'](self.root, self.official, self.slot, self.bundle, ROOT_UUID)
+        reserve = Mock()
+        with patch.dict(INSTALL['TRIAL'], reserve_page=reserve):
+            report = INSTALL['install'](self.root, self.official, self.slot, self.bundle, ROOT_UUID)
+        reserve.assert_called_once_with(self.slot / 'umi.dtb')
         self.assertEqual(report['release'], '6.18.18.c1193-trim')
         kernels = self.root / '.umi-boot/kernels'
         self.assertEqual(len(list(kernels.iterdir())), 1)

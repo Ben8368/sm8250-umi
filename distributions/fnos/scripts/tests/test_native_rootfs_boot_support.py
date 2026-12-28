@@ -80,7 +80,7 @@ class NativeRootfsBootSupportTests(unittest.TestCase):
             (overlay / save_service).read_text(),
         )
         self.assertIn("After=umi-restore-clock.service", (overlay / dropin).read_text())
-        self.assertIn("ExecStopPost=/usr/local/sbin/umi-save-clock", (overlay / dropin).read_text())
+        self.assertNotIn("ExecStopPost=/usr/local/sbin/umi-save-clock", (overlay / dropin).read_text())
         self.assertIn("date -u --set=", (overlay / script).read_text())
         self.assertIn(
             "systemctl --no-block restart umi-usb-network.service",

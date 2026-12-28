@@ -51,7 +51,7 @@
 
 ### 需要更换 Umi 内核时
 
-U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子记录新 release；重启停止阶段验证 dpkg 与 ABI、构建槽并暂存 `trial.bin`，Linux 通过 `umi-trial-memory.ko` 写入带候选摘要的一次性请求，U-Boot 读取并清除请求后启动候选。fnOS 核对实际 release、槽、模块、服务和 WebUI 后才提升 current，失败则保留原 current。普通更新文件写入 userdata 的 Btrfs 槽，无需重刷 Android `boot`。当前已验证 c1275 的脚本驱动试启动、成功确认及不可启动候选在后续复位后回到 current；真实 fnOS OTA 事务、postinst 自动触发、看门狗复位因果和冷启动仍未验。细节见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
+U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子记录新 release；重启停止阶段验证 dpkg 与 ABI、构建槽并暂存 `trial.bin`，Linux 通过 `umi-trial-memory.ko` 写入带候选摘要的一次性请求，U-Boot 读取并清除请求后启动候选。fnOS 核对实际 release、槽、模块、服务和 WebUI 后才提升 current，失败则保留原 current。普通更新文件写入 userdata 的 Btrfs 槽，无需重刷 Android `boot`。已测试 WebUI 包安装路径和脚本驱动的 c1275 候选，首次自动重启曾回到 c1193，修复后单独排队的重启成功；真实端到端 OTA 事务、postinst 自动触发、看门狗复位因果和冷启动仍未验。细节见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
 
 实验性 EDK2 路径可将内核和 initramfs 封装进 Boot 镜像，无需独立 ESP。
 内核变更时须在主机重建匹配的固件并生成[候选镜像](../../boot/loaders/edk2/README.md#boot-contained-fnos-candidate)。

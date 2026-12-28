@@ -26,7 +26,7 @@ def convert(raw_path: Path, sparse_path: Path) -> tuple[str, int, int]:
 
     digest = hashlib.sha256()
     chunk_count = 0
-    with raw_path.open("rb") as source, sparse_path.open("wb") as target:
+    with raw_path.open("rb") as source, sparse_path.open("xb") as target:
         target.write(bytes(FILE_HEADER.size))
         while True:
             data = source.read(MAX_CHUNK_BYTES)

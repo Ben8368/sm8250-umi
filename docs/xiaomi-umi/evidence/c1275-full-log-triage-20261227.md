@@ -113,6 +113,31 @@ Wi-Fi `TP-LINK_5002` 已连接并取得 `192.168.68.178/24`。`/vol1` 由 mapper
 
 20:51:35 CST 执行重启。新启动于 20:52:10 由 `systemd-modules-load` 加载 `nfnetlink_cttimeout` 与 `blocklayoutdriver`，随后 `/run/rpc_pipefs/nfs/blocklayout` 创建成功。`nfs-blkmap` 正常启动并保持 active，本次启动该 pipe 打开失败为 0。当前没有 NFS mount，因此这验证的是 helper 与内核 pipe 的启动集成，没有验证真实 pNFS 传输。
 
+```umi-evidence
+level: L3
+claim: Umi c1275 启动按源码配置加载 conntrack timeout 与 NFS blocklayout 模块并创建 blocklayout pipe
+result: PASS
+date: 2026-12-27
+environment: Xiaomi Mi 10 Umi CSOT，fnOS 1.2.1011，Linux 6.18.18.c1275-trim
+origin: local
+repository: Ben8368/sm8250-umi
+branch: codex/wp13-ota-trial
+source_sha: d6a89864d4b92cca114c8d1d17831bbf6a43b1a2
+linux_sha: NOT APPLICABLE: 设备运行的 fnOS c1275 二进制包未提供可核实的 Linux source commit
+firmware_sha: 904d52b8cc8ae5e7983fc2a328a1fde200702c93
+profile: Umi NativeRootfs modules-load overlay
+toolchain: 设备 systemd 与 fnOS Python 3.11；本项为启动集成检查
+config: `etc/modules-load.d/90-umi-netfilter-cttimeout.conf`、`91-umi-nfs-blocklayout.conf`；主机单测退出码 0
+device: Xiaomi Mi 10 Umi
+variant: CSOT
+authorization: 本轮对话中的用户真机调试与启动授权
+artifact_sha256: eb788bdef0b737d42303d48619711b749281315f0adc3ea81b5c6f02e9305738
+commands: 重启、journalctl、systemd-modules-load、/proc/modules 与 /run/rpc_pipefs/nfs/blocklayout 检查
+exit: 0
+scope: 当前设备启动加载两个模块并创建 NFS blocklayout pipe；主机配置单测已运行
+not_covered: 新镜像构建、真实 pNFS 传输、冷启动、断电恢复和其他内核配置组合
+```
+
 新启动完整 journal 保存为 `/var/log/umi-c1275-post-nfsblocklayout-20261227.log` 与对应 JSON 文件，权限均为 `0600 root:root`。文本快照有 4,053 行、445,713 字节，SHA-256 为 `eb788bdef0b737d42303d48619711b749281315f0adc3ea81b5c6f02e9305738`。JSON 快照有 4,053 条记录、3,102,885 字节，SHA-256 为 `2172210d397fc3f4111177092149bf1746d3f5f08907b8c6817dffc9114d7ce1`。priority 3 有 542 条，priority 4 有 571 条，priority 5 有 122 条，priority 6 有 2,779 条，priority 7 有 23 条，priority 1 有 1 条，另有 15 条未标 priority。唯一 priority 1 是诊断时 `sudo -n id` 无缓存凭证，不是系统服务或内核故障。priority 3 与 4 仍包含文件系统探测和内核调用栈，不等价于独立故障数量。
 
 新启动的 `systemctl --failed` 与 `dpkg --audit` 仍为空，Wi-Fi、Btrfs `/vol1`、WebUI 与 NFS helper 均正常。`journalctl --rotate`、`--sync` 后 `journalctl --verify --quiet` 返回 0。OVS 的 `/etc/resolv.conf` 打开告警、dnsmasq 未使用的 `umiusb0` 接口告警和 Avahi chroot 告警在本启动均为 0。`Timeout policy base is empty` 也为 0。
@@ -153,7 +178,7 @@ Oops 启动的完整 journal 快照保存在设备 `/var/log/umi-c1275-debugfs-r
 | --- | --- | --- |
 | 更新管理器 | 旧包的 `updatemgr/info.log` 有 52 条记录，`error.log` 有 108 条。所有错误都是当时更新端点 DNS 查询因网络不可用而失败，升级器继续以离线降级模式运行。 | 这段日志没有记录 c1193 → c1275 内核包事务。后续真实 WebUI OTA 有单独证据。当前重启后的更新器日志尚未从设备取回。 |
 | U-Boot 初始登记 | 旧包的 `umi-uboot-slot.log` 记录 `umi-ota-enroll` 读取 `current` 槽文件时收到 `EIO`。同一归档里未找到对应 UFS 块 I/O 错误。登记代码在读取及校验 current 完成前不会改槽。 | 后续 20:51 检查确认 current 与 confirmed 摘要相同，真实 c1275 启动确认也通过。源码现已对 enroll 的 `EIO` 加入最多三次重试，持续失败仍保持原槽并返回错误。本机注入瞬时和持续 `EIO` 的实际 helper 调用均通过。原设备镜像尚未包含新逻辑，历史 `EIO` 的发生时间和底层根因仍未知，设备恢复后需核对槽、存储错误计数和完整 journal。 |
-| Nginx 502 与人脸服务 | Debug Log 历史访问记录有 2,745 次 HTTP 502，全部发生在 2025 年，主要是旧 CGI Unix socket 尚不可用。`face_det` 有 7,246 条 `20402` 回调错误，均出现在 2025-11-17 的旧服务日志。 | 这些不属于当前 c1275 启动。2026-12-27 访问日志的静态页面请求成功，`/login` 后续检查为 HTTP 200。旧用户数据路径和请求内容没有复制进本记录。 |
+| Nginx 502 与人脸服务 | Debug Log 历史访问记录有 2,745 次 HTTP 502，来自 c1193 时代的归档包；归档里的日历年份受首启时钟恢复影响，不能据此确认发生在 2025 年。`face_det` 有 7,246 条 `20402` 回调错误，也来自该旧服务日志。 | 这些不属于当前 c1275 启动，这一判断依据是归档包和服务身份，不依赖不可靠的日历年份。2026-12-27 访问日志的静态页面请求成功，`/login` 后续检查为 HTTP 200。旧用户数据路径和请求内容没有复制进本记录。 |
 | 首启服务配置 | 更新前后启动日志记录了 Docker 尚未选定数据根、共享服务在数据卷建立前找不到共享卷，以及部分可选服务单元不存在。 | `/vol1` 后续以读写方式挂载，Docker 仍需用户明确选择数据根。可选服务缺项不等同于 systemd 单元失败。 |
 | UFS 磁盘事件 | 归档中 2025-11-29 的启动日志多次显示 eventlogger 无法解析 UFS `FoundDisk` 事件，序列号字段含无效文本编码。块设备仍被内核枚举，后续 Btrfs 数据卷可挂载。 | 影响事件记录。当前证据未显示 UFS 数据故障。fnOS 事件生产者或解析器的私有实现未知，不伪造序列号、不在内核里改设备身份。需要取得有效 UFS 标识并定位 JSON 字段来源后再修。 |
 | 硬件资源监控 | `resmon_service` 历史日志反复报告 CPU/GPU 型号表、静态信息和对 UFS 执行 SMART 查询的解析问题。 | 这些记录体现 Umi 的厂商用户态硬件映射缺口。未发现与之对应的 failed systemd unit，也没有足够接口资料安全生成私有配置。功能状态保留 UNKNOWN。 |

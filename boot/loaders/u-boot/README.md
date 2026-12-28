@@ -169,6 +169,8 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
 保留原槽为 previous。当前稳定槽必须已包含 `umi-trial` 预留区。先在 RAM 启动新固件复核当前槽、
 请求页、看门狗与恢复路径，再考虑持久安装。两项服务需启用，且启用标志 `/etc/umi-ota-trial.enabled`
 存在才接管更新。不要在旧 `efi-slots` 配置上启用。
+首启完成后先确认 `umi-ota-enroll.service` 已成功结束，再运行 `systemctl start umi-ota-stage.service`
+并用 `systemctl is-active umi-ota-stage.service` 验证当前启动已经启动暂存服务，然后再接受第一次 OTA。
 
 1. 内核 postinst 只记录目标 release。umi-ota-stage 在系统重启的停止阶段检查
    dpkg、headers、模块、运行槽及根 UUID，确认当前稳定槽对应的内核包和模块树仍可用，

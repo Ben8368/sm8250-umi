@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Build and publish a U-Boot EFI slot for an installed official fnOS kernel."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import gzip
 import json
 import os
@@ -112,11 +112,19 @@ def load_image(vmlinuz):
 
 
 @contextmanager
-def build_workspace():
+def build_lock():
     import fcntl
 
     lock = open('/var/tmp/umi-uboot-slot.lock', 'w')
     fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        lock.close()
+
+
+@contextmanager
+def build_workspace():
     work = Path('/var/tmp/umi-uboot-slot-build')
     try:
         if work.exists():
@@ -125,10 +133,9 @@ def build_workspace():
         yield work
     finally:
         shutil.rmtree(work, ignore_errors=True)
-        lock.close()
 
 
-def build(release, tree, slot_root, dtb=None, force=False, *, trial=False):
+def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_held=False):
     if not re.fullmatch(r'[0-9][0-9A-Za-z.+_-]*-trim', release):
         raise ValueError('unexpected kernel release')
     tree, slot_root = Path(tree), Path(slot_root)
@@ -156,36 +163,37 @@ def build(release, tree, slot_root, dtb=None, force=False, *, trial=False):
     if not initrd.is_file():
         raise ValueError('missing official initrd')
     root = root_uuid(slot_root)
-    with build_workspace() as work:
-        out = work / 'slot'
-        out.mkdir()
-        report = {'release': release, 'root_uuid': root}
-        report['bsp'] = BSP['build'](REPO, tree, work / 'bsp', release)
-        extra = modules / 'extra'
-        extra.mkdir(parents=True, exist_ok=True)
-        for name in report['bsp']['modules']:
-            shutil.copyfile(work / 'bsp' / f'{name}.ko', extra / f'{name}.ko')
-            (extra / f'{name}.ko').chmod(0o644)
-        subprocess.run(['depmod', '-b', str(tree), release], check=True)
-        report['msm_fbdev'] = COMPAT['patch_msm_fbdev'](tree, release)
-        image, report['qseecom'] = COMPAT['patch_qseecom_image'](
-            load_image(vmlinuz), tree, release)
-        (out / 'Image').write_bytes(image)
-        canonical_dtb(find_reference_dtb(tree, slot_root, dtb), out / 'umi.dtb')
-        if trial:
-            runpy.run_path(str(HERE / 'umi_trial.py'))['reserve_page'](out / 'umi.dtb')
-        firmware = COMPAT['load_firmware_tree'](tree)
-        report['firmware'] = {name: __import__('hashlib').sha256(data).hexdigest()
-                              for name, data in sorted(firmware.items())}
-        INITRD['build_ramdisk'](initrd, tree, release, firmware, out / 'initramfs', work,
-                                trial=trial)
-        files = {name: {'size': (out / name).stat().st_size, 'sha256': sha(out / name)}
-                 for name in PUBLISH['FILES']}
-        meta = dict(format=1, root_uuid=root, release=release, files=files)
-        (out / 'boot.json').write_text(json.dumps(meta, indent=2) + '\n')
-        report['files'] = files
-        report['slot'] = str(PUBLISH['publish'](out, slot_root, root, trial=trial))
-        return report
+    with (nullcontext() if lock_held else build_lock()):
+        with build_workspace() as work:
+            out = work / 'slot'
+            out.mkdir()
+            report = {'release': release, 'root_uuid': root}
+            report['bsp'] = BSP['build'](REPO, tree, work / 'bsp', release)
+            extra = modules / 'extra'
+            extra.mkdir(parents=True, exist_ok=True)
+            for name in report['bsp']['modules']:
+                shutil.copyfile(work / 'bsp' / f'{name}.ko', extra / f'{name}.ko')
+                (extra / f'{name}.ko').chmod(0o644)
+            subprocess.run(['depmod', '-b', str(tree), release], check=True)
+            report['msm_fbdev'] = COMPAT['patch_msm_fbdev'](tree, release)
+            image, report['qseecom'] = COMPAT['patch_qseecom_image'](
+                load_image(vmlinuz), tree, release)
+            (out / 'Image').write_bytes(image)
+            canonical_dtb(find_reference_dtb(tree, slot_root, dtb), out / 'umi.dtb')
+            if trial:
+                runpy.run_path(str(HERE / 'umi_trial.py'))['reserve_page'](out / 'umi.dtb')
+            firmware = COMPAT['load_firmware_tree'](tree)
+            report['firmware'] = {name: __import__('hashlib').sha256(data).hexdigest()
+                                  for name, data in sorted(firmware.items())}
+            INITRD['build_ramdisk'](initrd, tree, release, firmware, out / 'initramfs', work,
+                                    trial=trial)
+            files = {name: {'size': (out / name).stat().st_size, 'sha256': sha(out / name)}
+                     for name in PUBLISH['FILES']}
+            meta = dict(format=1, root_uuid=root, release=release, files=files)
+            (out / 'boot.json').write_text(json.dumps(meta, indent=2) + '\n')
+            report['files'] = files
+            report['slot'] = str(PUBLISH['publish'](out, slot_root, root, trial=trial))
+            return report
 
 
 def main():
