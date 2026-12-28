@@ -1,29 +1,22 @@
 # SM8250-UMI
 
-Independent mobile Linux board support for the **Xiaomi Mi 10 (Umi)** and its **Qualcomm Snapdragon 865 (SM8250)**. A community project, not affiliated with or endorsed by Xiaomi, Qualcomm, or fnOS. [简体中文](README.zh-CN.md)
+Community Linux board support for **Xiaomi Mi 10 (Umi)** / **Snapdragon 865 (SM8250)**. Independent of Xiaomi, Qualcomm and fnOS. [简体中文](README.zh-CN.md)
 
-| Area | Summary |
-| --- | --- |
-| Linux Stable 6.18.y with Xiaomi ABL (Android Boot v2) | Verified only for scoped hardware and historical builds; every new build needs its own acceptance <!-- fact: abl-linux-boot=verified-scoped --> |
-| fnOS ARM64 | Native Btrfs image is built only from the locked ARM64 UEFI ISO `trimfs.tgz` userland; Umi results remain limited to the cited build and checks <!-- fact: fnos-native-image=verified-scoped --> |
-| EDK2 / UEFI | Experimental diagnostics <!-- fact: edk2-diagnostics=experimental -->. RAM FAT EFI boot reached Linux probe PID 1 on Umi CSOT. Booting fnOS through EDK2 remains untested <!-- fact: uefi-linux-boot=experimental --> |
-| U-Boot | Experimental Umi Btrfs/EFI boot and fixed-config reboot tested <!-- fact: uboot-native=experimental --> |
-| Debian / Ubuntu | No separate images; fnOS ARM64 is the Debian path <!-- fact: debian-ubuntu=unsupported --> |
+## Capability matrix
 
-Current status, evidence levels and boundaries live in one place each: the [capability table](docs/xiaomi-umi/capabilities.md), the [project context](docs/CONTEXT.md) and [quality rules](docs/QUALITY.md). This README does not track build or release state.
+| Area | Verified in tested builds | Implemented, validation pending | Experimental | Unsupported or retired |
+| --- | --- | --- | --- | --- |
+| Boot | ABL / Android Boot v2 <!-- fact: abl-linux-boot=verified-scoped --> | — | U-Boot Btrfs/EFI <!-- fact: uboot-native=experimental -->, EDK2 diagnostics <!-- fact: edk2-diagnostics=experimental -->, UEFI Linux/fnOS RAM boot <!-- fact: uefi-linux-boot=experimental --> | — |
+| Kernel and OS | Native fnOS ARM64 Btrfs (ISO userland) <!-- fact: fnos-native-image=verified-scoped --> | Linux 6.18.y build, UFS AH8 / MGLRU / scheduler tuning | Linux 7.3.y, official fnOS kernel + Umi drivers, fnOS OTA¹ | Standalone Debian/Ubuntu <!-- fact: debian-ubuntu=unsupported --> (early Debian port retired) |
+| Display and media | CSOT 90 Hz, Adreno 650 Turnip, Iris H.264 | ST FTS touch, internal speakers/mics | Qualcomm VA-API, Venus | SMS panel; CSOT 60 Hz retired |
+| I/O and network | USB NCM/ACM | USB Host switching, QCA6390 Wi-Fi/Bluetooth, SDX55M LTE/NR | NFC | Camera, fingerprint, infrared |
+| Power | Basic charging and fixed USB PD | Charge limit, wired PPS | Wireless charging | Suspend/deep standby |
+| NAS services | Samba daemon | WebDAV/FTPS | Docker | — |
 
-No release has been published from this repository <!-- fact: release-current-repo=none -->. Earlier repositories' historical releases are in the [release guide](docs/xiaomi-umi/release.md).
+¹ A fresh fnOS 1.2.1011/c1193 install updated through WebUI to 1.2.1202/c1275 and confirmed its new slot on the first automatic reboot. Automatic cutover with a mounted data volume remains pending.
 
-## Build on a Linux host
+[Evidence and test boundaries](docs/xiaomi-umi/capabilities.md) · [Project context](docs/CONTEXT.md)
 
-```bash
-./tools/device/info.sh
-./tools/build/kernel.sh query auto
-./tools/build/boot.sh --help
-./tools/build/uefi.sh --help
-./tools/build/image.sh native --help
-```
+No public release yet. <!-- fact: release-current-repo=none --> [Release and flashing guide](docs/xiaomi-umi/release.md)
 
-See the [build guide](docs/xiaomi-umi/build.md), [EDK2 guide](boot/loaders/edk2/README.md) and [device policy](docs/device-acceptance.md). Flashing requires authorization.
-
-[Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [License and attribution](NOTICE.md)
+[Linux build guide](docs/xiaomi-umi/build.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Attribution](NOTICE.md)

@@ -1,29 +1,22 @@
 # SM8250-UMI
 
-面向 **小米 10（Umi）/ 高通骁龙 865（SM8250）** 的独立移动 Linux 适配项目。与小米、高通及 fnOS 官方无隶属或背书关系。[English](README.md)
+面向 **小米 10（Umi）/ 高通骁龙 865（SM8250）** 的社区 Linux 适配项目。独立于小米、高通和 fnOS。[English](README.md)
 
-| 范围 | 摘要 |
-| --- | --- |
-| Linux Stable 6.18.y 与小米 ABL（Android Boot v2） | 仅在限定硬件和历史构建上验证；每个新构建需单独验收 <!-- fact: abl-linux-boot=verified-scoped --> |
-| fnOS ARM64（基于 Debian） | 用经核验的官方归档离线组装 Btrfs 原生镜像；据官方 ISO 元数据为 [Debian 13 基础](docs/xiaomi-umi/uefi/official-arm-iso-audit.md)；真机结果限于某个历史构建 <!-- fact: fnos-native-image=verified-scoped --> |
-| EDK2 / UEFI | 实验性诊断 <!-- fact: edk2-diagnostics=experimental -->。Umi CSOT 已从 RAM FAT 经 EFI 启动到 Linux 探针 PID 1，仍属实验性，fnOS 经 EFI 启动待测 <!-- fact: uefi-linux-boot=experimental --> |
-| U-Boot | 实验性 Umi Btrfs 与 EFI 启动，固定配置写入 Boot 后重启已验证 <!-- fact: uboot-native=experimental --> |
-| Debian / Ubuntu | 不单独出镜像：fnOS ARM64 即 Debian 系路径 <!-- fact: debian-ubuntu=unsupported --> |
+## 能力矩阵
 
-当前状态、证据等级与边界各有唯一位置：[能力表](docs/xiaomi-umi/capabilities.md)、[项目上下文](docs/CONTEXT.md)、[质量规则](docs/QUALITY.md)。本页不跟踪构建或发布状态。
+| 子系统 | 已验证（限实测构建） | 已实现待验证 | 实验性 | 不支持或已退役 |
+| --- | --- | --- | --- | --- |
+| 引导 | ABL / Android Boot v2 <!-- fact: abl-linux-boot=verified-scoped --> | — | U-Boot Btrfs/EFI <!-- fact: uboot-native=experimental -->、EDK2 诊断 <!-- fact: edk2-diagnostics=experimental -->、UEFI RAM 启动 Linux/fnOS <!-- fact: uefi-linux-boot=experimental --> | — |
+| 内核与系统 | 原生 fnOS ARM64 Btrfs（ISO 用户态） <!-- fact: fnos-native-image=verified-scoped --> | Linux 6.18.y 构建、UFS AH8 / MGLRU / 调度优化 | Linux 7.3.y、fnOS 官方内核与 Umi 驱动、fnOS OTA¹ | 独立 Debian/Ubuntu <!-- fact: debian-ubuntu=unsupported -->（早期 Debian 移植已退役） |
+| 显示与媒体 | CSOT 90 Hz、Adreno 650 Turnip、Iris H.264 | ST FTS 触摸、内置扬声器与麦克风 | Qualcomm VA-API、Venus | SMS 面板；CSOT 60 Hz 已退役 |
+| 接口与网络 | USB NCM/ACM | USB Host 切换、QCA6390 Wi-Fi/蓝牙、SDX55M LTE/NR | NFC | 摄像头、指纹、红外 |
+| 电源 | 基础充电与固定 USB PD | 电量上限、有线 PPS | 无线充电 | 休眠与深度待机 |
+| NAS 服务 | Samba 守护进程 | WebDAV/FTPS | Docker | — |
 
-本仓库尚未发布任何 Release <!-- fact: release-current-repo=none -->。早期仓库的历史 Release 见[发布说明](docs/xiaomi-umi/release.md)。
+¹ 全新 fnOS 1.2.1011/c1193 经 WebUI 更新到 1.2.1202/c1275，首次自动重启确认新槽。带已挂载数据卷的自动切换待验证。
 
-## 在 Linux 主机上构建
+[证据与验证边界](docs/xiaomi-umi/capabilities.md) · [项目上下文](docs/CONTEXT.md)
 
-```bash
-./tools/device/info.sh
-./tools/build/kernel.sh query auto
-./tools/build/boot.sh --help
-./tools/build/uefi.sh --help
-./tools/build/image.sh native --help
-```
+本仓库尚无公开 Release。<!-- fact: release-current-repo=none --> [发布与刷写指南](docs/xiaomi-umi/release.md)
 
-按[构建指南](docs/xiaomi-umi/build.md)与 [EDK2 指南](boot/loaders/edk2/README.md)准备依赖。构建离线进行，不接触设备。任何硬件操作前阅读[验收策略](docs/device-acceptance.md)；刷写需要明确授权。
-
-[文档索引](docs/README.md) · [架构](docs/ARCHITECTURE.md) · [贡献](CONTRIBUTING.md) · [许可与出处](NOTICE.md)
+[Linux 构建指南](docs/xiaomi-umi/build.md) · [文档索引](docs/README.md) · [贡献](CONTRIBUTING.md) · [许可与出处](NOTICE.md)
