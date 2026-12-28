@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Publish a small status page for the fnOS WebUI."""
+from hashlib import sha256
 from html import escape
 import json
 import os
@@ -28,6 +29,14 @@ REQUEST_DIAGNOSTICS = {'request-missing', 'request-page-unavailable'}
 SLOT_DIAGNOSTICS = {'slot-rejected', 'payload-rejected', 'watchdog-rejected',
                     'handoff-started', 'efi-returned'}
 MANIFEST_SIZE = 8 + 36 + 3 * (4 + 32) + 32
+
+
+def manifest_digest(manifest):
+    """Identify the manifest even if the referenced payload was damaged."""
+    if (len(manifest) == MANIFEST_SIZE and manifest.startswith(b'UMISLOT1')
+            and sha256(manifest[:-32]).digest() == manifest[-32:]):
+        return manifest[-32:].hex()
+    return None
 
 
 def boot_diagnostic(cmdline, manifest):
@@ -64,20 +73,29 @@ def refresh(directory, report_path):
     try:
         report = json.loads(report_path.read_text()) if report_path.is_file() else {}
         slot = Path(report.get('slot', '')).name
-        if slot and not (directory / 'requested').exists():
+        current = read(directory)
+        if (slot and not (directory / 'requested').exists()
+                and current['state'] not in ('cancelled', 'enrollment-failed')):
+            matches = {}
             for state in ('confirmed', 'rolled-back'):
                 path = directory / (state + '.bin')
-                if path.is_file() and path.read_bytes()[-32:].hex() == slot:
-                    current = read(directory)
-                    if current['state'] in ('cancelled', 'enrollment-failed'):
-                        break
-                    if current['state'] == state and current.get('candidate') == report['release']:
-                        publish(directory)
-                    else:
-                        # A later stable boot cannot explain a historical rollback.
-                        publish(directory, state, report['release'])
-                    return
-    except (OSError, ValueError, KeyError) as error:
+                if not path.is_file():
+                    continue
+                if manifest_digest(path.read_bytes()) == slot:
+                    matches[state] = path.stat().st_mtime_ns
+                elif (current['state'] == state
+                      and path.stat().st_ctime_ns >= report_path.stat().st_mtime_ns):
+                    # This attempt was retired before it could replace trial.json.
+                    return publish(directory)
+            if current['state'] in matches and current.get('candidate') == report['release']:
+                # Retrying identical bytes can leave two matching records.
+                return publish(directory)
+            if matches:
+                # A later stable boot cannot explain a historical rollback.
+                state = max(matches, key=lambda name: (matches[name], name == 'rolled-back'))
+                publish(directory, state, report['release'])
+                return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f'could not reconcile OTA status: {error}', flush=True)
     publish(directory)
 

@@ -33,8 +33,7 @@ def input_hashes(tree, release, dtb):
     for kind, path in paths.items():
         with path.open('rb') as file:
             hashes[kind] = hashlib.file_digest(file, 'sha256').hexdigest()
-    config = tree / bootargs.CONFIG
-    hashes['bootargs'] = bootargs.parse(config.read_text(encoding='ascii')) if config.is_file() else ''
+    hashes['bootargs'] = bootargs.configured(tree / bootargs.CONFIG)
     return hashes
 
 

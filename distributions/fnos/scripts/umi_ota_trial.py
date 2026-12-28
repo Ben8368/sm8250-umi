@@ -211,8 +211,7 @@ def stage():
         installed(release)
         reference = SLOT['find_reference_dtb'](Path('/'), DIR, None)
         preflight.require_approval(Path('/'), release, reference)
-        args_config = Path('/') / bootargs.CONFIG
-        if args_config.is_file() and bootargs.parse(args_config.read_text(encoding='ascii')):
+        if bootargs.configured(Path('/') / bootargs.CONFIG):
             if params.get('umi.bootargs') != '1':
                 raise ValueError('running U-Boot lacks support for slot boot arguments')
         report = SLOT['build'](release, Path('/'), DIR, reference, trial=True, lock_held=True)
@@ -241,17 +240,31 @@ def stage():
             print('Armed once:', release)
 
 
+def pending_release(root):
+    """A trial manifest can be published before its report replaces the old one."""
+    try:
+        _, release = trial.read_slot(DIR, root, 'trial')
+        return trial.release_name(release)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    try:
+        manifest = (DIR / 'trial.bin').read_bytes()
+        report = json.loads(REPORT.read_text())
+        if (manifest[8:44] == root.encode('ascii')
+                and Path(report['slot']).name == status.manifest_digest(manifest)):
+            return trial.release_name(report['release'])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def confirm():
     if not (DIR / 'trial.bin').exists():
         status.refresh(DIR, REPORT)
         return
     params, root, active = running()
     if 'umi.trial' not in params:
-        # A corrupt candidate must still be retired. Its release may be unknown.
-        try:
-            trial_release = json.loads(REPORT.read_text()).get('release')
-        except (OSError, ValueError):
-            trial_release = None
+        trial_release = pending_release(root)
         result = trial.finish(DIR, root, params, active, False)
         if trial_release and QUEUE.is_file() and QUEUE.read_text() == trial_release:
             cancel(trial_release)

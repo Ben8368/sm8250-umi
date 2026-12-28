@@ -26,11 +26,13 @@ def parse(text):
     return ' '.join(args)
 
 
-def apply(dtb, config):
+def configured(config):
     config = Path(config)
-    if not config.is_file():
-        return
-    args = parse(config.read_text(encoding='ascii'))
+    return parse(config.read_text(encoding='ascii')) if config.is_file() else ''
+
+
+def apply(dtb, config):
+    args = configured(config)
     if args:
         subprocess.run(['fdtput', '-ts', dtb, '/chosen', PROPERTY, args], check=True)
     else:

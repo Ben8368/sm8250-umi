@@ -24,23 +24,43 @@ def mounted_volumes(mountinfo):
             for entry in entries if VOLUME.fullmatch(entry[4]) and entry[2] != root}
 
 
+def filesystem_uuid(path):
+    # Device-mapper names and mountinfo device numbers can change after reboot.
+    return subprocess.check_output(
+        ['findmnt', '-nro', 'UUID', '--mountpoint', path], text=True, timeout=3).strip().lower()
+
+
 def snapshot(mountinfo=Path('/proc/self/mountinfo'), fstab=Path('/etc/fstab')):
-    volumes = {path: fs for path, (fs, _) in mounted_volumes(mountinfo.read_text()).items()}
+    volumes = {}
+    for path, (fs, _) in mounted_volumes(mountinfo.read_text()).items():
+        uuid = filesystem_uuid(path)
+        if not uuid or len(uuid.split()) != 1:
+            raise ValueError(f'cannot identify filesystem at {path}')
+        volumes[path] = {'type': fs, 'uuid': uuid}
     for line in fstab.read_text().splitlines():
         fields = line.partition('#')[0].split()
         if len(fields) >= 4 and VOLUME.fullmatch(fields[1]) and 'noauto' not in fields[3].split(','):
-            volumes.setdefault(fields[1], fields[2])
+            source, path, fs = fields[:3]
+            if source.startswith(('UUID=', '/dev/disk/by-uuid/')):
+                uuid = source.removeprefix('UUID=').removeprefix('/dev/disk/by-uuid/')
+                volumes.setdefault(path, {'type': fs, 'uuid': uuid.strip('"').lower()})
+            else:
+                volumes.setdefault(path, fs)
     return volumes
 
 
 def volumes_ready(expected, mountinfo=Path('/proc/self/mountinfo')):
     actual = mounted_volumes(mountinfo.read_text())
-    for path, fs in expected.items():
+    for path, volume in expected.items():
         if not VOLUME.fullmatch(path) or path not in actual:
             return False
         kind, options = actual[path]
+        # Older trial reports and unmounted fstab entries may only have a type.
+        fs = volume if isinstance(volume, str) else volume['type']
         if (fs not in ('auto', kind) or 'rw' not in options or
                 os.statvfs(path).f_flag & os.ST_RDONLY):
+            return False
+        if isinstance(volume, dict) and (not volume['uuid'] or filesystem_uuid(path) != volume['uuid']):
             return False
         with os.scandir(path) as entries:
             next(entries, None)
@@ -114,7 +134,7 @@ def readiness(release, volumes):
         if not (Path('/usr/lib/modules') / release / 'modules.dep').is_file():
             return 'missing kernel module dependencies'
         if not volumes_ready(volumes):
-            return 'a configured fnOS data volume is unavailable or read-only'
+            return 'a configured fnOS data volume is missing, mismatched or read-only'
         if not web_ready():
             return 'fnOS WebUI did not respond on its local nginx listeners'
     except (OSError, subprocess.SubprocessError) as error:

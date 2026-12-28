@@ -7,6 +7,10 @@ import socket
 from umi_ota_status import PAGE
 
 
+# The NCM peer keeps this DHCP reservation across the fnOS OVS handoff.
+USB_PEER = '172.16.42.2'
+
+
 class StatusHandler(BaseHTTPRequestHandler):
     server_version = 'UmiOTA'
     sys_version = ''
@@ -22,6 +26,9 @@ class StatusHandler(BaseHTTPRequestHandler):
         self.respond(False)
 
     def respond(self, send_body):
+        if self.client_address[0] != USB_PEER:
+            self.send_error(403)
+            return
         if self.path not in ('/', '/umi-ota-status.html'):
             self.send_error(404)
             return

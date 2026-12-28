@@ -181,6 +181,8 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
    新固件给首次磁盘扫描和服务恢复留出额外时间。300 秒窗口仍待真机验证。
    EFI 返回则复位。umi-ota-confirm 核对 release、槽摘要、模块，最多约 140 秒内确认
    核心 fnOS 服务、当前 Nginx 监听端口上的 WebUI 及已记录数据卷的读写挂载状态。
+   入队时已挂载的数据卷须能读取文件系统 UUID，确认时须匹配原 UUID。
+   未挂载的 fstab 项若指定 UUID 也会核对。未指定 UUID 的未挂载项和旧版卷记录只检查挂载点、类型与读写状态。
    两次检查通过后持久化槽位变更，再写入 `V` 并关闭看门狗，然后检查其状态。
 4. 试启动失败后下次复位默认使用原 current。该流程只回退内核槽，不撤销软件包或数据迁移。
    同 release 重装、仍被上一槽使用的 release 和未解决的试启动均不可覆盖。
@@ -197,7 +199,8 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
 
 连上 USB 管理网络后，单独打开 <http://172.16.42.1:5668/umi-ota-status.html>
 查看运行内核、候选版本和结果。状态页使用独立的只读服务，无需修改 fnOS WebUI 配置或文件。
-该页面没有登录要求，仅提供内核版本和结果。可通过 `systemctl disable --now umi-ota-status.socket` 关闭。
+状态页只接受 USB 管理端的 DHCP 保留地址 `172.16.42.2`，不提供登录认证。
+可通过 `systemctl disable --now umi-ota-status.socket` 关闭。
 命令行可用
 `python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py status`。失败详情在
 `journalctl -u umi-ota-stage -u umi-ota-confirm` 对应的单元日志及

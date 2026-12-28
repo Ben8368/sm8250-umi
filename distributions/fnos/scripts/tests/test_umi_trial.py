@@ -98,6 +98,48 @@ class TrialTests(unittest.TestCase):
         self.assertEqual((self.dir / 'rolled-back.bin').read_bytes(), self.pending)
         self.assertFalse((self.dir / 'trial.bin').exists())
 
+    def recover_on_stable(self, report=None, requested='2-trim'):
+        queue = self.dir / 'requested'
+        volumes = self.dir / 'requested-volumes.json'
+        queue.write_text(requested)
+        volumes.write_text('{}')
+        path = self.dir / 'trial.json'
+        if report is not None:
+            path.write_text(json.dumps(report))
+        boot = ({'umi.slot': self.stable.name}, self.root, '1-trim')
+        with patch.multiple(self.ota, DIR=self.dir, REPORT=path, QUEUE=queue), \
+                patch.object(self.ota, 'running', return_value=boot), patch.object(os, 'sync'):
+            self.ota.confirm()
+            self.ota.confirm()  # Refresh on a later stable boot.
+        self.assertFalse((self.dir / 'trial.bin').exists())
+        self.assertEqual(queue.exists(), volumes.exists())
+        state = self.ota.status.read(self.dir)
+        self.assertEqual(state['state'], 'rolled-back')
+        return state['candidate'], queue.read_text() if queue.exists() else None
+
+    def test_interrupted_stage_ignores_stale_report(self):
+        (self.dir / 'confirmed.bin').write_bytes(self.original)
+        report = {'slot': str(self.stable), 'release': '1-trim'}
+        self.assertEqual(self.recover_on_stable(report), ('2-trim', None))
+
+    def test_interrupted_stage_without_report(self):
+        self.assertEqual(self.recover_on_stable(), ('2-trim', None))
+
+    def test_damaged_payload_uses_matching_report_only(self):
+        (self.candidate / 'Image').write_bytes(b'bad')
+        report = {'slot': str(self.candidate), 'release': '2-trim'}
+        self.assertEqual(self.recover_on_stable(report), ('2-trim', None))
+
+    def test_damaged_payload_does_not_cancel_unrelated_request(self):
+        (self.candidate / 'Image').write_bytes(b'bad')
+        report = {'slot': str(self.stable), 'release': '1-trim'}
+        self.assertEqual(self.recover_on_stable(report, '1-trim'), (None, '1-trim'))
+
+    def test_truncated_manifest_cannot_identify_release_by_suffix(self):
+        (self.dir / 'trial.bin').write_bytes(self.pending[-32:])
+        report = {'slot': str(self.candidate), 'release': '2-trim'}
+        self.assertEqual(self.recover_on_stable(report), (None, '2-trim'))
+
     def test_cold_fallback_recovers_previous_even_when_current_is_corrupt(self):
         (self.dir / 'previous.bin').write_bytes(self.original)
         (self.dir / 'current.bin').write_bytes(b'corrupt')

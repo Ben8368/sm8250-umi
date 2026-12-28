@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
+from hashlib import sha256
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 from threading import Thread
@@ -24,6 +27,8 @@ MOUNTS = ('31 0 0:23 / / rw - btrfs /dev/root rw\n'
           '42 31 0:24 / /vol1 rw - btrfs /dev/dm-1 rw\n'
           '43 31 0:23 /tmp /vol2 rw - btrfs /dev/root rw\n'
           '45 31 0:25 / /vol3 ro - ext4 /dev/dm-3 ro\n')
+BODY = b'UMISLOT1' + bytes(status.MANIFEST_SIZE - 40)
+MANIFEST = BODY + sha256(BODY).digest()
 
 
 class HealthTests(unittest.TestCase):
@@ -46,8 +51,34 @@ class HealthTests(unittest.TestCase):
         mountinfo, fstab = Mock(), Mock()
         mountinfo.read_text.return_value = MOUNTS
         fstab.read_text.return_value = 'UUID=x /vol4 auto rw 0 0\nUUID=y /vol5 ext4 noauto 0 0\n'
-        self.assertEqual(health.snapshot(mountinfo, fstab),
-                         {'/vol1': 'btrfs', '/vol3': 'ext4', '/vol4': 'auto'})
+        with patch.object(health.subprocess, 'check_output', side_effect=['one\n', 'three\n']):
+            self.assertEqual(health.snapshot(mountinfo, fstab),
+                             {'/vol1': {'type': 'btrfs', 'uuid': 'one'},
+                              '/vol3': {'type': 'ext4', 'uuid': 'three'},
+                              '/vol4': {'type': 'auto', 'uuid': 'x'}})
+
+    def test_same_mount_and_type_require_original_filesystem(self):
+        mountinfo = Mock()
+        mountinfo.read_text.return_value = MOUNTS
+        expected = {'/vol1': {'type': 'btrfs', 'uuid': 'original'}}
+        with patch.object(health.os, 'statvfs', create=True, return_value=Mock(f_flag=0)), \
+                patch.object(health.os, 'ST_RDONLY', 1, create=True), \
+                patch.object(health.os, 'scandir') as scan, \
+                patch.object(health.subprocess, 'check_output',
+                             side_effect=['other\n', '\n', 'original\n']):
+            scan.return_value.__enter__.return_value = iter(())
+            self.assertFalse(health.volumes_ready(expected, mountinfo))
+            self.assertFalse(health.volumes_ready(expected, mountinfo))
+            self.assertTrue(health.volumes_ready(expected, mountinfo))
+            scan.assert_called_once_with('/vol1')
+
+    def test_mounted_volume_requires_unambiguous_uuid_at_queue_time(self):
+        mountinfo = Mock()
+        mountinfo.read_text.return_value = MOUNTS
+        for value in ('\n', 'one\ntwo\n'):
+            with patch.object(health.subprocess, 'check_output', return_value=value), \
+                    self.assertRaisesRegex(ValueError, '/vol1'):
+                health.snapshot(mountinfo, Mock())
 
     def test_volume_probe_refuses_missing_root_bind_and_readonly(self):
         mountinfo = Mock()
@@ -63,7 +94,7 @@ class HealthTests(unittest.TestCase):
 
 
 class StatusHTTPTests(unittest.TestCase):
-    def request(self, method, path):
+    def request(self, method, path, peer='172.16.42.2'):
         connection, client = socket.socketpair()
         with client:
             client.settimeout(4)
@@ -71,7 +102,7 @@ class StatusHTTPTests(unittest.TestCase):
 
             def serve():
                 with connection:
-                    status_http.StatusHandler(connection, ('127.0.0.1', 12345), None)
+                    status_http.StatusHandler(connection, (peer, 12345), None)
 
             server = Thread(target=serve)
             server.start()
@@ -88,6 +119,10 @@ class StatusHTTPTests(unittest.TestCase):
             with patch.object(status_http, 'PAGE', page):
                 self.assertIn(b' 503 ', self.request('GET', '/'))
                 page.write_bytes(b'current kernel status')
+                for method in ('GET', 'HEAD'):
+                    denied = self.request(method, '/', '172.16.42.3')
+                    self.assertIn(b' 403 ', denied)
+                    self.assertNotIn(b'current kernel status', denied)
                 reply = self.request('GET', '/umi-ota-status.html')
                 self.assertIn(b'Cache-Control: no-store', reply)
                 self.assertTrue(reply.endswith(b'current kernel status'))
@@ -159,10 +194,9 @@ class TrialReliabilityTests(unittest.TestCase):
     def test_status_recovers_after_power_loss_following_promotion(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            manifest = bytes(range(32))
-            (root / 'confirmed.bin').write_bytes(b'manifest' + manifest)
+            (root / 'confirmed.bin').write_bytes(MANIFEST)
             report = root / 'trial.json'
-            report.write_text(json.dumps({'slot': manifest.hex(), 'release': '2-trim'}))
+            report.write_text(json.dumps({'slot': MANIFEST[-32:].hex(), 'release': '2-trim'}))
             with patch.object(status, 'show'):
                 status.publish(root, 'checking', '2-trim')
                 status.refresh(root, report)
@@ -186,8 +220,11 @@ class TrialReliabilityTests(unittest.TestCase):
     def test_status_refresh_preserves_recorded_rollback_diagnostic(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            digest = bytes(range(32))
-            (root / 'rolled-back.bin').write_bytes(b'\0' * (status.MANIFEST_SIZE - 32) + digest)
+            digest = MANIFEST[-32:]
+            (root / 'rolled-back.bin').write_bytes(MANIFEST)
+            confirmed = root / 'confirmed.bin'
+            confirmed.write_bytes(MANIFEST)
+            os.utime(confirmed, (1, 1))
             report = root / 'trial.json'
             report.write_text(json.dumps({'slot': digest.hex(), 'release': '2-trim'}))
             with patch.object(status, 'show'):
@@ -198,6 +235,27 @@ class TrialReliabilityTests(unittest.TestCase):
                 status.refresh(root, report)
                 self.assertEqual(status.read(root)['state'], 'rolled-back')
                 self.assertNotIn('boot_diagnostic', status.read(root))
+                status.publish(root, 'confirmed', '2-trim')
+                status.refresh(root, report)
+                self.assertEqual(status.read(root)['state'], 'confirmed')
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ('dtc', 'fdtget', 'fdtput')),
+                         'needs device tree compiler tools')
+    def test_missing_and_empty_config_remove_inherited_arguments_identically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dtb = Path(directory) / 'umi.dtb'
+            config = Path(directory) / 'args'
+            source = b'/dts-v1/; / { chosen { xiaomi,umi-bootargs = "rootdelay=99"; }; };'
+            subprocess.run(['dtc', '-O', 'dtb', '-o', dtb], input=source, check=True)
+            original = dtb.read_bytes()
+            bootargs.apply(dtb, config)
+            cleaned = dtb.read_bytes()
+            self.assertNotIn(bootargs.PROPERTY, subprocess.check_output(
+                ['fdtget', '-p', dtb, '/chosen'], text=True).split())
+            dtb.write_bytes(original)
+            config.touch()
+            bootargs.apply(dtb, config)
+            self.assertEqual(dtb.read_bytes(), cleaned)
 
     def test_offline_approval_requires_exact_running_candidate_inputs(self):
         release = '2-trim'
