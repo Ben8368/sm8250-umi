@@ -19,7 +19,7 @@ bash tools/verify/ci-check.sh
 - 证据记录检查等级、身份、日期、结果与退出码等字段的一致性，见[模板](templates/evidence-record.md)。
 - ADR 编号、状态与索引一致；风险与技术债 ID 唯一。
 - 归档记录有日期与范围，历史文档已登记。
-- 扫描本机路径及常见敏感字面量、产物后缀和二进制特征；脚本与历史也扫描敏感内容。仅对既有 DTB 基准按准确路径和 EDK2 来源锁的摘要放行；非完整秘密或二进制扫描器。
+- 扫描本机路径及常见敏感字面量、产物后缀和二进制特征；脚本与历史也扫描敏感内容。仅对既有 DTB 基准按准确路径和 ABL 基线来源锁的摘要放行；非完整秘密或二进制扫描器。
 
 ## 范围类别
 
@@ -40,7 +40,7 @@ bash tools/verify/ci-check.sh
 
 ## 覆盖边界
 
-Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。Linux `checks` 另运行 Modem 合成协议测试、ASan/UBSan 和 ARM64 交叉构建及 QEMU user-mode CLI 检查，覆盖范围限于主机夹具与参数解析。
+冻结的自建内核与 fnOS 镜像构建工作流只保留手动触发；日常 CI 继续回归仍在使用的过渡工具。Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，并检查无线 DTB 脚位及已暂存的充电代码；不构建完整 lab 内核，不验证真实 ABL、充电器或真机。Linux `checks` 另运行 Modem 合成协议测试、ASan/UBSan 和 ARM64 交叉构建及 QEMU user-mode CLI 检查，覆盖范围限于主机夹具与参数解析。
 
 ## 托管状态与依赖更新
 
@@ -51,7 +51,6 @@ Linux 主机回归用合成 donor/DTBO 检查充电 RAM 打包和拒绝路径，
 - 本地和 CI 用 `python -B tools/verify/renovate_policy.py` 离线检查分工与白名单。修改配置另用官方 `renovate-config-validator --strict --no-global renovate.json` 校验（在 CI 外准备工具）。
 
 ## 工作流约束
-
 - 仓库矩阵的 macOS lane 使用 GitHub 托管的 `macos-26`（arm64），并检查 `uname -m`。2026-12-22 至 23 日 `xcode-27` 多次在分配 runner 前失败，改用官方列出的 macOS 26 Arm64 池。该 runner 是 CI 主机，不代表 Umi 设备验收。
 - 动作按完整提交 SHA 固定，注明版本。
 - 顶层 `permissions: contents: read`，不加写权限。

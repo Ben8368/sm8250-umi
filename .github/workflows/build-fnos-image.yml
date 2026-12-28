@@ -1,9 +1,6 @@
 name: Audit generated fnOS RootFS image
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['distributions/fnos/**', 'devices/xiaomi/umi/rootfs-overlay/**', 'tools/build/image.sh', 'tools/verify/image.sh', '.github/workflows/build-fnos-image.yml']
 permissions:
   contents: read
 concurrency:

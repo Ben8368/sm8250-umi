@@ -5,15 +5,12 @@ device: xiaomi-umi
 vendor_stages: [xbl, abl]
 paths:
   abl-linux:
-    status: maintained
+    status: frozen
     envelope: android-boot-v2
     payload: linux-initramfs-dtb
     stock_dtbo_preflight: required-for-device-use
-  abl-edk2-diagnostics:
+  u-boot-native:
     status: experimental
     envelope: android-boot-v2
-    payload: bootshim-edk2-ram-fat
+    payload: u-boot-efi
     stock_dtbo_preflight: required-for-device-use
-    linux_efi_handoff: unverified
-  u-boot-native:
-    status: planned

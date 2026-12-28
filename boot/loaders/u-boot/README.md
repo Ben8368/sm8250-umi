@@ -4,7 +4,7 @@
 
 ## 构建
 
-在 Linux 干净工作目录使用 [U-Boot 锁](source-lock.json) 指向的 codeload 归档、[历史 donor](../../../platforms/qualcomm/sm8250/kernel/source.sh) 和本地匹配的 DTBO。构建脚本校验三份输入。需要 Bash、GNU Make、patch、主机 GCC、AArch64 GNU 交叉工具链、flex、bison、Python 3、dtc、xxd、OpenSSL 和 GnuTLS 开发包。
+在 Linux 干净工作目录使用 [U-Boot 锁](source-lock.json) 指向的 codeload 归档、[历史 donor](../../../devices/xiaomi/umi/boot/abl/baseline/donor.sh) 和本地匹配的 DTBO。构建脚本校验三份输入。需要 Bash、GNU Make、patch、主机 GCC、AArch64 GNU 交叉工具链、flex、bison、Python 3、dtc、xxd、OpenSSL 和 GnuTLS 开发包。
 
 ```bash
 bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-serial

@@ -2,12 +2,10 @@
 
 ## Qualcomm SM8250 / Xiaomi Umi chain
 
-The [board handoff metadata](../../boot/chains/qualcomm/sm8250/umi.yaml) describes the paths without making them interchangeable. The pre-existing vendor chain includes XBL and ABL. The maintained native path is **ABL → Android Boot v2 envelope → Linux + initramfs + Umi DTB**, subject to the stock DTBO handoff and the board's validated load layout. `tools/build/boot.sh` only packs; the fnOS adapter prepares its early userspace and UUID. The ROM/XBL/ABL are not built or flashed by this repository.
+The vendor XBL and ABL load an Android Boot v2 envelope. In the [firmware path](umi-uboot-boot.md), the payload is U-Boot with the Umi board configuration. U-Boot can load EFI applications and pass a working device tree to an OS loader. The [board handoff metadata](../../boot/chains/qualcomm/sm8250/umi.yaml) also records the frozen direct Linux path for reproducing existing images.
 
-**Experimental alternate path:** ABL → diagnostic Android envelope → BootShim + EDK2 firmware volume → EFI application. The local `umiLinux` profile filters Darwin/UniXNU, retains GOP and publishes FDT diagnostics. [Linux EFI RAM boot](../xiaomi-umi/evidence/uefi-linux-73-20261223/device.md) and [GPT-verified RAM handoff](../xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md) cover specific hardware runs. [Physical ESP handoff](../xiaomi-umi/evidence/uefi-esp-handoff-20261224.md) has host-side evidence; physical ESP boot and persistent installation remain unverified.
+The U-Boot wrapper uses the pinned [ABL baseline inputs](source-locks.md) and validates the DTBO against the packaged device tree. Device description and memory-map checks belong to the [board hardware layer](../../devices/xiaomi/umi/hardware/README.md). The vendor ROM, XBL and ABL are provided by the device.
 
-## Future handoffs (planned)
+## Installer handoff
 
-The [Umi U-Boot diagnostic](../../boot/loaders/u-boot/README.md) has [physical UFS and Btrfs read evidence](../xiaomi-umi/evidence/uboot-btrfs-v6-20261225.md). A [fixed-configuration experiment](../xiaomi-umi/evidence/uboot-efi-persistent-20261225.md) also booted Linux through EFI from the Boot partition. The [Umi U-Boot design](umi-uboot-boot.md) describes the intended XBL → ABL → Boot U-Boot → Btrfs → Linux EFI Stub chain. File updates, multiple-kernel management and automatic rollback remain planned. The [shared board description](../../devices/xiaomi/umi/hardware/README.md#u-boot-接口预留) defines the DTB validation entry point.
-
-FIT is a payload container and extlinux is a boot configuration format; they are not firmware. EDK2 provides UEFI firmware, GRUB is a distinct EFI boot manager, and Linux EFI Stub is the kernel's EFI entry. An eventual EFI or FIT formatter can live in `boot/formats/` only when it has an implementation and a test. Distributions select a tested chain explicitly; they do not own firmware policy.
+The official installer must boot from its original ARM64 EFI entry and receive the working Umi DTB. After EFI boot services exit, the installer kernel must discover the installation media and target disk with its own drivers. The installed system has a separate kernel and must pass its own storage, restart and OTA checks. The [migration plan](../implementation-plan.md#固件迁移) records these gates.

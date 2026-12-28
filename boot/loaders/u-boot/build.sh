@@ -5,7 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 board=$repo/devices/xiaomi/umi
-platform=$repo/platforms/qualcomm/sm8250
+abl=$board/boot/abl
+source "$abl/baseline/donor.sh"
 lock=$here/source-lock.json
 field() {
     python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$lock" "$1"
@@ -35,7 +36,7 @@ verify() {
     printf '%s  %s\n' "$1" "$2" | sha256sum -c -
 }
 verify "$(field sha256)" "$archive"
-verify "$(sed -n 's/^umi_boot_donor_sha256=//p' "$platform/kernel/source.sh")" "$donor"
+verify "$umi_boot_donor_sha256" "$donor"
 verify ddeb27e95d213d4739178447b8bc33668add42988cef554de9f2b5da8dbddefd "$dtbo"
 export CROSS_COMPILE=aarch64-linux-gnu-
 export SOURCE_DATE_EPOCH=0 LC_ALL=C
@@ -126,7 +127,7 @@ if grep -E ' (scsi_write|scsi_erase|do_ums|do_fastboot)(\.|$)' "$out/symbols"; t
 fi
 
 # Keep the Linux input intact. These two downstream labels are absent upstream.
-dts=$board/kernel/dts
+dts=$board/hardware/dts
 sed -E '/^&pm8150b_(charger|fg) \{/,/^\};/d' "$dts/sm8250-xiaomi-umi-common.dtsi" > "$out/umi.dtsi"
 sed 's/sm8250-xiaomi-umi-common.dtsi/umi.dtsi/' "$dts/sm8250-xiaomi-umi-csot.dts" > "$out/umi.dts"
 # SM8250 pinctrl names its first special pin (180) ufs_reset.
@@ -155,9 +156,9 @@ cd "$out"
 dtc -q -@ -I dts -O dtb -o raw.dtb umi.pp
 packer=$repo/boot/formats/android-boot-v2/pack-abl-v2.py
 python3 "$here/image.py" "$packer" "$donor"
-python3 "$board/kernel/scripts/abl-display.py" raw.dtb umi.dtb \
-    "$platform/sources/display-90/kernel/umi-csot-dtbo-targets.txt" donor.dtb
-python3 "$board/boot/abl/tools/check-installed-dtbo.py" "$dtbo" all umi.dtb --protect-live
+python3 "$abl/tools/abl-display.py" raw.dtb umi.dtb \
+    "$abl/baseline/umi-csot-dtbo-targets.txt" donor.dtb
+python3 "$abl/tools/check-installed-dtbo.py" "$dtbo" all umi.dtb --protect-live
 if [[ $profile == efi-persistent || $profile == efi-slots || $profile == efi-trial ]]; then
     python3 "$here/image.py" "$packer" "$donor" --pack --persistent-env "$out/src/board/qualcomm/umi.env"
 else
@@ -165,8 +166,8 @@ else
 fi
 dpkg-query -W > packages.tsv
 sha256sum "$archive" "$donor" "$dtbo" "$lock" "$here"/*.{config,env,patch,sh,py,c} "$dts"/sm8250-xiaomi-umi-{csot.dts,common.dtsi} \
-    "$packer" "$board/kernel/scripts/abl-display.py" "$board/boot/abl/tools/check-installed-dtbo.py" \
-    "$platform/sources/display-90/kernel/umi-csot-dtbo-targets.txt" src/u-boot-nodtb.bin \
+    "$packer" "$abl/tools/abl-display.py" "$abl/tools/check-installed-dtbo.py" \
+    "$abl/baseline/donor.sh" "$abl/baseline/umi-csot-dtbo-targets.txt" src/u-boot-nodtb.bin \
     umi.config.resolved umi.dtb src/board/qualcomm/umi.env packages.tsv umi-serial.img > SHA256SUMS
 if [[ $profile == efi-persistent ]]; then
     sha256sum "$slot_env" src/board/qualcomm/umi.env >> SHA256SUMS

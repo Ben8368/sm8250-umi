@@ -1,16 +1,5 @@
 name: Build Umi kernel
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-kernel.yml'
-      - 'platforms/qualcomm/sm8250/**'
-      - 'devices/xiaomi/umi/**'
-      - 'distributions/fnos/kernel/**'
-      - 'tools/source/**'
-      - 'boot/formats/android-boot-v2/**'
-      - 'tools/build/**'
-      - 'tools/verify/**'
   workflow_dispatch:
 
 permissions:

@@ -41,12 +41,11 @@
 | cellular-sdx55m | LTE/NR 数据（SDX55M） | 已实现待验证 | [CSOT 记录](../../devices/xiaomi/umi/kernel/README.md) | 整合候选，数据与 NR 待真机；通话、短信无记录；基带分区严禁擦除 |
 | camera-fingerprint-ir | 摄像头、指纹、红外 | 不支持 | [入口](README.md) | 当前未启用 |
 | suspend | 休眠与深度待机 | 不支持 | [入口](README.md) | 为 NAS 常开主动屏蔽 |
-| edk2-diagnostics | EDK2 诊断固件与 EFI 应用（RAM 临时启动） | 实验性 | [EDK2](../../boot/loaders/edk2/README.md#acceptance-gates)、[v4 fastrpc 记录](evidence/uefi-fastrpc-v4-20261223/README.md)、[MEMRSV 实机样本](evidence/uefi-memrsv-20261224.md) | CSOT v4 完整回放通过；本次两棵树的 21 个固定元组映射无错误、MEMRSV=0；fastrpc 有 4 MiB 对齐的 32 MiB 候选窗口但未实际分配 |
-| uefi-linux-boot | 经 UEFI 的 Linux EFI Stub、`ExitBootServices()`、内核接管与发行版启动 | 实验性 | [7.3.10 RAM 启动](evidence/uefi-linux-73-20261223/device.md)、[EFI 冷重启](evidence/uefi-runtime-reset-20261223/device.md)、[EFI 温复位](evidence/uefi-runtime-warm-20261223/reset.md)、[EFI 关机与 fnOS](evidence/uefi-power-fnos-20261223.md)、[UFS 接管失败记录](evidence/uefi-ufs-device-20261223.md)、[SMMU 只读调查](evidence/uefi-smmu-survey-20261223.md) | CSOT 的冷重启、温复位、关机与 fnOS RAM 启动已实测。[bank 73 探针](evidence/uefi-ufs-bank73-20261224.md)及[主备 GPT 真机复验](evidence/uefi-gpt-mirror-20261224.md)确认物理 UFS 主备 GPT 校验、DMA 停止与 RAM FAT 经 EFI 启动至 systemd；本次 USB 未取得 IPv4。[物理 ESP 封装](evidence/uefi-esp-handoff-20261224.md)已在主机回读，平台独占、物理 ESP 真机启动和持久安装待验证。[QRTR 预加载复测](evidence/uefi-survey-v2-20261224-qrtr.md)两份调查 CRC 通过，OVS、USB、SSH 与 HTTP 可用，等待网络超时，完整服务健康待验证 |
 | uboot-native | U-Boot Umi Btrfs 与 EFI 启动 | 实验性 | [启动设计](../architecture/umi-uboot-boot.md)、[Btrfs 只读](evidence/uboot-btrfs-v6-20261225.md)、[c1193 持久启动](evidence/uboot-c1193-display-20261226.md)、[试启动](evidence/uboot-ota-trial-20261226.md)、[OTA 复测](evidence/uboot-ota-reliability-20261228.md)、[回退诊断](evidence/uboot-trial-diagnostics-20261228.md) | CSOT 动态槽、一次性试启动、健康确认和确认槽晋升已验证。回退保留稳定槽，载荷拒绝和暖复位诊断已回传。冷启动、断电恢复、重复 OTA、安装器和通用 EFI 功能仍待验 |
 | fnos-official-kernel | 官方 fnOS ARM64 内核与 Umi 外置驱动 | 实验性 | [c1193 构建](build.md#c1193)、[来源锁](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)、[WebUI OTA](evidence/uboot-webui-ota-autonomous-20261228.md)、[电源和网络](evidence/official-c1193-power-network-20261225.md)、[原生 USB 修复](evidence/umi-usb-ovs-repair-20261226.md) | 新装 c1193 首启及其至 c1275 的首次自动 OTA 已验证，保留 c1193 回退槽。带卷自动切换、第二组官方内核、充电闭环和 Iris 视频硬解待验 |
 | debian-ubuntu | 独立 Debian、Ubuntu 发行版适配 | 不支持 | [产品范围](../PRODUCT.md)、[官方 ISO 审计](uefi/official-arm-iso-audit.md) | 不单独适配；Debian 系路径由 fnOS ARM64 覆盖（官方 ISO 元数据标识 Debian 13），无独立镜像工作流 |
 | debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |
+| fnos-official-iso | 官方 ARM64 ISO 启动、安装与重启 | 已规划 | [固件迁移计划](../implementation-plan.md#固件迁移) | 先验证外置独立磁盘。 |
 
 ## 外部历史记录（不计入本项目验证）
 

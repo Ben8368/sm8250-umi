@@ -167,7 +167,7 @@ done
 dtb=$out/arch/arm64/boot/dts/qcom/sm8250-xiaomi-umi-csot.dtb
 make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" qcom/sm8250-xiaomi-umi-csot.dtb
 python3 "$here/verify-dtb.py" "$dtb" "$rate" "$CSOT_LAB" "$rx_profile" "$touch_profile" "$audio_profile" "$modem_profile"
-python3 "$here/abl-display.py" "$dtb" "$out/boot-csot.dtb" source-inputs/kernel/umi-csot-dtbo-targets.txt main-boot/dtb
+python3 "$kernel/../boot/abl/tools/abl-display.py" "$dtb" "$out/boot-csot.dtb" "$kernel/../boot/abl/baseline/umi-csot-dtbo-targets.txt" main-boot/dtb
 if [[ $CSOT_LAB == 0 ]]; then
     python3 -B "$board_memory/memory_map.py" "$out/boot-csot.dtb"
 fi

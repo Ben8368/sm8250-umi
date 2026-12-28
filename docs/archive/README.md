@@ -102,3 +102,11 @@
 | --- | --- | --- |
 | 2026-11-26 | `Ben8368/fnnas` 的 Release | 迁移前内核与原厂 DTBO 的发布记录，不是本仓库 Release |
 | 2026-09-27 | `misaka-link/umi-linux` 的 `v2026-09-27` | 外部 Debian 硬件与引导基线 |
+
+## 已退役固件
+
+提交 `c0ec217b7afb00d131a772dd7b8e353ecb2f2e67` 保留退役前的 EDK2 源码、来源锁与原许可。真机证据仍在上方索引，机外日志与产物沿用既有证据归档。
+
+- 内存、复位与交接的历史结论来自该 EDK2 构建。U-Boot 仍须以自己的 working FDT、保留内存和冷启动结果验收。
+- 历史 UFS 双 GPT 校验、DMA 停机与 RAM FAT 交接覆盖一次组合试验。物理 ESP 和持久安装仍无该实验的真机证据。
+- 重放步骤可用 `git show c0ec217b7afb00d131a772dd7b8e353ecb2f2e67:docs/archive/README.md` 查看。
