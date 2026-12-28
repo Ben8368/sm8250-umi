@@ -2,12 +2,25 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -e
 version="$1"
+[ -e /.umi-boot/current.bin ] || exit 0
+action=${DEB_MAINT_PARAMS%% *}
+case "$action" in
+    configure) ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        exec /usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py \
+            cancel "$version" >>/var/log/umi-uboot-slot.log 2>&1
+        ;;
+    *) exit 0 ;;
+esac
 case "$version" in
     *-trim) ;;
     *) exit 0 ;;
 esac
-[ -e /.umi-boot/current.bin ] || exit 0
-[ -x /usr/local/sbin/umi-uboot-slot ] || exit 0
 [ -f "/boot/vmlinuz-$version" ] || exit 0
+# Headers and modules can still be unpacked when the image is configured.
+if [ -f /etc/umi-ota-trial.enabled ]; then
+    exec /usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py \
+        queue "$version" >>/var/log/umi-uboot-slot.log 2>&1
+fi
 exec /usr/local/sbin/umi-uboot-slot build "$version" \
     --report "/var/log/umi-uboot-slot-$version.json" >>/var/log/umi-uboot-slot.log 2>&1

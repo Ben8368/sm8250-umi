@@ -320,7 +320,9 @@ finish:
 publish:
 #endif
  chip->enabled = allow && !rc;
- dev_info(chip->dev, "umi-charge enabled=%u input=%d owner=%d present=%d health=%d temp_decic=%d vbat_uv=%d current_ua=%d soc=%d rc=%d fcc_ua=%u icl_ua=%u fv_uv=%d full_bypass=%u\n",
+ if (rc)
+   dev_err_ratelimited(chip->dev, "umi-charge worker failed rc=%d\n", rc);
+ dev_dbg(chip->dev, "umi-charge enabled=%u input=%d owner=%d present=%d health=%d temp_decic=%d vbat_uv=%d current_ua=%d soc=%d rc=%d fcc_ua=%u icl_ua=%u fv_uv=%d full_bypass=%u\n",
           chip->enabled, online, owner, present, health, temp, voltage, bms_current, soc, rc,
 			UMI_CHARGE_FCC_UA, UMI_CHARGE_USB_ICL_UA, chip->max_fv_uv, chip->full_bypass);
  mutex_unlock(&chip->lock);

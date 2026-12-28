@@ -1,0 +1,16 @@
+[Unit]
+Description=Enroll the initial Umi U-Boot kernel for fnOS OTA trials
+After=local-fs.target
+Before=multi-user.target
+ConditionPathExists=!/etc/umi-ota-trial.enabled
+ConditionPathExists=/.umi-boot/current.bin
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py enroll
+ExecStartPost=/usr/bin/touch /etc/umi-ota-trial.enabled
+StandardOutput=append:/var/log/umi-uboot-slot.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

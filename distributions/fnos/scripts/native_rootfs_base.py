@@ -20,6 +20,7 @@ from native_rootfs_startup import configure_bluez
 DONOR_HOOKS = ("etc/kernel/postinst.d/10-sync-dtb", "etc/kernel/postinst.d/15-update-ukernel-ver",
                "etc/kernel/postinst.d/zz-update-grub", "etc/initramfs/post-update.d/99-uboot",
                "etc/initramfs/post-update.d/zz-update-uinitrd")
+TRIAL_KERNEL_HEADERS = "linux-headers-6.18.18.c1193-trim"
 BLUEZ_VERSION = "5.66-1+deb12u2"
 BLUEZ_DEB = f"bluez_{BLUEZ_VERSION}_arm64.deb"
 BLUEZ_SHA256 = "e99de09d48321f36f87d9e0017c57b57c6e38203b17b28640094a18c1d98905d"
@@ -113,6 +114,24 @@ def install_bluez(root, archive):
             "files": {name: digest(inside(root, name), "sha256") for name in BLUEZ_FILES}}
 
 
+def preserve_trial_kernel_headers(root):
+    source = inside(root, "usr/src")
+    headers = source / TRIAL_KERNEL_HEADERS
+    if headers.is_symlink() or not headers.is_dir():
+        raise ValueError("Locked fnOS userland is missing c1193 headers required by U-Boot OTA")
+    for child in source.glob("linux-headers-*"):
+        if child.name != TRIAL_KERNEL_HEADERS:
+            remove_path(child)
+    resolved_headers = headers.resolve()
+    for path in headers.rglob("*"):
+        if not path.is_symlink():
+            continue
+        try:
+            path.resolve(strict=False).relative_to(resolved_headers)
+        except (OSError, RuntimeError, ValueError):
+            remove_path(path)
+
+
 def base_inputs(source, firmware, firmware_sha256, audio, modem, raid_glibc, bluez_deb, regdb_deb):
     check_input(firmware, firmware_sha256)
     if os.environ.get("UMI_QCA6390_FIRMWARE_DIR") or os.environ.get("FNOS_OFFLINE") == "1":
@@ -165,8 +184,7 @@ def prepare_base(root, firmware, firmware_sha256, audio, modem, raid_glibc, blue
             disabled_hooks.append(name)
         elif hook.exists() or hook.is_symlink():
             raise ValueError(f"Unexpected kernel hook type: {name}")
-    for child in inside(root, "usr/src").glob("linux-headers-*"):
-        remove_path(child)
+    preserve_trial_kernel_headers(root)
     config = inside(root, "etc/initramfs-tools/update-initramfs.conf")
     if config.is_file():
         new, changed = re.subn(r"^update_initramfs=.*$", "update_initramfs=no", config.read_text(), flags=re.M)

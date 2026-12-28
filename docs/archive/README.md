@@ -20,6 +20,9 @@
 | 2026-12-26 | [原生 USB 网络修复](../xiaomi-umi/evidence/umi-usb-ovs-repair-20261226.md) | 物理口与 OVS 地址重复、回程路由及重启后连通性 |
 | 2026-12-26 | [Umi c1193 显示与持久 U-Boot 验收](../xiaomi-umi/evidence/uboot-c1193-display-20261226.md) | 面板 reset 修复、Adreno/refgen/msm 兼容、USB/服务/充电节点/PON、Boot 持久启动与回退 |
 | 2026-12-26 | [Umi U-Boot 官方 c1275 内核 OTA 转换试验](../xiaomi-umi/evidence/uboot-ota-c1275-20261226.md) | 官方 c1275 包转换、设备端槽生成与确定性发布，真机启动停在 U-Boot Logo |
+| 2026-12-26 | [U-Boot c1275 一次性试启动与健康确认](../xiaomi-umi/evidence/uboot-ota-trial-20261226.md) | no-map 请求页驱动、c1275 暖重启确认、无效请求及失败候选回到 current；真实 OTA 事务未验 |
+| 2026-12-26 | [fnOS c1193 → c1275 真实 OTA](../xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md) | WebUI 安装官方 c1275、修复 c1193 headers 与 built-in 识别、U-Boot 暂存启动和确认 |
+| 2026-12-27 | [全清重刷后的 c1193 首启](../xiaomi-umi/evidence/uboot-clean-c1193-reflash-20261227.md) | Fastboot 清除 userdata 与 sda35、重刷 c1193 和串口首启摘要，管理员初始化及本轮 OTA 未验 |
 | 2026-12-25 | [官方 c1193 BSP 候选 RAM 验收](../xiaomi-umi/evidence/official-c1193-bsp-ram-20261225.md) | EFI 槽启动、实际花屏、USB 连通性失败和原生恢复状态 |
 | 2026-12-25 | [U-Boot UFS PHY 供电所有权复验](../xiaomi-umi/evidence/uboot-regulator-rollback-20261225.md) | 真机 RAM 启动、预启供电 vote 与 UFS/Btrfs 只读摘要 |
 | 2026-12-25 | [U-Boot UFS PHY regulator 故障注入](../xiaomi-umi/evidence/uboot-regulator-fault-injection-20261225.md) | 真机第二路 regulator 注入错误、首路新增 vote unwind 与 fnOS 恢复 |
@@ -67,6 +70,8 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-27 | [c1275 启动日志全量分诊](../xiaomi-umi/evidence/c1275-full-log-triage-20261227.md) | priority 3/4 全量启动日志分类、设备健康复查与未决内核/服务告警 |
+| 2026-12-27 | [全新 U-Boot 镜像刷写的 sparse 零块故障](../xiaomi-umi/evidence/uboot-fresh-flash-sparse-incident-20261227.md) | 首次完整写入后 c1193 Image 摘要不符；定位 DONT_CARE 遗留字节并修复为 RAW-only；管理员首设协议授权与实际 OTA 尚待完成 |
 | 2026-12-25 | [Umi Boot 内置 fnOS](../xiaomi-umi/evidence/uefi-boot-contained-20261225.md) | 候选构建通过，真机启动未达到 fnOS 判据 |
 | 2026-12-25 | [Umi Boot 对照与 DTB 复核](../xiaomi-umi/evidence/uefi-boot-control-20261225.md) | 对照启动位置未知，原生 DTB 的主机覆盖检查通过 |
 | 2026-12-24 | [Umi SMMU v2 与 QRTR 复测](../xiaomi-umi/evidence/uefi-survey-v2-20261224-qrtr.md) | 两份 CRC 通过，USB、SSH、HTTP 恢复，等待网络超时 |

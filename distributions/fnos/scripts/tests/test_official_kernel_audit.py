@@ -5,15 +5,35 @@ import io
 import runpy
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
+from pathlib import PurePosixPath
 
 
 TOOL = Path(__file__).resolve().parents[4] / 'tools/verify/official-kernel-audit.py'
 RELEASE = '6.18.18.c1276-trim'
+
+
+def extract_test_bundle(tar, destination):
+    """Extract generated regular files safely on Python 3.11 and newer."""
+    if getattr(tarfile, 'data_filter', None):
+        tar.extractall(destination, filter='data')
+        return
+    for member in tar:
+        path = PurePosixPath(member.name)
+        if (path.is_absolute() or '..' in path.parts or '\\' in member.name
+                or not member.isfile()):
+            raise ValueError('unsafe generated bundle member')
+        target = destination.joinpath(*path.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tar.extractfile(member) as source, target.open('wb') as output:
+            shutil.copyfileobj(source, output)
+        target.chmod(member.mode & 0o777)
 
 
 class KernelAuditTests(unittest.TestCase):
@@ -25,6 +45,21 @@ class KernelAuditTests(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, str(TOOL), '--release', RELEASE, *args],
                               text=True, capture_output=True)
+
+    def test_builtin_bsp_module_uses_kernel_config_name(self):
+        initrd = runpy.run_path(str(Path(__file__).parents[1] / 'umi_uboot_initrd.py'))
+        tree = self.root
+        release = '6.18.18.c1275-trim'
+        modules = tree / 'usr/lib/modules' / release
+        modules.mkdir(parents=True)
+        (modules / 'modules.builtin').write_text(
+            'kernel/drivers/interconnect/qcom/qnoc-sm8250.ko\n')
+        (tree / 'boot').mkdir()
+        config = tree / 'boot' / f'config-{release}'
+        config.write_text('CONFIG_INTERCONNECT_QCOM_SM8250=y\n')
+        self.assertTrue(initrd['is_builtin'](tree, release, 'sm8250'))
+        config.write_text('CONFIG_INTERCONNECT_QCOM_SM8250=m\n')
+        self.assertFalse(initrd['is_builtin'](tree, release, 'sm8250'))
 
     def test_transaction_is_not_package_evidence(self):
         log = self.root / 'ota.log'
@@ -146,7 +181,7 @@ class KernelAuditTests(unittest.TestCase):
                     if method == 'manual':
                         original += 'address1=172.16.42.1/24\n'
                     key.write_text(original)
-                    tar.extractall(target, filter='data')
+                    extract_test_bundle(tar, target)
                     self.assertEqual(key.read_text(), original)
             timeout = tar.extractfile(
                 'etc/systemd/system/NetworkManager-wait-online.service.d/50-umi-timeout.conf').read()
@@ -221,6 +256,69 @@ class KernelAuditTests(unittest.TestCase):
         self.assertEqual(self.run_tool(path).returncode, 1)
         path = self.deb('linux-image-', {})
         self.assertEqual(self.run_tool(path, path).returncode, 1)
+
+
+class QseecomImagePatchTests(unittest.TestCase):
+    RELEASE = '6.18.18.c1275-trim'
+    BASE = 0xffff800080000000
+    RVA = 0x20000
+    SYMBOL = 'qcom_scm_qseecom_get_version'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.compat = runpy.run_path(str(Path(__file__).parents[1] / 'umi_official_compat.py'))
+        boot = self.root / 'boot'
+        boot.mkdir()
+        (boot / ('config-' + self.RELEASE)).write_text('CONFIG_QCOM_QSEECOM=y\n')
+        self.write_map(self.SYMBOL)
+        image = bytearray(0x30000)
+        image[:2] = b'MZ'
+        struct.pack_into('<I', image, 0x3c, 0x40)
+        image[0x40:0x44] = b'PE\0\0'
+        struct.pack_into('<H', image, 0x46, 1)
+        struct.pack_into('<H', image, 0x54, 0)
+        struct.pack_into('<IIII', image, 0x58 + 8, 0x20000, 0x10000, 0x20000, 0x10000)
+        struct.pack_into('<IIII', image, self.RVA, 0xd503201f, 0xd503201f,
+                         0xd503233f, 0xa9b57bfd)
+        self.image = bytes(image)
+
+    def write_map(self, symbol):
+        lines = f'{self.BASE:016x} T _text\n'
+        if symbol:
+            lines += f'{self.BASE + self.RVA:016x} t {symbol}\n'
+        (self.root / 'boot' / ('System.map-' + self.RELEASE)).write_text(lines)
+
+    def patch(self, image=None):
+        return self.compat['patch_qseecom_image'](
+            self.image if image is None else image, self.root, self.RELEASE)
+
+    def test_skips_version_query_at_body_entry(self):
+        patched, report = self.patch()
+        self.assertEqual(struct.unpack_from('<II', patched, self.RVA), (0xd503201f, 0xd503201f))
+        self.assertEqual(struct.unpack_from('<II', patched, self.RVA + 8), (0x12800000, 0xd65f03c0))
+        self.assertTrue(report['enabled'])
+        self.assertEqual(report['offset'], hex(self.RVA))
+        again, report = self.patch(patched)
+        self.assertEqual(again, patched)
+        self.assertTrue(report['already_patched'])
+
+    def test_disabled_without_qseecom_config(self):
+        (self.root / 'boot' / ('config-' + self.RELEASE)).write_text('# CONFIG_QCOM_QSEECOM is not set\n')
+        patched, report = self.patch()
+        self.assertEqual(patched, self.image)
+        self.assertEqual(report, {'enabled': False})
+
+    def test_missing_symbol_and_unknown_prologue_fail(self):
+        self.write_map(None)
+        with self.assertRaisesRegex(ValueError, 'missing qcom_scm_qseecom_get_version'):
+            self.patch()
+        self.write_map(self.SYMBOL)
+        broken = bytearray(self.image)
+        struct.pack_into('<I', broken, self.RVA + 8, 0xd503245f)
+        with self.assertRaisesRegex(ValueError, 'unexpected qcom_scm_qseecom_get_version prologue'):
+            self.patch(bytes(broken))
 
 
 if __name__ == '__main__':

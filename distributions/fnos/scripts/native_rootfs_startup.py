@@ -14,6 +14,10 @@ def configure_bluez(root):
     unit = inside(root, "usr/lib/systemd/system/bluetooth.service")
     if [s for s in unit.read_text().splitlines() if s.startswith("ExecStart=")] != [f"ExecStart={BLUEZ_START}"]:
         raise ValueError("Unexpected BlueZ ExecStart")
+    config_dir = inside(root, "etc/bluetooth")
+    if config_dir.is_symlink() or not config_dir.is_dir():
+        raise ValueError("BlueZ configuration directory is missing or unsafe")
+    config_dir.chmod(0o555)
     dropin = inside(root, BLUEZ_DROPIN)
     dropin.parent.mkdir(exist_ok=True)
     with dropin.open("x", encoding="ascii") as stream:

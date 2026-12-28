@@ -1,0 +1,14 @@
+[Unit]
+Description=Confirm the running Umi kernel after fnOS recovers
+After=local-fs.target
+ConditionPathExists=/.umi-boot/trial.bin
+ConditionPathExists=/etc/umi-ota-trial.enabled
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py confirm
+StandardOutput=append:/var/log/umi-uboot-slot.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

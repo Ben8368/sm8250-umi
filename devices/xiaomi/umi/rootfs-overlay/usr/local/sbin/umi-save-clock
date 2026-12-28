@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -u
+
+clock_file=${UMI_TIMESYNC_CLOCK_FILE:-/var/lib/systemd/timesync/clock}
+[ -f "$clock_file" ] || exit 0
+
+saved=$(stat -c '%Y' -- "$clock_file" 2>/dev/null) || exit 0
+case $saved in ''|*[!0-9]*) exit 0 ;; esac
+now=$(date +%s 2>/dev/null) || exit 0
+case $now in ''|*[!0-9]*) exit 0 ;; esac
+
+# PID 1 may append shutdown records after journald's ExecStopPost. Keep a margin
+# beyond those late records, without moving a future saved timestamp backwards.
+target=$((now + 30))
+if [ "$target" -gt "$saved" ]; then
+	touch -d "@$target" -- "$clock_file" 2>/dev/null || :
+fi
+exit 0

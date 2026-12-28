@@ -4,7 +4,7 @@ Update the imported host fixture for the SMB5 input-owner API.
 The test still executes the staged driver's worker and detach routines.
 
 diff --git a/tests/test_charge_policy.py b/tests/test_charge_policy.py
-index 6987d90..2e5227a 100644
+index 6987d90..a422087 100644
 --- a/tests/test_charge_policy.py
 +++ b/tests/test_charge_policy.py
 @@ -64,6 +64,7 @@ int main(void) {
@@ -41,8 +41,11 @@ index 6987d90..2e5227a 100644
  static int charge_status, status_error;
  static unsigned int input_limit = 3000000;
  static struct iio_channel input_voltage_channel;
-@@ -141,6 +145,12 @@ static void log_message(const char *fmt, ...) { (void)fmt; }
+@@ -140,7 +144,15 @@ static void log_message(const char *fmt, ...) { (void)fmt; }
+ #define dev_info(d,...) log_message(__VA_ARGS__)
++#define dev_dbg(d,...) log_message(__VA_ARGS__)
  #define dev_err(d,...) log_message(__VA_ARGS__)
++#define dev_err_ratelimited(d,...) log_message(__VA_ARGS__)
  static int smb5_get_prop_usb_online(struct smb5_chip *c, int *v)
  { (void)c; *v = online; return usb_error; }
 +static int smb5_usbin_owner(struct smb5_chip *c)
@@ -54,7 +57,7 @@ index 6987d90..2e5227a 100644
  static int smb5_fixed_update(struct smb5_chip *c) { (void)c; return 0; }
  static void smb5_thermal_limit(struct smb5_chip *c,int t) { (void)c; (void)t; }
  static void smb5_log_registers(struct smb5_chip *c) { (void)c; }
-@@ -159,11 +169,21 @@ static int smb5_set_current_limit(struct smb5_chip *c, unsigned int v)
+@@ -159,11 +170,21 @@ static int smb5_set_current_limit(struct smb5_chip *c, unsigned int v)
  static int smb5_get_input_voltage(struct smb5_chip *c, int *v)
  { (void)c; *v=5000000; return adc_error; }
  static int regmap_update_bits(void *map, unsigned int reg, unsigned int mask, unsigned int v)

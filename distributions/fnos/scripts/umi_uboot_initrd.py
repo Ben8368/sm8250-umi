@@ -36,6 +36,10 @@ def is_builtin(tree, release, name):
     tree = Path(tree)
     if name.replace('-', '_') in builtin_names(tree, release):
         return True
+    symbol = BSP['CONFIG_SYMBOLS'].get(name)
+    config = BSP['config_values'](tree / 'boot' / f'config-{release}')
+    if symbol and config.get(symbol) == 'y':
+        return True
     compat = BSP['NAMES'].get(name)
     if not compat:
         return False
@@ -67,11 +71,13 @@ def module_dependencies(tree, release, name):
         yield file.relative_to(resolved_base)
 
 
-def prepare_early_modules(tree, release, stage):
+def prepare_early_modules(tree, release, stage, *, trial=False):
     tree = Path(tree)
     source = tree / 'usr/lib/modules' / release
     base = stage / 'usr/lib/modules' / release
     active = [name for name in COMPAT['EARLY'] if not is_builtin(tree, release, name)]
+    if trial and not is_builtin(tree, release, 'qcom-wdt'):
+        active.insert(0, 'qcom-wdt')
     dependencies = set()
     for name in active:
         dependencies.update(module_dependencies(tree, release, name))
@@ -137,14 +143,14 @@ def repack(stage, dest):
                   'zstd -dc "$1" | cpio --quiet -it', 'list', str(dest)).splitlines()
 
 
-def build_ramdisk(initrd, tree, release, firmware, dest, work):
+def build_ramdisk(initrd, tree, release, firmware, dest, work, *, trial=False):
     stage = Path(work) / 'initrd'
     stage.mkdir()
     unpack(initrd, stage)
     base = stage / 'usr/lib/modules' / release
     if (stage / 'lib/modules').resolve() != base.parent or not (base / 'modules.order').is_file():
         raise ValueError('unexpected initrd layout')
-    prepare_early_modules(tree, release, stage)
+    prepare_early_modules(tree, release, stage, trial=trial)
     COMPAT['install_firmware'](stage, firmware)
     listing = repack(stage, dest)
     extra = [str(path.relative_to(stage)) for path in (base / 'extra').glob('*.ko')]

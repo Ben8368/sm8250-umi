@@ -18,7 +18,7 @@
 bash distributions/fnos/scripts/make-sparse-image.sh rootfs.img
 ```
 
-sparse 镜像的 chunk 默认不超过 64 MiB，fastboot 会按 `max-download-size` 自行分片，刷写时不要再传 `-S`：
+sparse 镜像使用 Android sparse v1.0，镜像范围内的所有数据块（包括全零块）均以 RAW chunk 显式写入，单个 chunk 不超过 64 MiB。这样展开后的字节与 raw 镜像一致，不会因 `DONT_CARE` 跳过镜像内部区段。Fastboot 只写 sparse 头声明的镜像长度，不会清除目标分区剩余尾部或其他 GPT 分区。当前 Umi 验收镜像约 10.9 GB，`userdata` 为 64 GiB，另有独立用户存储分区；因此该命令不等同于整块用户区清除。需要无旧数据的全新验收时，须在维护流程中另行清除已确认的用户数据范围，并将结果单独记录。fastboot 会按 `max-download-size` 自行分片，刷写时不要再传 `-S`：
 
 ```bash
 fastboot flash dtbo dtbo.img &&
@@ -30,6 +30,19 @@ fastboot flash dtbo dtbo.img &&
 用 `tee` 记录 fastboot 日志时加 `set -o pipefail`，否则 `tee` 的退出码会掩盖 fastboot 的失败。
 
 PowerShell 可逐步执行相同命令。写入失败时停止后续写入。按需保留 Fastboot 输出作为验收记录。
+
+### 本机全清验收补充
+
+2026-12-27 的 Xiaomi Umi CSOT 实测，在已确认的分区布局上执行 `fastboot erase primary` 清除独立 sda35，再执行 `fastboot erase userdata` 清除 64 GiB 系统分区尾部数据，随后按上述顺序刷入 `dtbo`、`boot`、`userdata` 并重启，所有命令退出码为 0。`primary` 是本机当前 GPT 对应 sda35 的分区名，只适用于已确认相同布局的设备，不应作为其他机型的通用分区名。完整证据见[全清 c1193 重刷记录](xiaomi-umi/evidence/uboot-clean-c1193-reflash-20261227.md)。
+
+本机同布局的重复清理命令为：
+
+```bash
+fastboot erase primary &&
+  fastboot erase userdata
+```
+
+随后再运行上方标准 `dtbo → boot → userdata → reboot` 刷写顺序。全清步骤仅针对这台 Umi 已验证的分区布局。
 
 ## Windows 驱动故障恢复
 

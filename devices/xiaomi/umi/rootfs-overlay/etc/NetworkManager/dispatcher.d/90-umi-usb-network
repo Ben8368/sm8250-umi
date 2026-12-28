@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -u
+
+case ${1:-} in
+	umiusb0|umiusb0-ovs) ;;
+	*) exit 0 ;;
+esac
+case ${2:-} in
+	up) ;;
+	*) exit 0 ;;
+esac
+
+# Rebind DHCP to the interface that just became active after an OVS handoff.
+/usr/bin/systemctl --no-block restart umi-usb-network.service >/dev/null 2>&1 || :

@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import tarfile
 from types import SimpleNamespace as Namespace
 import unittest
 from unittest.mock import patch
@@ -218,6 +219,7 @@ class KernelReleaseTests(unittest.TestCase):
                 kernel_release.fetch("owner/repo", version, rate, info, tag, provenance, root / "unpacked")
             self.assertTrue((root / "unpacked" / module).is_file())
             self.assertEqual(kernel_release.read_kernel(root / "unpacked"), (version, rate, release))
+
             info["digest"] = "sha256:" + "0" * 64
             with patch.object(kernel_release, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
                 with self.assertRaisesRegex(ValueError, "digest or size mismatch"):
@@ -271,6 +273,19 @@ class KernelReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "evidence digest mismatch"):
                     p.promote(local)
 
+
+
+    def test_kernel_archive_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "malicious.tar.gz"
+            with tarfile.open(bundle, "w:gz") as archive:
+                member = tarfile.TarInfo("../outside")
+                member.size = 1
+                archive.addfile(member, io.BytesIO(b"x"))
+            with self.assertRaisesRegex(ValueError, "Unexpected kernel archive member"):
+                kernel_release.unpack_kernel(bundle, "6.18.65", "90", {}, root / "out")
+            self.assertFalse((root / "outside").exists())
 
 
 if __name__ == "__main__":

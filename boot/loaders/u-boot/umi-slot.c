@@ -9,6 +9,42 @@
 #include <asm/unaligned.h>
 #include <linux/sizes.h>
 #include <u-boot/sha256.h>
+#ifdef UMI_TRIAL
+#include <cpu_func.h>
+#include <asm/global_data.h>
+#include <linux/libfdt.h>
+#include <mapmem.h>
+
+DECLARE_GLOBAL_DATA_PTR;
+
+/* A lost warm-reset request must select current. Never write a UFS block. */
+static int take_request(u8 *wanted)
+{
+	const char *path = "/reserved-memory/umi-trial@b03fe000";
+	const fdt32_t *reg;
+	const ulong addr = 0xb03fe000;
+	int node, len;
+	u8 *page;
+
+	node = fdt_path_offset(gd->fdt_blob, path);
+	if (node < 0 || fdt_node_check_compatible(gd->fdt_blob, node, "xiaomi,umi-trial"))
+		return -1;
+	reg = fdt_getprop(gd->fdt_blob, node, "reg", &len);
+	if (!reg || len != 16 || reg[0] || fdt32_to_cpu(reg[1]) != addr ||
+	    reg[2] || fdt32_to_cpu(reg[3]) != SZ_4K)
+		return -1;
+	page = map_sysmem(addr, SZ_4K);
+	if (memcmp(page, "UMITRY01", 8)) {
+		unmap_sysmem(page);
+		return -1;
+	}
+	memcpy(wanted, page + 8, SHA256_SUM_LEN);
+	memset(page, 0, 8 + SHA256_SUM_LEN);
+	flush_dcache_range(addr, addr + SZ_4K);
+	unmap_sysmem(page);
+	return 0;
+}
+#endif
 
 #ifdef CONFIG_SANDBOX
 #define UMI_IFACE "host"
@@ -82,13 +118,25 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	u32 sizes[3];
 	int i;
 
-	if (argc != 2 || (strcmp(argv[1], "current") && strcmp(argv[1], "previous")))
+	bool trial = false;
+#ifdef UMI_TRIAL
+	u8 wanted[SHA256_SUM_LEN];
+
+	trial = argc == 2 && !strcmp(argv[1], "trial");
+	if (trial && take_request(wanted))
+		return CMD_RET_FAILURE;
+#endif
+	if (argc != 2 || (!trial && strcmp(argv[1], "current") && strcmp(argv[1], "previous")))
 		return CMD_RET_USAGE;
 	if (env_set("umi_slot", NULL) || read_slot(argv[1], data, uuid, dev)) {
 		printf("Umi: cannot read %s on userdata\n", argv[1]);
 		return CMD_RET_FAILURE;
 	}
 	sha256_csum_wd(data, BODY_LEN, digest, CHUNKSZ_SHA256);
+#ifdef UMI_TRIAL
+	if (trial && memcmp(wanted, digest, sizeof(wanted)))
+		return CMD_RET_FAILURE;
+#endif
 	if (memcmp(data, "UMISLOT1", 8) || strlen(uuid) != 36 ||
 	    memcmp(data + 8, uuid, 36) ||
 	    memcmp(data + BODY_LEN, digest, SHA256_SUM_LEN)) {
@@ -102,6 +150,10 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	}
 
 	*bin2hex(slot + 8, digest, SHA256_SUM_LEN) = '\0';
+#ifdef UMI_TRIAL
+	if (env_set("umi_digest", slot + 8))
+		return CMD_RET_FAILURE;
+#endif
 	for (i = 0; i < 3; i++) {
 		snprintf(key, sizeof(key), "umi_%s_size", names[i]);
 		if (env_set_hex(key, sizes[i]))
