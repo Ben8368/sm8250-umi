@@ -26,6 +26,7 @@ done
 scratch=$(mktemp -d)
 trap 'rm -f -- "$scratch/module.ko"; rmdir -- "$scratch"' EXIT
 for path in kernel/fs/nfsd/nfsd.ko kernel/net/openvswitch/openvswitch.ko \
+    kernel/net/netfilter/nfnetlink_cttimeout.ko \
     kernel/drivers/hwmon/drivetemp.ko extra/openzfs/{spl,zfs}.ko; do
     # Stream only the requested member. No paths/symlinks from the archive
     # are used as local destinations.
