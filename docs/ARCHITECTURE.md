@@ -4,10 +4,10 @@
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| 平台 | `platforms/qualcomm/sm8250` | 冻结的 Linux Stable 选源、SoC 补丁栈与打包工具 |
+| 平台 | `platforms/qualcomm/sm8250` | Linux Stable 选源、SoC 补丁栈与打包工具 |
 | 设备 | `devices/xiaomi/umi` | [共享板级硬件描述](../devices/xiaomi/umi/hardware/README.md)、DTS、ABL 输入锁和预检；过渡期保留内核适配、服务与 rootfs overlay |
 | 引导 | `boot` | U-Boot ARM64 EFI 固件与 Android Boot v2 打包器；`chains/` 记录实际交接状态 |
-| 发行版 | `distributions/fnos` | 锁定 UEFI ISO 用户态、rootfs 与 initramfs 组装、OTA 集成 |
+| 发行版 | `distributions/fnos` | 锁定 ISO 用户态、rootfs 与 initramfs 组装、Recovery 安装策略和 OTA 集成 |
 | 主机入口 | `tools` | 构建、选源、验证；`tools/device` 仅供明确授权的手动操作 |
 
 ## 契约
@@ -21,6 +21,7 @@
 7. 内核、发行版用户态与 OTA 的结果分开记录。
 8. 新板、新发行版或新引导器先写自己的元数据、实现和测试，再写“支持”。
 9. 导入的第三方源码快照保持原样；设备适配源码记录基线、改动和逐文件许可。
+10. U-Boot 保留标准 UEFI 加载能力，并提供独立 Recovery 启动入口。Recovery 以 Linux 和 initramfs 在内存运行，负责只读 ISO 校验、系统部署与恢复。常规安装仅写指定系统分区，保留 GPT、其他 LUN 和数据卷。首次分区与数据迁移单独处理。详见 [Recovery 设计](architecture/umi-recovery.md)。
 
 ## 开发语言
 

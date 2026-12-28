@@ -125,7 +125,9 @@ for name in 0071-usb-typec-qcom-complete-pdphy-signal-tx.patch \
     printf '%s\t%s\t%s\t%s\n' "$name" "$patch_sha" "$status" "$reason" >> "$patch_manifest"
 done
 board="$repo/devices/xiaomi/umi/kernel"
-cp "$board"/dts/* linux/arch/arm64/boot/dts/qcom/
+board_dts="$repo/devices/xiaomi/umi/hardware/dts"
+cp "$board_dts/sm8250-xiaomi-umi-csot.dts" \
+    "$board_dts/sm8250-xiaomi-umi-common.dtsi" linux/arch/arm64/boot/dts/qcom/
 cat >> linux/arch/arm64/boot/dts/qcom/Makefile <<'MAKEFILE'
 
 dtb-$(CONFIG_ARCH_QCOM) += sm8250-xiaomi-umi-csot.dtb
