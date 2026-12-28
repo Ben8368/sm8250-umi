@@ -159,28 +159,29 @@ bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img NEW_BUIL
 python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE_ROOT
 ```
 
-后一个命令打包锁定的 BSP 源文件、设备适配、发布器、postinst 与两个 systemd 单元。
+后一个命令打包锁定的 BSP 源文件、设备适配、发布器、postinst 与三个 systemd 单元。
 输出供本地使用，在目录中运行 `sha256sum -c usr/lib/umi/SHA256SUMS`。构建不连接设备或启用更新。
 部署到设备时用 `tar --no-same-owner --no-same-permissions` 解包，或以 root 复制并确认
 `/` 与受影响目录仍为 `0:0 0755`，不要把构建用户的属主带到设备根目录。
 设备需要匹配的头文件、编译工具、kmod、dtc、cpio、zstd、Python 3.11+、官方 initrd 和 Umi 固件。
 在已验证的 EFI 当前槽备份启动文件、模块和旧工具后部署。设备端 umi_ota_trial.py 的 enroll
-先按当前运行内核 headers 构建、安装并加载 `umi-trial-memory.ko`，再为当前槽创建带独立请求页的副本，
-保留原槽为 previous。当前稳定槽必须已包含 `umi-trial` 预留区。先在 RAM 启动新固件复核当前槽、
-请求页、看门狗与恢复路径，再考虑持久安装。两项服务需启用，且启用标志 `/etc/umi-ota-trial.enabled`
-存在才接管更新。不要在旧 `efi-slots` 配置上启用。
-首启完成后先确认 `umi-ota-enroll.service` 已成功结束，再运行 `systemctl start umi-ota-stage.service`
-并用 `systemctl is-active umi-ota-stage.service` 验证当前启动已经启动暂存服务，然后再接受第一次 OTA。
+先核对正在运行的稳定槽，再按当前内核 headers 构建、安装并加载 `umi-trial-memory.ko`，
+为稳定槽准备预留请求页。全新试启动镜像在首启依次启用登记、暂存与确认服务。
+手动部署后，确认 `umi-ota-enroll.service` 成功，且 `systemctl is-active umi-ota-stage.service`
+返回 active。新的试启动镜像登记失败时，postinst 会停止内核配置并留下日志。
+先在 RAM 启动新固件复核当前槽、请求页、看门狗与恢复路径，再考虑持久安装。
 
-1. 内核 postinst 只记录目标 release。umi-ota-stage 在系统重启的停止阶段检查
+1. 内核 postinst 记录目标 release、已挂载的数据卷及 fstab 中配置为自动挂载的数据卷。umi-ota-stage 在系统重启的停止阶段检查
    dpkg、headers、模块、运行槽及根 UUID，确认当前稳定槽对应的内核包和模块树仍可用，
    再构建并验证 trial.bin 对应的候选文件。回退包或模块缺失时不发起试启动。
 2. Linux 将 UMITRY01 和清单末尾的 32 字节摘要写入 0xb03fe000 预留页。
    Linux DTB 从原 4 MiB ramoops 区域拆分该页，保持原范围整体预留。U-Boot
    读取后立即清除并刷出缓存。请求缺失、校验失败或看门狗无法启动则按原策略启动。
-3. 试启动前开启 30 秒硬件看门狗，Linux 早期加载 qcom-wdt，设置首次打开期限 210 秒。
-   EFI 返回则复位。umi-ota-confirm 核对实际 release、槽摘要、模块、服务和 WebUI。
-   两次健康检查通过才关闭试启动看门狗，依次更新 previous 和 current。
+3. 试启动前开启 30 秒硬件看门狗，Linux 早期加载 qcom-wdt，首次打开看门狗的期限为 300 秒。
+   新固件给首次磁盘扫描和服务恢复留出额外时间。300 秒窗口仍待真机验证。
+   EFI 返回则复位。umi-ota-confirm 核对 release、槽摘要、模块，最多约 140 秒内确认
+   核心 fnOS 服务、当前 Nginx 监听端口上的 WebUI 及已记录数据卷的读写挂载状态。
+   两次检查通过后持久化槽位变更，再写入 `V` 并关闭看门狗，然后检查其状态。
 4. 试启动失败后下次复位默认使用原 current。该流程只回退内核槽，不撤销软件包或数据迁移。
    同 release 重装、仍被上一槽使用的 release 和未解决的试启动均不可覆盖。
    若系统更新器跳过 postinst、直接复位或清理旧模块，自动更新或恢复仍可能失败。
@@ -190,6 +191,17 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
    首次暂存因 c1193 headers 被镜像组装删除而失败。恢复头文件并修复 built-in 模块识别后，
    真实关机暂存启动 c1275 并确认，current 为 c1275、previous 为 c1193。见[真实 OTA 记录](../../../docs/xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md)。
    无效 initramfs 和静态 PID 1 挂起候选均未能确认，后续启动回到原 current，previous 未变。postinst 的 abort-upgrade 残留请求已修复并经 run-parts 分发测试。挂起候选试验的串口未覆盖 U-Boot 阶段，复位原因未采集，不能归因于硬件看门狗。全新镜像重建复测、断电冷启动和重复 OTA 仍待验收。
+
+WebUI 同源路径 `/umi-ota-status.html` 显示运行内核、候选版本和结果。此页面需要单独打开。
+命令行可用
+`python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py status`。失败详情在
+`journalctl -u umi-ota-stage -u umi-ota-confirm` 对应的单元日志及
+`/var/log/umi-uboot-slot.log`。
+
+支持槽位启动参数的固件会在内核命令行报告 `umi.bootargs=1`。将需要覆盖的参数写入
+`/etc/umi-ota-bootargs` 后，后续候选会将参数写入自己的 DTB 并纳入槽位校验。
+允许 `loglevel=0..8`、最多五位十进制的 `consoleblank` 和最多两位十进制的 `rootdelay`。
+保留原有参数需保留文件，撤销参数可在下一轮生成槽位前清空文件。根卷、槽位标识和看门狗参数仍由固件控制。
 
 ## Zstd extent 主机测试
 

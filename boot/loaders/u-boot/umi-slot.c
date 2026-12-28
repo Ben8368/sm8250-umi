@@ -5,15 +5,15 @@
 #include <fs.h>
 #include <btrfs.h>
 #include <hexdump.h>
+#include <mapmem.h>
 #include <part.h>
 #include <asm/unaligned.h>
+#include <linux/libfdt.h>
 #include <linux/sizes.h>
 #include <u-boot/sha256.h>
 #ifdef UMI_TRIAL
 #include <cpu_func.h>
 #include <asm/global_data.h>
-#include <linux/libfdt.h>
-#include <mapmem.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -108,6 +108,72 @@ static int read_slot(const char *name, u8 *data, char *uuid, char *dev)
 	return ret;
 }
 
+static int slot_args_allowed(char *args)
+{
+	static const char *const keys[] = {"loglevel=", "consoleblank=", "rootdelay="};
+	static const size_t max_digits[] = {1, 5, 2};
+	unsigned int seen = 0;
+	char *token;
+
+	while ((token = strsep(&args, " "))) {
+		const char *value;
+		size_t i, digits;
+
+		for (i = 0; i < ARRAY_SIZE(keys); i++)
+			if (!strncmp(token, keys[i], strlen(keys[i])))
+				break;
+		if (i == ARRAY_SIZE(keys) || (seen & BIT(i)))
+			return -1;
+		value = token + strlen(keys[i]);
+		digits = strlen(value);
+		if (!digits || digits > max_digits[i] || strspn(value, "0123456789") != digits ||
+		    (i == 0 && value[0] > '8'))
+			return -1;
+		seen |= BIT(i);
+	}
+	return 0;
+}
+
+/* The boot policy invokes this only after checking the selected DTB's hash. */
+static int load_slot_args(void)
+{
+	ulong address = env_get_hex("umi_dtb_addr", 0);
+	ulong size = env_get_hex("umi_dtb_size", 0);
+	char validated[64];
+	const char *args;
+	const void *fdt;
+	int node, len, ret = CMD_RET_FAILURE;
+
+	if (env_set("umi_slot_args", NULL) || !address || size < sizeof(struct fdt_header))
+		return CMD_RET_FAILURE;
+	fdt = map_sysmem(address, size);
+	if (fdt_check_header(fdt) || fdt_totalsize(fdt) > size)
+		goto done;
+	node = fdt_path_offset(fdt, "/chosen");
+	if (node == -FDT_ERR_NOTFOUND) {
+		ret = CMD_RET_SUCCESS;
+		goto done;
+	}
+	if (node < 0)
+		goto done;
+	args = fdt_getprop(fdt, node, "xiaomi,umi-bootargs", &len);
+	if (!args && len == -FDT_ERR_NOTFOUND) {
+		ret = CMD_RET_SUCCESS;
+		goto done;
+	}
+	if (!args || len < 2 || len > (int)sizeof(validated) ||
+	    memchr(args, '\0', len) != args + len - 1)
+		goto done;
+	memcpy(validated, args, len);
+	if (!slot_args_allowed(validated) && !env_set("umi_slot_args", args))
+		ret = CMD_RET_SUCCESS;
+done:
+	unmap_sysmem(fdt);
+	if (ret)
+		puts("Umi: invalid slot boot arguments\n");
+	return ret;
+}
+
 static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
@@ -119,6 +185,8 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	int i;
 
 	bool trial = false;
+	if (argc == 2 && !strcmp(argv[1], "args"))
+		return load_slot_args();
 #ifdef UMI_TRIAL
 	u8 wanted[SHA256_SUM_LEN];
 
@@ -170,4 +238,4 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	return CMD_RET_SUCCESS;
 }
 
-U_BOOT_CMD(umi_slot, 2, 0, do_umi_slot, "read a Umi Btrfs slot", "current|previous");
+U_BOOT_CMD(umi_slot, 2, 0, do_umi_slot, "read a Umi Btrfs slot", "current|previous|args");

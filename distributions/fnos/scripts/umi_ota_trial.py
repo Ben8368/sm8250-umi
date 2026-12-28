@@ -12,8 +12,10 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.request
-
+import umi_ota_health as health
+import umi_ota_preflight as preflight
+import umi_ota_status as status
+import umi_slot_bootargs as bootargs
 import umi_trial as trial
 
 SLOT = runpy.run_path(str(Path(__file__).with_name('umi-uboot-slot.py')))
@@ -130,12 +132,17 @@ def queue(release):
         if release == current:
             if QUEUE.is_file() and QUEUE.read_text() == release:
                 QUEUE.unlink()
+                (DIR / 'requested-volumes.json').unlink(missing_ok=True)
                 trial.SLOTS['sync_dir'](DIR)
                 os.sync()
             return
         if QUEUE.exists() and QUEUE.read_text() != release:
             raise ValueError('multiple kernel releases in the transaction')
+        volumes = DIR / 'requested-volumes.json'
+        if not QUEUE.exists() or not volumes.is_file():
+            trial.SLOTS['replace'](volumes, json.dumps(health.snapshot()).encode())
         trial.SLOTS['replace'](QUEUE, release.encode())
+        status.publish(DIR, 'queued', release)
 
 
 def cancel(release):
@@ -146,8 +153,10 @@ def cancel(release):
             raise ValueError('unexpected request link')
         if QUEUE.is_file() and QUEUE.read_text() == release:
             QUEUE.unlink()
+            (DIR / 'requested-volumes.json').unlink(missing_ok=True)
             trial.SLOTS['sync_dir'](DIR)
             os.sync()
+            status.publish(DIR, 'cancelled', release)
 
 
 def enroll():
@@ -157,8 +166,11 @@ def enroll():
     if (release != platform.release() or not Path('/sys/firmware/efi').is_dir()
             or (DIR / 'trial.bin').exists() or QUEUE.exists()):
         raise ValueError('boot the verified current slot before enrollment')
-    if 'umi.trial=' in Path('/proc/cmdline').read_text():
+    params = trial.boot_parameters(Path('/proc/cmdline').read_text())
+    if 'umi.trial' in params:
         raise ValueError('cannot enroll from a trial')
+    if params['umi.slot'] != current[-32:].hex():
+        raise ValueError('running stable slot does not match enrollment input')
     ensure_request_module(release)
     source = DIR / 'kernels' / current[-32:].hex()
     with tempfile.TemporaryDirectory(dir=DIR) as temp:
@@ -197,13 +209,13 @@ def stage():
             if previous == release:
                 raise ValueError('release still needed for rollback')
         installed(release)
-        config = SLOT['BSP']['config_values'](Path('/boot/config-' + release))
-        for key in ('WATCHDOG', 'WATCHDOG_CORE', 'WATCHDOG_HANDLE_BOOT_ENABLED', 'EFI_STUB'):
-            if config.get(key) != 'y':
-                raise ValueError('missing ' + key)
-        if config.get('QCOM_WDT') not in ('y', 'm'):
-            raise ValueError('Qualcomm watchdog unavailable')
-        report = SLOT['build'](release, Path('/'), DIR, trial=True, lock_held=True)
+        reference = SLOT['find_reference_dtb'](Path('/'), DIR, None)
+        preflight.require_approval(Path('/'), release, reference)
+        args_config = Path('/') / bootargs.CONFIG
+        if args_config.is_file() and bootargs.parse(args_config.read_text(encoding='ascii')):
+            if params.get('umi.bootargs') != '1':
+                raise ValueError('running U-Boot lacks support for slot boot arguments')
+        report = SLOT['build'](release, Path('/'), DIR, reference, trial=True, lock_held=True)
         with trial.locked(DIR):
             candidate, new = trial.read_slot(DIR, root, 'trial')
             if (new != release or candidate[-32:].hex() != Path(report['slot']).name
@@ -211,6 +223,8 @@ def stage():
                     or QUEUE.read_text() != release):
                 raise ValueError('state changed during staging')
             installed(release)
+            volumes = DIR / 'requested-volumes.json'
+            report['volumes'] = json.loads(volumes.read_text()) if volumes.is_file() else health.snapshot()
             trial.SLOTS['replace'](REPORT, json.dumps(report, indent=2).encode())
             try:
                 trial.arm(candidate)
@@ -220,37 +234,28 @@ def stage():
                     trial.SLOTS['sync_dir'](DIR)
                 raise
             QUEUE.unlink()
+            volumes.unlink(missing_ok=True)
             trial.SLOTS['sync_dir'](DIR)
             os.sync()
+            status.publish(DIR, 'armed', release)
             print('Armed once:', release)
-
-
-def healthy(release):
-    services = ['trim_init', 'trim_nginx', 'usersrv', 'umi-usb-network', 'umi-usb-acm', 'ssh']
-    for service in services:
-        if subprocess.run(['systemctl', 'is-active', '--quiet', service],
-                          timeout=4).returncode:
-            return False
-    if not (Path('/usr/lib/modules') / release / 'modules.dep').is_file():
-        return False
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open('http://172.16.42.1:5666/login', timeout=3) as response:
-            return response.status == 200 and bool(response.read(1))
-    except OSError:
-        return False
 
 
 def confirm():
     if not (DIR / 'trial.bin').exists():
+        status.refresh(DIR, REPORT)
         return
     params, root, active = running()
     if 'umi.trial' not in params:
-        _, trial_release = trial.read_slot(DIR, root, 'trial')
+        # A corrupt candidate must still be retired. Its release may be unknown.
+        try:
+            trial_release = json.loads(REPORT.read_text()).get('release')
+        except (OSError, ValueError):
+            trial_release = None
         result = trial.finish(DIR, root, params, active, False)
-        if QUEUE.is_file() and QUEUE.read_text() == trial_release:
-            QUEUE.unlink()
-            trial.SLOTS['sync_dir'](DIR)
+        if trial_release and QUEUE.is_file() and QUEUE.read_text() == trial_release:
+            cancel(trial_release)
+        status.publish(DIR, result, trial_release)
         print(result)
         return
     installed(trial.release_name(active))
@@ -261,44 +266,52 @@ def confirm():
         module = Path('/usr/lib/modules') / active / 'extra' / (name + '.ko')
         if SLOT['sha'](module) != item['sha256']:
             raise ValueError('module changed: ' + name)
-    limit = time.monotonic() + 140
-    while time.monotonic() < limit:
-        if healthy(active):
-            time.sleep(5)
-            if healthy(active):
-                break
-        time.sleep(3)
-    else:
-        raise TimeoutError('fnOS did not become healthy')
+    status.publish(DIR, 'checking', active)
+    health.wait(active, report['volumes'] if 'volumes' in report else health.snapshot())
     watchdog = Path('/sys/class/watchdog/watchdog0')
     if (watchdog / 'identity').read_text().strip() != 'qcom_wdt':
         raise ValueError('unexpected watchdog')
     with open('/dev/watchdog0', 'wb', buffering=0) as device:
         result = trial.finish(DIR, root, params, active, True)
         device.write(b'V')
-        if (watchdog / 'state').read_text().strip() != 'inactive':
-            raise ValueError('watchdog still active')
+    status.publish(DIR, result, active)
+    if (watchdog / 'state').read_text().strip() != 'inactive':
+        raise ValueError('watchdog still active after close')
     print(result)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('enroll', 'queue', 'cancel', 'stage', 'confirm'))
+    parser.add_argument('command', choices=('enroll', 'queue', 'cancel', 'stage', 'confirm', 'status'))
     parser.add_argument('release', nargs='?')
     args = parser.parse_args()
     if args.command == 'enroll':
-        enroll()
+        try:
+            enroll()
+        except Exception:
+            if DIR.is_dir():
+                status.publish(DIR, 'enrollment-failed')
+            raise
     elif args.command == 'queue':
         queue(args.release)
     elif args.command == 'cancel':
         cancel(args.release)
     elif args.command == 'stage':
-        stage()
+        try:
+            stage()
+        except Exception:
+            if QUEUE.is_file():
+                status.publish(DIR, 'staging-failed', trial.release_name(QUEUE.read_text()))
+            raise
+    elif args.command == 'status':
+        print(json.dumps(status.read(DIR), indent=2))
     else:
         try:
             confirm()
         except Exception:
             if any(arg.startswith('umi.trial=') for arg in Path('/proc/cmdline').read_text().split()):
+                if (DIR / 'trial.bin').exists():
+                    status.publish(DIR, 'confirmation-failed', platform.release())
                 subprocess.run(['systemctl', '--no-block', 'reboot'], check=True)
             raise
 

@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: GPL-2.0-only
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+
+HERE = Path(__file__).resolve().parents[1]
+with patch.object(sys, 'path', [str(HERE), *sys.path]):
+    import umi_ota_health as health
+    import umi_ota_preflight as preflight
+    import umi_ota_status as status
+    import umi_ota_trial as ota
+    import umi_slot_bootargs as bootargs
+
+MOUNTS = ('31 0 0:23 / / rw - btrfs /dev/root rw\n'
+          '42 31 0:24 / /vol1 rw - btrfs /dev/dm-1 rw\n'
+          '43 31 0:23 /tmp /vol2 rw - btrfs /dev/root rw\n'
+          '45 31 0:25 / /vol3 ro - ext4 /dev/dm-3 ro\n')
+
+
+class HealthTests(unittest.TestCase):
+    def test_nginx_effective_ports_filter_other_processes_and_retry_https(self):
+        sockets = ('LISTEN 0 5 0.0.0.0:12345 0.0.0.0:* users:(("nginx",pid=20,fd=5))\n'
+                   'LISTEN 0 5 [::]:54321 [::]:* users:(("nginx",pid=20,fd=7))\n'
+                   'LISTEN 0 5 *:22 *:* users:(("sshd",pid=42,fd=4))\n')
+        self.assertEqual(list(health.listeners(sockets, 20)), [('127.0.0.1', 12345), ('::1', 54321)])
+        with patch.object(health.subprocess, 'check_output', side_effect=['20\n', sockets]), \
+                patch.object(health.http.client, 'HTTPConnection') as http, \
+                patch.object(health.http.client, 'HTTPSConnection') as https:
+            http.return_value.getresponse.return_value.status = 301
+            https.return_value.getresponse.return_value.status = 200
+            https.return_value.getresponse.return_value.read.return_value = b'<'
+            self.assertTrue(health.web_ready())
+        https.return_value.request.assert_called_once_with('GET', '/login')
+        self.assertEqual(https.call_args.args, ('127.0.0.1', 12345))
+
+    def test_volume_snapshot_records_fstab_and_mounts(self):
+        mountinfo, fstab = Mock(), Mock()
+        mountinfo.read_text.return_value = MOUNTS
+        fstab.read_text.return_value = 'UUID=x /vol4 auto rw 0 0\nUUID=y /vol5 ext4 noauto 0 0\n'
+        self.assertEqual(health.snapshot(mountinfo, fstab),
+                         {'/vol1': 'btrfs', '/vol3': 'ext4', '/vol4': 'auto'})
+
+    def test_volume_probe_refuses_missing_root_bind_and_readonly(self):
+        mountinfo = Mock()
+        mountinfo.read_text.return_value = MOUNTS
+        for path in ('/vol2', '/vol3', '/vol4'):
+            self.assertFalse(health.volumes_ready({path: 'btrfs'}, mountinfo))
+        with patch.object(health.os, 'statvfs', create=True, return_value=Mock(f_flag=0)), \
+                patch.object(health.os, 'ST_RDONLY', 1, create=True), \
+                patch.object(health.os, 'scandir') as scan:
+            scan.return_value.__enter__.return_value = iter(())
+            self.assertTrue(health.volumes_ready({'/vol1': 'btrfs'}, mountinfo))
+            scan.assert_called_once_with('/vol1')
+
+
+@unittest.skipUnless(os.name == 'posix', 'needs Linux filesystem synchronization')
+class TrialReliabilityTests(unittest.TestCase):
+    def test_watchdog_magic_close_after_durable_commit_and_before_status_check(self):
+        steps = []
+        release = '6.18.18.c1275-trim'
+        params = dict.fromkeys(('umi.trial', 'umi.slot'), 'a' * 64)
+
+        class Watchdog(io.BytesIO):
+            def write(self, data):
+                steps.append(('magic', data))
+                return super().write(data)
+
+            def close(self):
+                if not self.closed:
+                    steps.append('close')
+                return super().close()
+
+        watchdog = Watchdog()
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / 'trial.bin').touch()
+            report = target / 'trial.json'
+            report.write_text(json.dumps({'bsp': {'modules': {}}, 'release': release,
+                                          'slot': params['umi.slot'], 'volumes': {'/vol1': 'btrfs'}}))
+            identity = Path.read_text
+
+            def read(path, *args, **kwargs):
+                if path.name == 'identity':
+                    return 'qcom_wdt'
+                if path.name == 'state':
+                    steps.append('state')
+                    return 'inactive' if watchdog.closed else 'active'
+                return identity(path, *args, **kwargs)
+
+            def finish(*args):
+                self.assertFalse(watchdog.closed)
+                steps.append('promote')
+                return 'confirmed'
+
+            with patch.multiple(ota, DIR=target, REPORT=report), \
+                    patch.object(ota, 'running', return_value=(params, 'uuid', release)), \
+                    patch.object(ota, 'installed'), patch.object(health, 'wait') as wait, \
+                    patch.object(Path, 'read_text', read), patch.object(ota, 'open', create=True,
+                                                                      return_value=watchdog), \
+                    patch.object(ota.trial, 'finish', side_effect=finish), \
+                    patch.object(status, 'show'):
+                ota.confirm()
+                wait.assert_called_once_with(release, {'/vol1': 'btrfs'})
+        self.assertEqual(steps, ['promote', ('magic', b'V'), 'close', 'state'])
+
+    def test_status_is_atomic_and_escapes_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            page = root / 'status.html'
+            status.publish(root, 'rolled-back', '<script>', page=page)
+            self.assertIn('rolled back', page.read_text())
+            self.assertIn('&lt;script&gt;', page.read_text())
+            self.assertEqual(page.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(status.read(root)['state'], 'rolled-back')
+
+    def test_status_recovers_after_power_loss_following_promotion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = bytes(range(32))
+            (root / 'confirmed.bin').write_bytes(b'manifest' + manifest)
+            report = root / 'trial.json'
+            report.write_text(json.dumps({'slot': manifest.hex(), 'release': '2-trim'}))
+            with patch.object(status, 'show'):
+                status.publish(root, 'checking', '2-trim')
+                status.refresh(root, report)
+            self.assertEqual(status.read(root)['state'], 'confirmed')
+
+    def test_offline_approval_requires_exact_running_candidate_inputs(self):
+        release = '2-trim'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dtb = root / 'umi.dtb'
+            preflight.require_approval(root, release, dtb)
+            (root / preflight.APPROVALS).mkdir(parents=True)
+            (root / preflight.REQUIRE).touch()
+            with self.assertRaisesRegex(ValueError, 'no offline conversion'):
+                preflight.require_approval(root, release, dtb)
+            for name in ('boot/vmlinuz-2-trim', 'boot/config-2-trim',
+                         'boot/initrd.img-2-trim', 'umi.dtb',
+                         'usr/src/linux-headers-2-trim/Module.symvers'):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            report = {'schema': 2, 'release': release,
+                      'inputs': preflight.input_hashes(root, release, dtb)}
+            (root / preflight.APPROVALS / '2-trim.json').write_text(json.dumps(report))
+            preflight.require_approval(root, release, dtb)
+            for path in (root / 'boot/vmlinuz-2-trim', root / 'boot/initrd.img-2-trim', dtb):
+                original = path.read_bytes()
+                path.write_bytes(b'different')
+                with self.assertRaisesRegex(ValueError, 'does not match'):
+                    preflight.require_approval(root, release, dtb)
+                path.write_bytes(original)
+
+    def test_slot_args_only_accept_bounded_known_parameters(self):
+        self.assertEqual(bootargs.parse('loglevel=4\nconsoleblank=30 rootdelay=2\n'),
+                         'loglevel=4 consoleblank=30 rootdelay=2')
+        for text in ('loglevel=9', 'loglevel=3 loglevel=4', 'consoleblank=-1',
+                     'rootdelay=200', 'root=/dev/other', 'init=/bin/sh'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                bootargs.parse(text)

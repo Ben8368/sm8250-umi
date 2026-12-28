@@ -131,6 +131,7 @@ class FreshTrialRootTests(unittest.TestCase):
         for unit in INSTALL['UNITS']:
             self.assertEqual((wants / unit).readlink(), Path('/etc/systemd/system') / unit)
         self.assertFalse((self.root / 'etc/umi-ota-trial.enabled').exists())
+        self.assertTrue((self.root / 'etc/umi-ota-trial.provisioned').is_file())
         self.assertTrue((self.root / 'usr/lib/modules/6.18.18.c1193-trim/modules.dep').is_file())
         self.assertEqual((self.root / 'etc/kernel/postinst.d/zz-umi-uboot-slot').stat().st_mode & 0o777, 0o755)
 

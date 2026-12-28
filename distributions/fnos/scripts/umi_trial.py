@@ -69,7 +69,7 @@ def boot_parameters(text):
     result = {}
     for entry in text.split():
         key, _, value = entry.partition('=')
-        if key in ('umi.policy', 'umi.slot', 'umi.trial'):
+        if key in ('umi.policy', 'umi.slot', 'umi.trial', 'umi.bootargs'):
             if key in result:
                 raise ValueError('duplicate boot parameter')
             result[key] = value
@@ -147,12 +147,24 @@ def finish(directory, root, params, running, healthy):
     """Power loss between writes leaves current bootable and previous intact."""
     with locked(directory):
         SLOTS['recover_pending'](directory, directory / 'kernels', root)
-        current, current_release = read_slot(directory, root, 'current')
         previous_path = directory / 'previous.bin'
         path = directory / 'trial.bin'
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('unexpected trial manifest')
+        try:
+            current, current_release = read_slot(directory, root, 'current')
+        except (FileNotFoundError, ValueError):
+            if 'umi.trial' in params:
+                raise
+            previous, previous_release = read_slot(directory, root, 'previous')
+            if params['umi.slot'] != previous[-32:].hex() or running != previous_release:
+                raise ValueError('recovery boot is not the verified previous slot') from None
+            # Keep previous intact and don't copy an invalid manifest back to it.
+            SLOTS['replace'](directory / 'current.bin', previous)
+            os.replace(path, directory / 'rolled-back.bin')
+            SLOTS['sync_dir'](directory)
+            return 'rolled-back'
         if 'umi.trial' not in params:
-            if path.is_symlink() or not path.is_file():
-                raise ValueError('unexpected trial manifest')
             if params['umi.slot'] == current[-32:].hex() and running == current_release:
                 action = 'confirmed' if current == path.read_bytes() else 'rolled-back'
             elif previous_path.is_file():

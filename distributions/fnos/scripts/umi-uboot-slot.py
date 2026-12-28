@@ -11,7 +11,10 @@ import re
 import runpy
 import shutil
 import subprocess
+import tempfile
 import uuid
+
+import umi_slot_bootargs as bootargs
 
 if "/usr/sbin" not in os.environ.get("PATH", ""):
     os.environ["PATH"] = "/usr/sbin:/sbin:" + os.environ.get("PATH", "")
@@ -125,17 +128,25 @@ def build_lock():
 
 @contextmanager
 def build_workspace():
-    work = Path('/var/tmp/umi-uboot-slot-build')
-    try:
-        if work.exists():
-            shutil.rmtree(work)
-        work.mkdir(mode=0o700)
-        yield work
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix='umi-uboot-slot-', dir='/var/tmp') as directory:
+        yield Path(directory)
 
 
-def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_held=False):
+def trial_config(config):
+    settings = BSP['config_values'](config)
+    for key in ('WATCHDOG', 'WATCHDOG_CORE', 'WATCHDOG_HANDLE_BOOT_ENABLED', 'WATCHDOG_SYSFS', 'EFI_STUB'):
+        if settings.get(key) != 'y':
+            raise ValueError('missing ' + key)
+    if settings.get('QCOM_WDT') not in ('y', 'm'):
+        raise ValueError('Qualcomm watchdog unavailable')
+    if settings.get('WATCHDOG_NOWAYOUT') == 'y':
+        raise ValueError('kernel watchdog cannot be stopped after promotion')
+    if settings.get('MODULE_SIG_FORCE') == 'y':
+        raise ValueError('kernel requires signed Umi modules')
+
+
+def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_held=False,
+          linux_source=REPO, check_root_uuid=None):
     if not re.fullmatch(r'[0-9][0-9A-Za-z.+_-]*-trim', release):
         raise ValueError('unexpected kernel release')
     tree, slot_root = Path(tree), Path(slot_root)
@@ -162,13 +173,15 @@ def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_
         subprocess.run(['update-initramfs', '-c', '-k', release], check=True)
     if not initrd.is_file():
         raise ValueError('missing official initrd')
-    root = root_uuid(slot_root)
+    root = check_root_uuid or root_uuid(slot_root)
+    if trial:
+        trial_config(tree / 'boot' / ('config-' + release))
     with (nullcontext() if lock_held else build_lock()):
         with build_workspace() as work:
             out = work / 'slot'
             out.mkdir()
             report = {'release': release, 'root_uuid': root}
-            report['bsp'] = BSP['build'](REPO, tree, work / 'bsp', release)
+            report['bsp'] = BSP['build'](Path(linux_source), tree, work / 'bsp', release)
             extra = modules / 'extra'
             extra.mkdir(parents=True, exist_ok=True)
             for name in report['bsp']['modules']:
@@ -180,6 +193,7 @@ def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_
                 load_image(vmlinuz), tree, release)
             (out / 'Image').write_bytes(image)
             canonical_dtb(find_reference_dtb(tree, slot_root, dtb), out / 'umi.dtb')
+            bootargs.apply(out / 'umi.dtb', tree / bootargs.CONFIG)
             if trial:
                 runpy.run_path(str(HERE / 'umi_trial.py'))['reserve_page'](out / 'umi.dtb')
             firmware = COMPAT['load_firmware_tree'](tree)
@@ -192,6 +206,9 @@ def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_
             meta = dict(format=1, root_uuid=root, release=release, files=files)
             (out / 'boot.json').write_text(json.dumps(meta, indent=2) + '\n')
             report['files'] = files
+            if check_root_uuid is not None:
+                report['slot_digest'] = PUBLISH['record'](out, root)[-32:].hex()
+                return report
             report['slot'] = str(PUBLISH['publish'](out, slot_root, root, trial=trial))
             return report
 

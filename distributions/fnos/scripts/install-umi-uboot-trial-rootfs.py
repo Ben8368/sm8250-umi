@@ -181,6 +181,10 @@ def install(root, official, slot, bundle, root_uuid):
             raise ValueError(f'unexpected pre-enabled U-Boot OTA unit: {unit}')
         link.symlink_to(Path('/etc/systemd/system') / unit)
 
+    marker = root / 'etc/umi-ota-trial.provisioned'
+    with marker.open('x'):
+        marker.chmod(0o644)
+
     policy['ota'] = 'U-Boot c1193 stable slot with first-boot enrollment and health-gated kernel trials'
     policy['uboot_trial'] = {
         'release': RELEASE,

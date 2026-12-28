@@ -63,7 +63,7 @@ if [[ $profile == efi-* ]]; then
             sed -E '/^umi_efi_(current|previous)=/d' "$here/efi-lab.env"
             if [[ $profile == efi-trial ]]; then
                 printf '\nCFLAGS_umi-slot.o += -DUMI_TRIAL\n' >> cmd/Makefile
-                sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest}/' "$here/efi-slots.env"
+                sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest} umi.bootargs=1/' "$here/efi-slots.env"
                 cat "$here/efi-trial.env"
             else
                 cat "$here/efi-slots.env"

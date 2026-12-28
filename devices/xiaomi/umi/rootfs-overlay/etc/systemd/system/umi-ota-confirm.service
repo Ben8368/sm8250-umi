@@ -1,7 +1,6 @@
 [Unit]
 Description=Confirm the running Umi kernel after fnOS recovers
-After=local-fs.target
-ConditionPathExists=/.umi-boot/trial.bin
+After=local-fs.target umi-ota-enroll.service
 ConditionPathExists=/etc/umi-ota-trial.enabled
 
 [Service]

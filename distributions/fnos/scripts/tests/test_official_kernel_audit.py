@@ -141,19 +141,20 @@ class KernelAuditTests(unittest.TestCase):
 
     def test_load_firmware_uses_verified_archive_snapshot(self):
         compat = runpy.run_path(str(Path(__file__).parents[1] / 'umi_official_compat.py'))
-        archive = self.root / 'firmware.tar'
         files = {'qcom/a650_sqe.fw': b'sqe', 'qcom/a650_gmu.bin': b'gmu',
                  'qcom/sm8250/a650_zap.mbn': b'zap'}
-        with __import__('tarfile').open(archive, 'w') as tar:
-            for name, data in files.items():
-                info = __import__('tarfile').TarInfo(name)
-                info.size = len(data)
-                tar.addfile(info, io.BytesIO(data))
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        loaded = compat['load_firmware'](archive, digest)
-        self.assertEqual(loaded, files)
-        with self.assertRaisesRegex(ValueError, 'unrecognized Umi firmware archive'):
-            compat['load_firmware'](archive, '0' * 64)
+        archive = self.root / 'firmware.tar'
+        for mode in ('w', 'w:gz'):
+            with self.subTest(mode=mode):
+                with __import__('tarfile').open(archive, mode) as tar:
+                    for name, data in files.items():
+                        info = __import__('tarfile').TarInfo(name)
+                        info.size = len(data)
+                        tar.addfile(info, io.BytesIO(data))
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                self.assertEqual(compat['load_firmware'](archive, digest), files)
+                with self.assertRaisesRegex(ValueError, 'unrecognized Umi firmware archive'):
+                    compat['load_firmware'](archive, '0' * 64)
 
     def test_package_inventory_without_dpkg_query(self):
         inventory = runpy.run_path(str(Path(__file__).parents[1] / 'build-umi-official.py'))[

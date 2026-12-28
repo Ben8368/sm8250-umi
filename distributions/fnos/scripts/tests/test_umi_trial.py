@@ -24,6 +24,9 @@ class TrialTests(unittest.TestCase):
             cls.t = umi_ota_trial.trial
 
     def setUp(self):
+        publisher = patch.object(self.ota.status, 'show')
+        publisher.start()
+        self.addCleanup(publisher.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         base = Path(temp.name)
@@ -94,6 +97,15 @@ class TrialTests(unittest.TestCase):
         self.assertEqual((self.dir / 'current.bin').read_bytes(), self.original)
         self.assertEqual((self.dir / 'rolled-back.bin').read_bytes(), self.pending)
         self.assertFalse((self.dir / 'trial.bin').exists())
+
+    def test_cold_fallback_recovers_previous_even_when_current_is_corrupt(self):
+        (self.dir / 'previous.bin').write_bytes(self.original)
+        (self.dir / 'current.bin').write_bytes(b'corrupt')
+        self.params = self.t.boot_parameters(f'umi.policy=trial1 umi.slot={self.stable.name}')
+        self.assertEqual(self.finish(False, '1-trim'), 'rolled-back')
+        self.assertEqual((self.dir / 'current.bin').read_bytes(), self.original)
+        self.assertEqual((self.dir / 'previous.bin').read_bytes(), self.original)
+        self.assertEqual((self.dir / 'rolled-back.bin').read_bytes(), self.pending)
 
     def test_success(self):
         self.assertEqual(self.finish(), 'confirmed')
@@ -245,6 +257,7 @@ class TrialTests(unittest.TestCase):
     def test_postinst_queue(self):
         q = self.dir / 'requested'
         with patch.multiple(self.ota, DIR=self.dir, QUEUE=q), \
+                patch.object(self.ota.health, 'snapshot', return_value={'/vol1': 'btrfs'}), \
                 patch.dict(self.ota.SLOT, root_uuid=lambda directory: self.root):
             with self.assertRaises(ValueError):
                 self.ota.queue('2-trim')
@@ -258,6 +271,8 @@ class TrialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.ota.queue(version)
             self.assertEqual(q.read_text(), '2-trim')
+            self.assertEqual(json.loads((self.dir / 'requested-volumes.json').read_text()),
+                             {'/vol1': 'btrfs'})
 
     def test_postinst_abort_cancels_only_matching_release(self):
         q = self.dir / 'requested'

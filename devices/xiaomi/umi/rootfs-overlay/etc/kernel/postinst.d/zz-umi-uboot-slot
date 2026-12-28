@@ -22,5 +22,9 @@ if [ -f /etc/umi-ota-trial.enabled ]; then
     exec /usr/bin/python3 /usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py \
         queue "$version" >>/var/log/umi-uboot-slot.log 2>&1
 fi
+if [ -f /etc/umi-ota-trial.provisioned ]; then
+    echo 'Umi kernel trial enrollment has not succeeded' >>/var/log/umi-uboot-slot.log
+    exit 1
+fi
 exec /usr/local/sbin/umi-uboot-slot build "$version" \
     --report "/var/log/umi-uboot-slot-$version.json" >>/var/log/umi-uboot-slot.log 2>&1

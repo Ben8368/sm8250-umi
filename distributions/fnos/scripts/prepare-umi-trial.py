@@ -21,7 +21,9 @@ def project_files():
     yield bsp.PON_PATCH
     yield BOARD / 'kernel/drivers/boot/umi-trial-memory.c'
     for name in ('umi-uboot-slot', 'umi_uboot_initrd', 'umi_official_compat',
-                 'umi_trial', 'umi_ota_trial', 'official_c1193_bsp'):
+                 'umi_trial', 'umi_ota_trial', 'umi_ota_health', 'umi_ota_status',
+                 'umi_ota_preflight', 'umi_slot_bootargs',
+                 'official_c1193_bsp'):
         yield SCRIPTS / (name + '.py')
     for name in ('source_layout.py', 'apply_adc5_fix.py'):
         yield bsp.DISPLAY90 / 'tools' / name
@@ -59,7 +61,8 @@ def prepare(linux, output):
     for name in ('etc/kernel/postinst.d/zz-umi-uboot-slot',
                  'etc/systemd/system/umi-ota-enroll.service',
                  'etc/systemd/system/umi-ota-confirm.service',
-                 'etc/systemd/system/umi-ota-stage.service'):
+                 'etc/systemd/system/umi-ota-stage.service',
+                 'usr/trim/nginx/conf/conf.d/umi-ota-status.conf'):
         install(OVERLAY / name, output / name, 'postinst.d' in name)
     manifest = []
     for entry in sorted(output.rglob('*')):

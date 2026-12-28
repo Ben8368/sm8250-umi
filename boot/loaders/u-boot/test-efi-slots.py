@@ -26,6 +26,10 @@ def synthetic_slots(out):
         source = out / name
         source.mkdir()
         files['initramfs'] = version
+        args = 'xiaomi,umi-bootargs = "loglevel=4 consoleblank=30";' if name == 'current' else ''
+        files['umi.dtb'] = subprocess.check_output(
+            ['dtc', '-I', 'dts', '-O', 'dtb'],
+            input=f'/dts-v1/; / {{ chosen {{ {args} }}; }};'.encode())
         for file, value in files.items():
             (source / file).write_bytes(value)
             meta['files'][file] = {'sha256': sha256(value).hexdigest(), 'size': len(value)}
@@ -93,12 +97,15 @@ def check(sandbox, out, case, expected, root, real):
                      f"{'11000000' if real else '3000000'} ")
         if not handoffs[0].startswith(arguments) or f'root=UUID={root}' not in handoffs[0].split():
             raise ValueError(f'wrong EFI inputs for {case}, see {path}')
+        if not real and ('consoleblank=30' in handoffs[0].split()) != (
+                (expected / 'initramfs').read_bytes() == b'second'):
+            raise ValueError(f'wrong slot-specific arguments for {case}, see {path}')
     print(f'{case} OK', flush=True)
 
 
 RECOVER = ('missing-record', 'bad-record', 'bad-Image', 'bad-initramfs', 'bad-umi.dtb',
            'wrong-size')
-FALLBACK = RECOVER + ('wrong-root', 'both-bad', 'no-previous', 'duplicate')
+FALLBACK = RECOVER + ('wrong-root', 'both-bad', 'no-previous', 'duplicate', 'bad-args')
 
 
 @contextmanager
@@ -153,11 +160,24 @@ def run(sandbox, out, current=None, previous=None):
     for case, expected in [('efi-success', new), ('efi-failure', new), ('manual-current', new),
                            ('manual-previous', old), ('scan-failure', None)]:
         check(sandbox, out, case, expected, root, real)
-    for case in FALLBACK:
+    for case in FALLBACK[:-1]:
         fsid = str(uuid.uuid4()) if case == 'wrong-root' else root
         with damaged(case, target, new, old):
             make_disk(out, volume, fsid, size, case == 'duplicate')
         check(sandbox, out, case, old if case in RECOVER else None, root, real)
+    if not real:
+        # A prohibited argument must fail even when the DTB digest is valid.
+        dtb = current / 'umi.dtb'
+        subprocess.run(['fdtput', '-ts', dtb, '/chosen', 'xiaomi,umi-bootargs', 'root=/dev/other'],
+                       check=True)
+        meta = json.loads((current / 'boot.json').read_text())
+        meta['files']['umi.dtb'] = {'sha256': sha256(dtb.read_bytes()).hexdigest(),
+                                    'size': dtb.stat().st_size}
+        (current / 'boot.json').write_text(json.dumps(meta))
+        publish(previous, target, root)
+        publish(current, target, root)
+        make_disk(out, volume, root, size, False)
+        check(sandbox, out, 'bad-args', old, root, real)
 
 
 if __name__ == '__main__':
