@@ -24,6 +24,33 @@ STATES = {
     'confirmed': 'Kernel trial confirmed',
     'cancelled': 'Kernel update cancelled',
 }
+REQUEST_DIAGNOSTICS = {'request-missing', 'request-page-unavailable'}
+SLOT_DIAGNOSTICS = {'slot-rejected', 'payload-rejected', 'watchdog-rejected',
+                    'handoff-started', 'efi-returned'}
+MANIFEST_SIZE = 8 + 36 + 3 * (4 + 32) + 32
+
+
+def boot_diagnostic(cmdline, manifest):
+    values = [arg.partition('=')[2] for arg in cmdline.split()
+              if arg.startswith('umi.bootdiag=')]
+    if len(values) != 1:
+        return None
+    phase, dot, digest = values[0].partition('.')
+    if phase in REQUEST_DIAGNOSTICS and not dot:
+        return phase
+    if phase in SLOT_DIAGNOSTICS and dot and len(manifest) == MANIFEST_SIZE:
+        if digest == manifest[-32:].hex():
+            return phase
+    return None
+
+
+def rollback_diagnostic(directory, cmdline=Path('/proc/cmdline')):
+    try:
+        with (directory / 'rolled-back.bin').open('rb') as record:
+            return boot_diagnostic(cmdline.read_text(), record.read(MANIFEST_SIZE + 1))
+    except OSError as error:
+        print(f'could not read rollback diagnostic: {error}', flush=True)
+        return None
 
 
 def read(directory):
@@ -41,9 +68,14 @@ def refresh(directory, report_path):
             for state in ('confirmed', 'rolled-back'):
                 path = directory / (state + '.bin')
                 if path.is_file() and path.read_bytes()[-32:].hex() == slot:
-                    if read(directory).get('state') in ('cancelled', 'enrollment-failed'):
+                    current = read(directory)
+                    if current['state'] in ('cancelled', 'enrollment-failed'):
                         break
-                    publish(directory, state, report['release'])
+                    if current['state'] == state and current.get('candidate') == report['release']:
+                        publish(directory)
+                    else:
+                        # A later stable boot cannot explain a historical rollback.
+                        publish(directory, state, report['release'])
                     return
     except (OSError, ValueError, KeyError) as error:
         print(f'could not reconcile OTA status: {error}', flush=True)
@@ -76,12 +108,15 @@ def show(status, page):
             temporary.unlink(missing_ok=True)
 
 
-def publish(directory, state=None, release=None, *, page=PAGE):
+def publish(directory, state=None, release=None, *, diagnostic=None, page=PAGE):
     try:
         if state is None:
             status = read(directory)
         else:
             status = {'state': state, 'candidate': release, 'running_kernel': platform.release()}
+            if state == 'rolled-back' and diagnostic:
+                status['boot_diagnostic'] = diagnostic
+                print(f'U-Boot trial diagnostic: {diagnostic}', flush=True)
             trial.SLOTS['replace'](directory / 'ota-status.json', json.dumps(status).encode())
             print(STATES[state], flush=True)
         show(status, page)

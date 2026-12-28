@@ -288,19 +288,26 @@ class TrialTests(unittest.TestCase):
         env = dict(line.split('=', 1) for line in (BOOT / 'efi-trial.env').read_text().splitlines())
         script = '''
         run() { eval "${!1}"; }
-        umi_slot() { [[ $failure != missing ]]; }
+        umi_slot() {
+            if [[ $1 = note ]]; then echo "$2"; return 0; fi
+            [[ $failure != missing ]]
+        }
         wdt() { [[ $failure != watchdog ]]; }
         reset() { echo reset; }
         setenv() { shift; echo "$*"; }
         umi_check='[[ $failure != corrupt ]]'
         umi_stable='echo stable'
-        umi_efi_start='echo trial'
+        umi_efi_start='echo trial; [[ $failure != efi ]]'
         run umi_auto
         '''
-        for failure in ['missing', 'watchdog', 'corrupt', 'none']:
+        for failure, expected in {
+            'missing': ['stable'],
+            'watchdog': ['watchdog-rejected', 'stable'],
+            'corrupt': ['payload-rejected', 'stable'],
+            'none': ['handoff-started', 'trial', 'efi-returned', 'reset'],
+            'efi': ['handoff-started', 'trial', 'efi-returned', 'reset'],
+        }.items():
             result = subprocess.check_output(['bash', '-c', script], text=True,
                                              env=dict(os.environ, **env, failure=failure))
-            if failure == 'none':
-                self.assertEqual(result.strip().splitlines()[-2:], ['trial', 'reset'])
-            else:
-                self.assertEqual(result.strip(), 'stable')
+            self.assertEqual([line for line in result.splitlines() if 'umi.trial=' not in line],
+                             expected)

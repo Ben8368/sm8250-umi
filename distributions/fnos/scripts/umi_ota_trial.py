@@ -255,7 +255,8 @@ def confirm():
         result = trial.finish(DIR, root, params, active, False)
         if trial_release and QUEUE.is_file() and QUEUE.read_text() == trial_release:
             cancel(trial_release)
-        status.publish(DIR, result, trial_release)
+        diagnostic = status.rollback_diagnostic(DIR) if result == 'rolled-back' else None
+        status.publish(DIR, result, trial_release, diagnostic=diagnostic)
         print(result)
         return
     installed(trial.release_name(active))

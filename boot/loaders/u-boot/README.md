@@ -200,6 +200,15 @@ python3 distributions/fnos/scripts/prepare-umi-trial.py LINUX_SOURCE NEW_PRIVATE
 `journalctl -u umi-ota-stage -u umi-ota-confirm` 对应的单元日志及
 `/var/log/umi-uboot-slot.log`。
 
+支持启动诊断的 Boot 会在回退后传递 `umi.bootdiag`。配套 OTA 工具记录
+`boot_diagnostic` 到命令行状态及确认服务日志。它区分请求缺失、预留页不可读、
+槽清单被拒、载荷校验失败、看门狗未能启动，以及已经发起 EFI 交接或 EFI 返回。
+交接标记只存放在原预留 RAM 页内，由下次启动一次性读取。断电或复位清除 RAM 时，
+该标记可能丢失。看到“请求缺失”时只能判定本次启动未读到有效请求或交接标记。
+“已经发起 EFI 交接”不能证明 Linux 已执行，也不能确定复位原因。
+诊断不参与选槽，U-Boot 仍不写 UFS。可信的候选相关诊断须匹配该次回退槽的摘要。
+旧 Boot 可与新 OTA 工具一起使用，但不会提供这些阶段信息。
+
 支持槽位启动参数的固件会在内核命令行报告 `umi.bootargs=1`。将需要覆盖的参数写入
 `/etc/umi-ota-bootargs` 后，后续候选会将参数写入自己的 DTB 并纳入槽位校验。
 允许 `loglevel=0..8`、最多五位十进制的 `consoleblank` 和最多两位十进制的 `rootdelay`。

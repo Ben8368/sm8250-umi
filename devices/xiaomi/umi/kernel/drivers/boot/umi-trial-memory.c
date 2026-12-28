@@ -18,6 +18,9 @@
 #define UMI_TRIAL_ADDRESS 0xb03fe000ULL
 #define UMI_TRIAL_PAGE_SIZE SZ_4K
 #define UMI_TRIAL_REQUEST_SIZE 40
+/* Invalidate U-Boot's previous diagnostic before publishing a fresh request. */
+#define UMI_TRACE_OFFSET 64
+#define UMI_TRACE_MAGIC_SIZE 8
 
 static const u8 request_magic[8] = { 'U', 'M', 'I', 'T', 'R', 'Y', '0', '1' };
 static void *request_page;
@@ -70,11 +73,12 @@ static ssize_t umi_trial_write(struct file *file, const char __user *buffer,
 		goto out;
 	}
 	/* Publish the digest first and the commit marker last. */
+	memset(request_page + UMI_TRACE_OFFSET, 0, UMI_TRACE_MAGIC_SIZE);
 	memset(request_page, 0, sizeof(request_magic));
 	memcpy(request_page + sizeof(request_magic),
 	       request + sizeof(request_magic),
 	       sizeof(request) - sizeof(request_magic));
-	persist_request_range(sizeof(request));
+	persist_request_range(UMI_TRACE_OFFSET + UMI_TRACE_MAGIC_SIZE);
 	memcpy(request_page, request_magic, sizeof(request_magic));
 	persist_request_range(sizeof(request_magic));
 out:

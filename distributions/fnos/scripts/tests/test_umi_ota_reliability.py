@@ -168,6 +168,37 @@ class TrialReliabilityTests(unittest.TestCase):
                 status.refresh(root, report)
             self.assertEqual(status.read(root)['state'], 'confirmed')
 
+    def test_boot_diagnostic_requires_one_known_stage_and_matching_candidate(self):
+        digest = bytes(range(32))
+        manifest = b'\0' * (status.MANIFEST_SIZE - 32) + digest
+        header = 'rootwait umi.bootdiag='
+        for stage in status.SLOT_DIAGNOSTICS:
+            value = header + stage + '.' + digest.hex()
+            self.assertEqual(status.boot_diagnostic(value, manifest), stage)
+            self.assertIsNone(status.boot_diagnostic(value, manifest[:-1]))
+            self.assertIsNone(status.boot_diagnostic(value + '0', manifest))
+            self.assertIsNone(status.boot_diagnostic(value + ' ' + value, manifest))
+        self.assertEqual(status.boot_diagnostic(header + 'request-missing', b''),
+                         'request-missing')
+        self.assertIsNone(status.boot_diagnostic(header + 'watchdog-reset', manifest))
+        self.assertIsNone(status.boot_diagnostic(header + 'request-missing.extra', manifest))
+
+    def test_status_refresh_preserves_recorded_rollback_diagnostic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digest = bytes(range(32))
+            (root / 'rolled-back.bin').write_bytes(b'\0' * (status.MANIFEST_SIZE - 32) + digest)
+            report = root / 'trial.json'
+            report.write_text(json.dumps({'slot': digest.hex(), 'release': '2-trim'}))
+            with patch.object(status, 'show'):
+                status.publish(root, 'rolled-back', '2-trim', diagnostic='efi-returned')
+                status.refresh(root, report)
+                self.assertEqual(status.read(root)['boot_diagnostic'], 'efi-returned')
+                status.publish(root, 'armed', '2-trim')
+                status.refresh(root, report)
+                self.assertEqual(status.read(root)['state'], 'rolled-back')
+                self.assertNotIn('boot_diagnostic', status.read(root))
+
     def test_offline_approval_requires_exact_running_candidate_inputs(self):
         release = '2-trim'
         with tempfile.TemporaryDirectory() as directory:
