@@ -51,7 +51,7 @@
 
 ### 需要更换 Umi 内核时
 
-U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子记录新 release；重启停止阶段验证 dpkg 与 ABI、构建槽并暂存 `trial.bin`，Linux 通过 `umi-trial-memory.ko` 写入带候选摘要的一次性请求，U-Boot 读取并清除请求后启动候选。fnOS 核对实际 release、槽、模块、服务和 WebUI 后才提升 current，失败则保留原 current。普通更新文件写入 userdata 的 Btrfs 槽，无需重刷 Android `boot`。全清镜像已实测官方网页安装、postinst 自动入队及关机暂存。首次自动重启仍回退到 c1193，人工重新入队才确认 c1275。无人干预的成功切换、冷启动、断电恢复及试启动回退的复位原因尚待验证。细节见[真机记录](evidence/uboot-ota-reliability-20261228.md)、[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
+U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 自动入队；重启停止阶段验证软件包与 ABI、构建候选并写入一次性请求，U-Boot 消费后启动候选。fnOS 检查实际内核和槽、核心服务、WebUI 及预期数据卷，健康后才提升 current。候选写入 userdata 的 Btrfs 槽，更新时无需重刷 Android `boot`。[新装系统实测](evidence/uboot-webui-ota-autonomous-20261228.md)中，官方 WebUI 将 1.2.1011/c1193 更新为 1.2.1202，在首次自动重启确认 c1275，更新环境未挂载数据卷。[较早带卷试验](evidence/uboot-ota-reliability-20261228.md)首次自动重启回退，人工重试后通过。第二个官方版本、带卷自动切换、冷启动和断电恢复仍待验。见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
 
 实验性 EDK2 路径可将内核和 initramfs 封装进 Boot 镜像，无需独立 ESP。
 内核变更时须在主机重建匹配的固件并生成[候选镜像](../../boot/loaders/edk2/README.md#boot-contained-fnos-candidate)。
