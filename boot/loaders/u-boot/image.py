@@ -79,7 +79,52 @@ def check_tree():
     require([prop(fb, key, "u") for key in ("width", "height")] == ["1080", "2340"], fb)
 
 
-def check_payload(payload, persistent_env=None):
+def check_touch_tree():
+    fb = prop("/__symbols__", "framebuffer")
+    require(prop(fb, "rot", "u") == "3", "landscape console rotation")
+
+    touch = prop("/__symbols__", "touchscreen")
+    require(prop(touch, "compatible") == "st,fts", "touch controller binding")
+    require(prop(touch, "reg", "x") == "49", "touch I2C address")
+    bus = touch.rsplit("/", 1)[0]
+    require(prop(bus, "status") == "okay", "touch I2C bus")
+    require(prop(bus, "compatible").split() == ["xiaomi,umi-touch-i2c-gpio", "qcom,geni-i2c"],
+            "U-Boot GPIO I2C and Linux GENI binding")
+    tlmm = prop("/soc@0/pinctrl@f100000", "phandle", "u")
+    require(prop(bus, "sda-gpios", "u").split() == [tlmm, "36", "0"], "touch SDA")
+    require(prop(bus, "scl-gpios", "u").split() == [tlmm, "37", "0"], "touch SCL")
+    require(prop(bus, "pinctrl-names").split() == ["default", "u-boot-gpio"],
+            "touch I2C pinctrl")
+    require(prop(touch, "reset-gpios", "u").split() == [tlmm, "38", "1"], "touch reset")
+    require(prop(touch, "irq-gpios", "u").split() == [tlmm, "39", "1"], "touch IRQ")
+    boost = prop("/regulator-touch-boost", "phandle", "u")
+    require(prop(touch, "boost-supply", "u") == boost, "touch boost supply")
+    pm8150b_gpio = "/soc@0/spmi@c440000/pmic@2/gpio@c000"
+    require("qcom,pm8150b-gpio" in prop(pm8150b_gpio, "compatible").split(), "touch boost PMIC")
+    require(prop("/regulator-touch-boost", "gpio", "u").split() ==
+            [prop(pm8150b_gpio, "phandle", "u"), "5", "0"], "touch boost GPIO")
+
+    for key in ("pon_pwrkey", "pon_resin"):
+        require(prop(prop("/__symbols__", key), "status") == "okay", key)
+    keys = "/gpio-keys"
+    vol_up = keys + "/vol_up"
+    pinctrl = prop("/__symbols__", "vol_up_n")
+    pmic_gpio = prop(pinctrl.rsplit("/", 1)[0], "phandle", "u")
+    require(prop(vol_up, "linux,code", "u") == "115", "volume up key code")
+    require(prop(vol_up, "gpios", "u").split() == [pmic_gpio, "6", "1"], "volume up GPIO")
+    require(prop(keys, "pinctrl-0", "u") == prop(pinctrl, "phandle", "u"), "volume up pinctrl")
+    require(prop(pinctrl, "pins") == "gpio6" and prop(pinctrl, "power-source", "u") == "1",
+            "volume up pin supply")
+    require(prop(pinctrl, "bias-pull-up") == "", "volume up bias")
+
+    dwc3 = prop("/__symbols__", "usb_1_dwc3")
+    require(prop(dwc3.rsplit("/", 1)[0], "dr_mode") == "host", "U-Boot USB role")
+    require(prop(dwc3, "dr_mode") == "otg", "Linux USB role")
+    vbus = prop(prop("/__symbols__", "pm8150b_vbus"), "phandle", "u")
+    require(prop(dwc3, "vbus-supply", "u") == vbus, "USB VBUS supply")
+
+
+def check_payload(payload, persistent_env=None, touch=False):
     require(payload[56:60] == b"ARM\x64", "missing ARM64 Image header")
     if persistent_env:
         env = [line for line in persistent_env.read_bytes().splitlines()
@@ -89,6 +134,11 @@ def check_payload(payload, persistent_env=None):
         require(commands in ([b"bootcmd=run serial_gadget; run umi_efi_persist"],
                              [b"bootcmd=run umi_scan && run umi_auto; run serial_gadget"])
                 and b"bootdelay=3" in env, "wrong persistent startup")
+        return
+    if touch:
+        env = Path(__file__).with_name("efi-touch.env").read_bytes().splitlines()
+        env = [b"bootdelay=-2", *(line for line in env if not line.startswith(b"#"))]
+        require(b"\0".join(env) + b"\0" in payload, "unexpected touch menu environment")
         return
     env = Path(__file__).with_name("umi.env").read_bytes().splitlines()
     require(b"\0".join(env) + b"\0" in payload, "unexpected compiled environment")
@@ -102,7 +152,9 @@ def main():
     parser.add_argument("packer")
     parser.add_argument("donor", type=Path)
     parser.add_argument("--pack", action="store_true")
-    parser.add_argument("--persistent-env", type=Path)
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--persistent-env", type=Path)
+    profile.add_argument("--touch", action="store_true")
     args = parser.parse_args()
     tools = runpy.run_path(args.packer)
     header, _, _, donor_tree = tools["split_boot"](args.donor.read_bytes())
@@ -111,8 +163,10 @@ def main():
         return
     check_tree()
     check_ufs()
+    if args.touch:
+        check_touch_tree()
     payload = Path("src/u-boot-nodtb.bin").read_bytes()
-    check_payload(payload, args.persistent_env)
+    check_payload(payload, args.persistent_env, args.touch)
     tree = Path("umi.dtb").read_bytes()
     # ABL v2 expects both gzip streams. No OS or donor initramfs is included.
     kernel = gzip.compress(payload, mtime=0)

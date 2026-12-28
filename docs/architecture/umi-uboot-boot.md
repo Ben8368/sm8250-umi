@@ -23,6 +23,9 @@ EFI Secure Boot、认证变量与完整规范符合性均未验收。
 
 ## 标准 EFI 目标
 
+`efi-media` 提供手动检查和选择标准 EFI 启动项的入口。构建与真机步骤见
+[标准 EFI 介质](../../boot/loaders/u-boot/README.md#标准-efi-介质)。
+
 - 保留 AArch64 PE/COFF EFI 应用与 Linux EFI Stub 的加载、启动和返回接口。
   为文件加载提供正确的设备路径及 Simple File System 协议。
 - 验证 BootOrder、BootNext、Boot#### 和跨重启变量存储，设计变量更新的
