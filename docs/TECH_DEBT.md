@@ -22,6 +22,7 @@
 | `distributions/fnos/scripts/tests/test_native_rootfs.py` | fnOS 维护者 | 继续扩展服务策略覆盖时拆分 RootFS staging 与服务策略夹具 |
 | `distributions/fnos/scripts/tests/test_native_usb.py` | Umi 维护者 | 继续扩展 USB 网络覆盖时拆分接口生命周期与 DHCP 策略测试 |
 | `distributions/fnos/scripts/tests/test_official_kernel_audit.py` | fnOS 维护者 | 后续扩展审计覆盖时拆分包夹具与转换兼容性测试 |
+| `distributions/fnos/scripts/tests/test_umi_trial.py` | fnOS 维护者 | 后续扩展时拆分槽位恢复与 postinst 夹具 |
 | `distributions/fnos/scripts/umi-ota.py` | fnOS 维护者 | OTA 策略变更时拆分检查与执行，并保持安装入口 |
 | `distributions/fnos/scripts/umi_official_compat.py` | fnOS 维护者 | 兼容处理扩展时拆分 Image、固件和 initramfs 策略 |
 | `distributions/fnos/scripts/umi_ota_trial.py` | fnOS 维护者 | OTA 试启动稳定后拆分队列、暂存与确认路径 |

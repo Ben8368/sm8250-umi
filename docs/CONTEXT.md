@@ -1,6 +1,6 @@
 # 当前上下文
 
-核对日期：2026-12-27
+核对日期：2026-12-28
 
 本文只维护全局阶段与近期优先级；其余事实见 [GOVERNANCE](GOVERNANCE.md) 指向的权威位置。
 
@@ -14,6 +14,6 @@
 
 ## 近期优先级
 
-1. [WP-13](implementation-plan.md)：[c1193→c1275 OTA](xiaomi-umi/evidence/fnos-ota-c1193-c1275-20261226.md) 已记录内核安装、U-Boot 暖重启暂存与确认；2026-12-27 全清重刷后设备首启为 c1193，重刷后的槽位清单尚未复核。全新镜像首启、自动关机暂存、冷启动和断电恢复待验。
+1. [WP-13](implementation-plan.md)：[全新系统 WebUI OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md) 首次自动启动并确认 c1275。下一步验证带卷首轮自动切换、冷启动与断电恢复。
 2. [WP-04/WP-12](implementation-plan.md)：[主备 GPT 与 RAM EFI 交接](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)已验；物理 ESP、持久安装与平台独占待验。
 3. [WP-09/WP-10](implementation-plan.md)：[WebDAV 修复](known-issues.md)已复验；新镜像冷启动、认证文件访问、FTPS 和 Docker 待验。

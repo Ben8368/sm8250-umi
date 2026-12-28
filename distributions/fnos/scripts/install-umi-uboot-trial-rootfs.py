@@ -23,6 +23,8 @@ PACKAGES = {
 TRIAL_PATH = 'usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py'
 EXECUTABLE_FILES = frozenset({'etc/kernel/postinst.d/zz-umi-uboot-slot'})
 UNITS = ('umi-ota-enroll.service', 'umi-ota-stage.service', 'umi-ota-confirm.service')
+SOCKET = 'umi-ota-status.socket'
+SOCKET_SERVICE = 'umi-ota-status@.service'
 KERNEL_BOOT_PREFIXES = ('config-', 'vmlinuz-', 'initrd.img-')
 BOOT_FILES = (f'config-{RELEASE}', f'vmlinuz-{RELEASE}', f'initrd.img-{RELEASE}')
 
@@ -52,7 +54,7 @@ def verify_bundle(bundle):
     if sums.is_symlink() or not sums.is_file():
         raise ValueError('trial tools bundle has no SHA256SUMS')
     for line in sums.read_text(encoding='ascii').splitlines():
-        match = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_./+-]+)', line)
+        match = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_./+@-]+)', line)
         if not match:
             raise ValueError('malformed trial tools manifest')
         relative = Path(match.group(2))
@@ -61,7 +63,7 @@ def verify_bundle(bundle):
         path = base / relative
         if path.is_symlink() or not path.is_file() or sha(path) != match.group(1):
             raise ValueError(f'trial tools manifest mismatch: {relative}')
-    for unit in UNITS:
+    for unit in (*UNITS, SOCKET, SOCKET_SERVICE):
         path = base / 'etc/systemd/system' / unit
         if path.is_symlink() or not path.is_file():
             raise ValueError(f'missing U-Boot OTA unit: {unit}')
@@ -173,13 +175,18 @@ def install(root, official, slot, bundle, root_uuid):
             any((slot_root / name).exists() for name in ('previous.bin', 'trial.bin', 'requested'))):
         raise ValueError('fresh U-Boot slot inventory is not c1193-only')
 
-    wants = root / 'etc/systemd/system/multi-user.target.wants'
-    wants.mkdir(parents=True, exist_ok=True)
-    for unit in UNITS:
-        link = wants / unit
-        if link.exists() or link.is_symlink():
-            raise ValueError(f'unexpected pre-enabled U-Boot OTA unit: {unit}')
-        link.symlink_to(Path('/etc/systemd/system') / unit)
+    for target, units in (('multi-user', UNITS), ('sockets', (SOCKET,))):
+        wants = root / f'etc/systemd/system/{target}.target.wants'
+        wants.mkdir(parents=True, exist_ok=True)
+        for unit in units:
+            link = wants / unit
+            if link.exists() or link.is_symlink():
+                raise ValueError(f'unexpected pre-enabled U-Boot OTA unit: {unit}')
+            link.symlink_to(Path('/etc/systemd/system') / unit)
+
+    marker = root / 'etc/umi-ota-trial.provisioned'
+    with marker.open('x'):
+        marker.chmod(0o644)
 
     policy['ota'] = 'U-Boot c1193 stable slot with first-boot enrollment and health-gated kernel trials'
     policy['uboot_trial'] = {
@@ -194,7 +201,7 @@ def install(root, official, slot, bundle, root_uuid):
         'trimfs_sha256': audit['trimfs_sha256'], 'slot_digest': policy['uboot_trial']['slot_digest'],
         'module_tree_sha256': sha(installed_modules / 'modules.dep'),
         'initial_kernel_slots': [policy['uboot_trial']['slot_digest']],
-        'enabled_units': list(UNITS),
+        'enabled_units': [*UNITS, SOCKET],
     }
     output = root / 'etc/umi-build/uboot-trial-image.json'
     output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

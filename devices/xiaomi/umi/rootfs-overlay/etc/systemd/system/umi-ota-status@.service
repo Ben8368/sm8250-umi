@@ -1,0 +1,13 @@
+[Unit]
+Description=Serve Umi OTA status for one connection
+
+[Service]
+ExecStart=/usr/bin/python3 -B /usr/lib/umi/distributions/fnos/scripts/umi_ota_status_http.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RuntimeMaxSec=6s

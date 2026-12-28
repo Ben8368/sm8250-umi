@@ -5,44 +5,130 @@
 #include <fs.h>
 #include <btrfs.h>
 #include <hexdump.h>
+#include <mapmem.h>
 #include <part.h>
 #include <asm/unaligned.h>
+#include <linux/libfdt.h>
 #include <linux/sizes.h>
 #include <u-boot/sha256.h>
 #ifdef UMI_TRIAL
 #include <cpu_func.h>
 #include <asm/global_data.h>
-#include <linux/libfdt.h>
-#include <mapmem.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
-/* A lost warm-reset request must select current. Never write a UFS block. */
-static int take_request(u8 *wanted)
+#define UMI_TRIAL_ADDR 0xb03fe000UL
+/* Separate from the 40-byte request. The Linux writer clears this on re-arm. */
+#define UMI_TRACE_OFFSET 64
+#define UMI_TRACE_LEN (8 + SHA256_SUM_LEN + 1)
+#define UMI_TRACE_MAGIC "UMIDIA01"
+
+static u8 trial_digest[SHA256_SUM_LEN];
+static bool have_trial_digest;
+
+static void trial_diagnostic(const char *phase, bool log)
+{
+	char value[112];
+	int len;
+
+	len = snprintf(value, sizeof(value), "umi.bootdiag=%s", phase);
+	if (have_trial_digest) {
+		value[len++] = '.';
+		*bin2hex(value + len, trial_digest, sizeof(trial_digest)) = '\0';
+	}
+	if (log)
+		printf("Umi: %s\n", value);
+	env_set("umi_trial_diag", value);
+}
+
+static u8 *trial_page(void)
 {
 	const char *path = "/reserved-memory/umi-trial@b03fe000";
 	const fdt32_t *reg;
-	const ulong addr = 0xb03fe000;
 	int node, len;
-	u8 *page;
 
 	node = fdt_path_offset(gd->fdt_blob, path);
 	if (node < 0 || fdt_node_check_compatible(gd->fdt_blob, node, "xiaomi,umi-trial"))
-		return -1;
+		return NULL;
 	reg = fdt_getprop(gd->fdt_blob, node, "reg", &len);
-	if (!reg || len != 16 || reg[0] || fdt32_to_cpu(reg[1]) != addr ||
+	if (!reg || len != 16 || reg[0] || fdt32_to_cpu(reg[1]) != UMI_TRIAL_ADDR ||
 	    reg[2] || fdt32_to_cpu(reg[3]) != SZ_4K)
+		return NULL;
+	return map_sysmem(UMI_TRIAL_ADDR, SZ_4K);
+}
+
+static void sync_trial_page(void)
+{
+	flush_dcache_range(UMI_TRIAL_ADDR, UMI_TRIAL_ADDR + SZ_4K);
+}
+
+/* Diagnostics never authorize a boot. Only the one-shot request does. */
+static int take_request(void)
+{
+	u8 *page = trial_page(), *trace;
+	char event;
+
+	have_trial_digest = false;
+	if (!page) {
+		trial_diagnostic("request-page-unavailable", true);
 		return -1;
-	page = map_sysmem(addr, SZ_4K);
+	}
+	trace = page + UMI_TRACE_OFFSET;
 	if (memcmp(page, "UMITRY01", 8)) {
+		event = trace[UMI_TRACE_LEN - 1];
+		if (!memcmp(trace, UMI_TRACE_MAGIC, 8) && (event == 'H' || event == 'R')) {
+			memcpy(trial_digest, trace + 8, sizeof(trial_digest));
+			have_trial_digest = true;
+			memset(trace, 0, UMI_TRACE_LEN);
+			sync_trial_page();
+			trial_diagnostic(event == 'H' ? "handoff-started" : "efi-returned", true);
+		} else {
+			trial_diagnostic("request-missing", true);
+		}
 		unmap_sysmem(page);
 		return -1;
 	}
-	memcpy(wanted, page + 8, SHA256_SUM_LEN);
+	memcpy(trial_digest, page + 8, sizeof(trial_digest));
+	have_trial_digest = true;
 	memset(page, 0, 8 + SHA256_SUM_LEN);
-	flush_dcache_range(addr, addr + SZ_4K);
+	memset(trace, 0, UMI_TRACE_LEN);
+	sync_trial_page();
 	unmap_sysmem(page);
 	return 0;
+}
+
+static int note_trial(const char *phase)
+{
+	u8 *page, *trace;
+
+	if (!have_trial_digest)
+		return CMD_RET_FAILURE;
+	if (!strcmp(phase, "payload-rejected") || !strcmp(phase, "watchdog-rejected")) {
+		trial_diagnostic(phase, true);
+		return CMD_RET_SUCCESS;
+	}
+	if (strcmp(phase, "handoff-started") && strcmp(phase, "efi-returned"))
+		return CMD_RET_USAGE;
+	trial_diagnostic(phase, true);
+	page = trial_page();
+	if (!page)
+		return CMD_RET_FAILURE;
+	trace = page + UMI_TRACE_OFFSET;
+	/* EFI return only changes a single byte in the committed record. */
+	if (!strcmp(phase, "efi-returned")) {
+		if (!memcmp(trace, UMI_TRACE_MAGIC, 8) &&
+		    !memcmp(trace + 8, trial_digest, sizeof(trial_digest)))
+			trace[UMI_TRACE_LEN - 1] = 'R';
+	} else {
+		memset(trace, 0, 8);
+		memcpy(trace + 8, trial_digest, sizeof(trial_digest));
+		trace[UMI_TRACE_LEN - 1] = 'H';
+		sync_trial_page();
+		memcpy(trace, UMI_TRACE_MAGIC, 8);
+	}
+	sync_trial_page();
+	unmap_sysmem(page);
+	return CMD_RET_SUCCESS;
 }
 #endif
 
@@ -108,6 +194,72 @@ static int read_slot(const char *name, u8 *data, char *uuid, char *dev)
 	return ret;
 }
 
+static int slot_args_allowed(char *args)
+{
+	static const char *const keys[] = {"loglevel=", "consoleblank=", "rootdelay="};
+	static const size_t max_digits[] = {1, 5, 2};
+	unsigned int seen = 0;
+	char *token;
+
+	while ((token = strsep(&args, " "))) {
+		const char *value;
+		size_t i, digits;
+
+		for (i = 0; i < ARRAY_SIZE(keys); i++)
+			if (!strncmp(token, keys[i], strlen(keys[i])))
+				break;
+		if (i == ARRAY_SIZE(keys) || (seen & BIT(i)))
+			return -1;
+		value = token + strlen(keys[i]);
+		digits = strlen(value);
+		if (!digits || digits > max_digits[i] || strspn(value, "0123456789") != digits ||
+		    (i == 0 && value[0] > '8'))
+			return -1;
+		seen |= BIT(i);
+	}
+	return 0;
+}
+
+/* The boot policy invokes this only after checking the selected DTB's hash. */
+static int load_slot_args(void)
+{
+	ulong address = env_get_hex("umi_dtb_addr", 0);
+	ulong size = env_get_hex("umi_dtb_size", 0);
+	char validated[64];
+	const char *args;
+	const void *fdt;
+	int node, len, ret = CMD_RET_FAILURE;
+
+	if (env_set("umi_slot_args", NULL) || !address || size < sizeof(struct fdt_header))
+		return CMD_RET_FAILURE;
+	fdt = map_sysmem(address, size);
+	if (fdt_check_header(fdt) || fdt_totalsize(fdt) > size)
+		goto done;
+	node = fdt_path_offset(fdt, "/chosen");
+	if (node == -FDT_ERR_NOTFOUND) {
+		ret = CMD_RET_SUCCESS;
+		goto done;
+	}
+	if (node < 0)
+		goto done;
+	args = fdt_getprop(fdt, node, "xiaomi,umi-bootargs", &len);
+	if (!args && len == -FDT_ERR_NOTFOUND) {
+		ret = CMD_RET_SUCCESS;
+		goto done;
+	}
+	if (!args || len < 2 || len > (int)sizeof(validated) ||
+	    memchr(args, '\0', len) != args + len - 1)
+		goto done;
+	memcpy(validated, args, len);
+	if (!slot_args_allowed(validated) && !env_set("umi_slot_args", args))
+		ret = CMD_RET_SUCCESS;
+done:
+	unmap_sysmem(fdt);
+	if (ret)
+		puts("Umi: invalid slot boot arguments\n");
+	return ret;
+}
+
 static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
@@ -119,12 +271,17 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	int i;
 
 	bool trial = false;
+	if (argc == 2 && !strcmp(argv[1], "args"))
+		return load_slot_args();
 #ifdef UMI_TRIAL
-	u8 wanted[SHA256_SUM_LEN];
-
+	if (argc == 3 && !strcmp(argv[1], "note"))
+		return note_trial(argv[2]);
 	trial = argc == 2 && !strcmp(argv[1], "trial");
-	if (trial && take_request(wanted))
-		return CMD_RET_FAILURE;
+	if (trial) {
+		if (take_request())
+			return CMD_RET_FAILURE;
+		trial_diagnostic("slot-rejected", false);
+	}
 #endif
 	if (argc != 2 || (!trial && strcmp(argv[1], "current") && strcmp(argv[1], "previous")))
 		return CMD_RET_USAGE;
@@ -134,7 +291,7 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	}
 	sha256_csum_wd(data, BODY_LEN, digest, CHUNKSZ_SHA256);
 #ifdef UMI_TRIAL
-	if (trial && memcmp(wanted, digest, sizeof(wanted)))
+	if (trial && memcmp(trial_digest, digest, sizeof(trial_digest)))
 		return CMD_RET_FAILURE;
 #endif
 	if (memcmp(data, "UMISLOT1", 8) || strlen(uuid) != 36 ||
@@ -166,8 +323,12 @@ static int do_umi_slot(struct cmd_tbl *cmdtp, int flag, int argc,
 	if (env_set("umi_dev", dev) || env_set("umi_uuid", uuid) ||
 	    env_set("umi_slot", slot))
 		return CMD_RET_FAILURE;
+#ifdef UMI_TRIAL
+	if (trial)
+		env_set("umi_trial_diag", NULL);
+#endif
 	printf("Umi: %s %s on %s %s\n", argv[1], slot, UMI_IFACE, dev);
 	return CMD_RET_SUCCESS;
 }
 
-U_BOOT_CMD(umi_slot, 2, 0, do_umi_slot, "read a Umi Btrfs slot", "current|previous");
+U_BOOT_CMD(umi_slot, 3, 0, do_umi_slot, "read a Umi Btrfs slot", "current|previous|args");

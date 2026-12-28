@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | `retain-umi-kernel`：官方 OTA 后保留 Umi 内核 | 官方原界面按原签名包执行。 | 仅观察到 1.1.31 → 1.2.1202 在当前 ABL 启动链下重启后仍运行 Umi 内核；缺少完整包字节、非空卷与 ACL 恢复演练、前后完整 Boot/DTBO 摘要和签名兼容记录，当前不列为普遍支持。 |
 | `official-kernel`：直接启动官方内核 | 候选要求独立 EFI 内核、Umi DTB、initramfs 和匹配模块。 | 未完成官方内核对 Umi 设备树、UFS/PHY、SMMU、Btrfs、trimafs/trimacl 与 ABI 的静态及真机审计；目前禁止成为启动候选。官方 ARM64 ISO 审计记录在 [UEFI 文档](uefi/official-arm-iso-audit.md)。 |
-| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 用官方内核包作为 ABI 输入，构建 Umi EFI Image、DTB、initramfs、模块与固件，暂存到 Btrfs 槽，由 U-Boot 一次启动候选，fnOS 健康检查后提升 current。 | c1275 暖重启候选与健康确认通过；不可启动候选未获确认并在后续复位后回到原 current。真实 WebUI/LiveUpdate 包事务、postinst 覆盖、硬件看门狗复位因果、冷启动和重复更新仍未通过验收；这条实验不写 Android `boot` 分区。 |
+| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 用官方内核包作为 ABI 输入，构建 Umi EFI Image、DTB、initramfs、模块与固件，暂存到 Btrfs 槽，由 U-Boot 一次启动候选，fnOS 健康检查后提升 current。 | [全新系统未挂载数据卷](evidence/uboot-webui-ota-autonomous-20261228.md)时，c1193 → c1275 首次自动重启即确认，Android `boot` 摘要未变。带非空卷首轮自动切换、重复更新、冷启动、断电恢复、看门狗复位原因和无人干预恢复仍待验收。 |
 | 某个目标确实为纯用户态 | 沿用相同的版本和功能核验，确认实际包和脚本不要求更换启动内核。 | 该组合独立验收。现有混合包记录仍归入上一行。 |
 | 目标依赖新 ABI 或现有 Umi 内核无法支持 | 针对目标版本移植有明确来源和许可的源码变更，用 Umi 构建链产出同源 Image、DTB、模块、initramfs 及适用的 OpenZFS。 | 官方依赖和真实成功判定可以正确满足。验证新 ABI、模块字节、vermagic 与符号，按单 Boot 流程通过首启和恢复。若厂商强制校验官方内核身份而无兼容入口，暂停这个组合。 |
 
@@ -51,7 +51,7 @@
 
 ### 需要更换 Umi 内核时
 
-U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子记录新 release；重启停止阶段验证 dpkg 与 ABI、构建槽并暂存 `trial.bin`，Linux 通过 `umi-trial-memory.ko` 写入带候选摘要的一次性请求，U-Boot 读取并清除请求后启动候选。fnOS 核对实际 release、槽、模块、服务和 WebUI 后才提升 current，失败则保留原 current。普通更新文件写入 userdata 的 Btrfs 槽，无需重刷 Android `boot`。已测试 WebUI 包安装路径和脚本驱动的 c1275 候选，首次自动重启曾回到 c1193，修复后单独排队的重启成功；真实端到端 OTA 事务、postinst 自动触发、看门狗复位因果和冷启动仍未验。细节见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
+U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 自动入队；重启停止阶段验证软件包与 ABI、构建候选并写入一次性请求，U-Boot 消费后启动候选。fnOS 检查实际内核和槽、核心服务、WebUI 及预期数据卷，健康后才提升 current。候选写入 userdata 的 Btrfs 槽，更新时无需重刷 Android `boot`。[新装系统实测](evidence/uboot-webui-ota-autonomous-20261228.md)中，官方 WebUI 将 1.2.1011/c1193 更新为 1.2.1202，在首次自动重启确认 c1275，更新环境未挂载数据卷。[较早带卷试验](evidence/uboot-ota-reliability-20261228.md)首次自动重启回退，人工重试后通过。第二个官方版本、带卷自动切换、冷启动和断电恢复仍待验。见[启动说明](../../boot/loaders/u-boot/README.md#efi-trial)和[风险 R-015](../RISK_REGISTER.md)。
 
 实验性 EDK2 路径可将内核和 initramfs 封装进 Boot 镜像，无需独立 ESP。
 内核变更时须在主机重建匹配的固件并生成[候选镜像](../../boot/loaders/edk2/README.md#boot-contained-fnos-candidate)。
@@ -95,3 +95,36 @@ U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 钩子
 12 月 2 日第二轮将 OTA 后 Boot 分区的前 28,766,208 字节与刷入镜像对照，摘要一致。DTBO 与刷入前读取的摘要匹配，厂商 `resize-rootfs.service` 在 Umi 条件控制下跳过。该轮缺少升级前完整 Boot 分区摘要。原始 OTA 字节、非空数据卷恢复演练与受支持签名记录仍待补齐。[第二轮现场记录](evidence/ota-20261202/README.md)
 
 7.3 CSOT 的 1.2.1011 → 1.2.1202 实测已比较完整 Boot、DTBO 和受保护文件，并验证数据卷临时文件。升级耗时与硬件复测见[本次记录](evidence/ota-20261222-1011-1202/README.md)。
+### 官方内核离线预检
+
+先核对来源明确的官方内核包。将 `RELEASE` 替换为完整内核版本，将三个 DEB 路径替换为对应的实际文件路径。
+
+```bash
+python3 tools/verify/official-kernel-audit.py --release RELEASE \
+  /path/to/linux-image.deb /path/to/linux-headers.deb /path/to/linux-modules-trim.deb
+```
+
+准备同一版本的离线内核树、官方 initramfs、已验证的
+Umi 固件和 DTB，以及 BSP 锁所要求的 Linux 源文件。保持原始输入和包摘要。
+
+```bash
+python3 distributions/fnos/scripts/umi_ota_preflight.py RELEASE \
+  --tree OFFLINE_TREE --linux-source LOCKED_LINUX --dtb UMI_DTB \
+  --root-uuid ROOT_UUID --report NEW_REPORT.json
+```
+
+预检在私有副本运行设备同一套 BSP、Image、initramfs、DTB 和槽位校验流程，生成结果及输入摘要。
+如需强制预检，先创建 `/etc/umi-ota-require-preflight`，经人工审核后将报告部署到
+`/etc/umi-ota-approved/RELEASE.json`。启用时，未经匹配报告的候选不会暂存。
+报告核对 Image、内核配置、符号版本表、initramfs、参考 DTB 和可选启动参数。使用更新事务实际
+生成的 initramfs 进行预检。initramfs 重建后若字节变化，需重新生成报告。设备仍会重新执行完整转换。
+该门禁控制候选内核激活，fnOS 用户态更新和包安装由官方更新器执行。
+
+### 全新镜像验收
+
+修订后的镜像、首启和更新进展见 [Umi OTA 可靠性验证](evidence/uboot-ota-reliability-20261228.md)。
+
+从只包含 c1193 稳定槽的镜像开始，验证首启登记、配置管理员及测试数据卷，并记录卷上文件摘要。
+在 WebUI 点击升级后让系统自行重启，确认运行 release、current/previous、试启动结果、卷文件摘要和 WebUI。
+使用另一组已核对的官方包完成第二次 OTA。分别复测冷启动、试启动前和确认过程中断电、
+摘要损坏的载荷，以及候选挂起时由看门狗触发的复位。用 UART、可取得的复位原因和槽位状态绑定每次结果。

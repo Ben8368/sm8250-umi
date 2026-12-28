@@ -219,7 +219,7 @@ def load_firmware(archive, expected_sha256):
     data = Path(archive).read_bytes()
     if hashlib.sha256(data).hexdigest() != expected_sha256:
         raise ValueError('unrecognized Umi firmware archive')
-    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as tar:
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as tar:
         entries = {}
         for member in tar.getmembers():
             name = member.name.removeprefix('./')

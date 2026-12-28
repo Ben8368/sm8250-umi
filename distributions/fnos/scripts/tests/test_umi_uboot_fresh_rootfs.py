@@ -100,7 +100,7 @@ class FreshTrialRootTests(unittest.TestCase):
             'usr/lib/umi/distributions/fnos/scripts/umi_ota_trial.py': b'ota script\n',
             'etc/kernel/postinst.d/zz-umi-uboot-slot': b'kernel hook\n',
         }
-        for unit in INSTALL['UNITS']:
+        for unit in (*INSTALL['UNITS'], INSTALL['SOCKET'], INSTALL['SOCKET_SERVICE']):
             entries[f'etc/systemd/system/{unit}'] = b'[Unit]\n'
         for relative, data in entries.items():
             path = self.bundle / relative
@@ -130,7 +130,11 @@ class FreshTrialRootTests(unittest.TestCase):
         wants = self.root / 'etc/systemd/system/multi-user.target.wants'
         for unit in INSTALL['UNITS']:
             self.assertEqual((wants / unit).readlink(), Path('/etc/systemd/system') / unit)
+        socket = INSTALL['SOCKET']
+        link = self.root / 'etc/systemd/system/sockets.target.wants' / socket
+        self.assertEqual(link.readlink(), Path('/etc/systemd/system') / socket)
         self.assertFalse((self.root / 'etc/umi-ota-trial.enabled').exists())
+        self.assertTrue((self.root / 'etc/umi-ota-trial.provisioned').is_file())
         self.assertTrue((self.root / 'usr/lib/modules/6.18.18.c1193-trim/modules.dep').is_file())
         self.assertEqual((self.root / 'etc/kernel/postinst.d/zz-umi-uboot-slot').stat().st_mode & 0o777, 0o755)
 

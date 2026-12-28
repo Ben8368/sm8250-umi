@@ -144,6 +144,10 @@ def build(linux, tree, work, release, root=REPO, skip_builtin=True):
         env, cross = dict(os.environ, SOURCE_DATE_EPOCH='0'), ''
     else:
         env, cross = dict(os.environ, QEMU_LD_PREFIX='/usr/aarch64-linux-gnu', SOURCE_DATE_EPOCH='0'), 'aarch64-linux-gnu-'
+    # Kbuild can express $(src) relative to the working directory. Map the
+    # absolute build path in both the driver and the generated module objects.
+    prefix_map = f'-ffile-prefix-map={work.resolve()}=/usr/src/umi-bsp'
+    env['KCFLAGS'] = ' '.join(flag for flag in (env.get('KCFLAGS'), prefix_map) if flag)
     subprocess.run(['make', '-C', str(headers), f'M={work}', 'ARCH=arm64',
                     f'CROSS_COMPILE={cross}', f'-j{os.cpu_count() or 1}', 'modules'],
                    check=True, env=env)
