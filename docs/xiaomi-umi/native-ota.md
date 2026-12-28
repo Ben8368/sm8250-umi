@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | `retain-umi-kernel`：官方 OTA 后保留 Umi 内核 | 官方原界面按原签名包执行。 | 仅观察到 1.1.31 → 1.2.1202 在当前 ABL 启动链下重启后仍运行 Umi 内核；缺少完整包字节、非空卷与 ACL 恢复演练、前后完整 Boot/DTBO 摘要和签名兼容记录，当前不列为普遍支持。 |
 | `official-kernel`：直接启动官方内核 | 候选要求独立 EFI 内核、Umi DTB、initramfs 和匹配模块。 | 未完成官方内核对 Umi 设备树、UFS/PHY、SMMU、Btrfs、trimafs/trimacl 与 ABI 的静态及真机审计；目前禁止成为启动候选。官方 ARM64 ISO 审计记录在 [UEFI 文档](uefi/official-arm-iso-audit.md)。 |
-| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 用官方内核包作为 ABI 输入，构建 Umi EFI Image、DTB、initramfs、模块与固件，暂存到 Btrfs 槽，由 U-Boot 一次启动候选，fnOS 健康检查后提升 current。 | 历史 WebUI 安装 c1275 后，经人工修复重跑暂存和确认成功。全新镜像第一次自动重启、重复更新、冷启动、断电恢复和硬件看门狗的复位因果仍待验收。该事务未写 Android `boot`。 |
+| `adapted-kernel`：更新到目标 fnOS 兼容的 Umi 内核 | 用官方内核包作为 ABI 输入，构建 Umi EFI Image、DTB、initramfs、模块与固件，暂存到 Btrfs 槽，由 U-Boot 一次启动候选，fnOS 健康检查后提升 current。 | [全新系统未挂载数据卷](evidence/uboot-webui-ota-autonomous-20261228.md)时，c1193 → c1275 首次自动重启即确认，Android `boot` 摘要未变。带非空卷首轮自动切换、重复更新、冷启动、断电恢复、看门狗复位原因和无人干预恢复仍待验收。 |
 | 某个目标确实为纯用户态 | 沿用相同的版本和功能核验，确认实际包和脚本不要求更换启动内核。 | 该组合独立验收。现有混合包记录仍归入上一行。 |
 | 目标依赖新 ABI 或现有 Umi 内核无法支持 | 针对目标版本移植有明确来源和许可的源码变更，用 Umi 构建链产出同源 Image、DTB、模块、initramfs 及适用的 OpenZFS。 | 官方依赖和真实成功判定可以正确满足。验证新 ABI、模块字节、vermagic 与符号，按单 Boot 流程通过首启和恢复。若厂商强制校验官方内核身份而无兼容入口，暂停这个组合。 |
 
@@ -97,8 +97,14 @@ U-Boot `efi-trial` 是当前内核切换实验路径。设备端 postinst 自动
 7.3 CSOT 的 1.2.1011 → 1.2.1202 实测已比较完整 Boot、DTBO 和受保护文件，并验证数据卷临时文件。升级耗时与硬件复测见[本次记录](evidence/ota-20261222-1011-1202/README.md)。
 ### 官方内核离线预检
 
-先用 `tools/verify/official-kernel-audit.py --release RELEASE` 核对来源明确的官方
-image、headers 和 modules DEB。准备同一版本的离线内核树、官方 initramfs、已验证的
+先核对来源明确的官方内核包。将 `RELEASE` 替换为完整内核版本，将三个 DEB 路径替换为对应的实际文件路径。
+
+```bash
+python3 tools/verify/official-kernel-audit.py --release RELEASE \
+  /path/to/linux-image.deb /path/to/linux-headers.deb /path/to/linux-modules-trim.deb
+```
+
+准备同一版本的离线内核树、官方 initramfs、已验证的
 Umi 固件和 DTB，以及 BSP 锁所要求的 Linux 源文件。保持原始输入和包摘要。
 
 ```bash
