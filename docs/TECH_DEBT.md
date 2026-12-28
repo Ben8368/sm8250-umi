@@ -4,9 +4,8 @@
 
 | ID | 位置与妥协 | 原因 | 责任 | 偿还条件 |
 | --- | --- | --- | --- | --- |
-| TD-001 | 三篇混合文档和历史证据保留本地盘符归档路径与本机用户目录路径 | 不改写历史证据，保留原链接 | 维护者 | 建立证据归档索引后以稳定标识替换，并处理 R-009 |
-| TD-002 | 内部标识保留旧名称：恢复协议 `FNNAS-UMI-RECOVERY/1`、USB 产品名、打包 Maintainer、EDK2 诊断文本、`source-lock.json` 说明 | 改标识会改变协议、产物或来源锁，不属于文档任务 | 维护者 | 独立功能变更中同步协议版本与测试 |
-| TD-003 | `boot/loaders/edk2/README.md` 同时承载构建指南与 2026-12-04 的历史证据 | 保留既有链接与证据完整性 | 维护者 | 证据迁入 archive 并在原处留链接 |
+| TD-001 | OTA 混合文档和历史证据保留本地盘符归档路径与本机用户目录路径 | 不改写历史证据，保留原链接 | 维护者 | 建立证据归档索引后以稳定标识替换，并处理 R-009 |
+| TD-002 | 内部标识保留旧名称：恢复协议 `FNNAS-UMI-RECOVERY/1`、USB 产品名、打包 Maintainer、`source-lock.json` 说明 | 改标识会改变协议、产物或来源锁，不属于文档任务 | 维护者 | 独立功能变更中同步协议版本与测试 |
 | TD-004 | `docs/` 根下的存储、验收与已知问题文档未迁入 `docs/xiaomi-umi/` | 避免断链 | 维护者 | 全仓链接检查通过后统一迁移 |
 | TD-005 | 受行数门禁的源码单文件黄灯（下表） | 行数仅作 Python/构建工具等受门禁源码的维护信号；C/C++ 与设备树不按行数登记 | 各子系统维护者 | 对应受门禁文件降至 300 行及以下后移除记录 |
 | TD-006 | [Umi CSOT 暂存](../devices/xiaomi/umi/kernel/scripts/stage.py)仍用 Python 脚本在构建时改写、注入上游源码 | 便于快速迭代，但上游漂移会扩大维护与审查成本 | 内核维护者 | 完成 [WP-08](implementation-plan.md#wp-08-迁移边界)，移除已迁移的动态源码改写 |
@@ -16,7 +15,6 @@
 
 | 源码 | 责任 | 跟进条件 |
 | --- | --- | --- |
-| `boot/loaders/edk2/prepare-linux-profile.py` | 引导维护者 | 有 EFI 交接夹具时分离配置与 DTB 生成 |
 | `devices/xiaomi/umi/boot/abl/tools/rebuild-boot.py` | 引导维护者 | 镜像格式扩展时提取布局校验，回归打包字节 |
 | `distributions/fnos/scripts/native-rootfs.py` | fnOS 维护者 | 补镜像验证夹具后分离制备与产物审计 |
 | `distributions/fnos/scripts/tests/test_native_rootfs.py` | fnOS 维护者 | 继续扩展服务策略覆盖时拆分 RootFS staging 与服务策略夹具 |

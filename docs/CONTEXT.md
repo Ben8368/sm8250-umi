@@ -2,18 +2,12 @@
 
 核对日期：2026-12-28
 
-本文只维护全局阶段与近期优先级；其余事实见 [GOVERNANCE](GOVERNANCE.md) 指向的权威位置。
-
 ## 阶段
 
-独立仓库，维护路径与实验路径见 [ARCHITECTURE](ARCHITECTURE.md)，发布状态见[发布](xiaomi-umi/release.md)。
-
-## 状态摘要
-
-内核、fnOS、OTA 与 UEFI 的验证范围见[能力表](xiaomi-umi/capabilities.md)。
+项目转向 Umi U-Boot ARM64 UEFI 固件。自建 Linux 冻结；退役固件见[归档](archive/README.md#已退役固件)。已测边界见[能力表](xiaomi-umi/capabilities.md)。
 
 ## 近期优先级
 
-1. [WP-13](implementation-plan.md)：[全新系统 WebUI OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md) 首次自动启动并确认 c1275。下一步验证带卷首轮自动切换、冷启动与断电恢复。
-2. [WP-04/WP-12](implementation-plan.md)：[主备 GPT 与 RAM EFI 交接](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)已验；物理 ESP、持久安装与平台独占待验。
-3. [WP-09/WP-10](implementation-plan.md)：[WebDAV 修复](known-issues.md)已复验；新镜像冷启动、认证文件访问、FTPS 和 Docker 待验。
+1. [固件迁移 M1–M4](implementation-plan.md#固件迁移)：独立构建 U-Boot，验证标准 EFI 介质与官方 fnOS ISO 启动。
+2. [固件迁移 M5](implementation-plan.md#固件迁移)：先验证官方安装器对独立外盘的安装与重启，再评估内部 UFS。
+3. [过渡 OTA](implementation-plan.md#过渡路径与历史工作包)：补带卷首轮自动切换、冷启动与断电恢复。

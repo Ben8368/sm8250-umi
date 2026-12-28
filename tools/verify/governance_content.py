@@ -15,9 +15,9 @@ FORBIDDEN_ARTIFACTS = {
 }
 BINARY_MAGIC = (b"\x7fELF", b"ANDROID!", b"AVB0", b"\xd0\x0d\xfe\xed", b"\x3a\xff\x26\xed", b"PK\x03\x04")
 BINARY_CONTROL = re.compile(rb"[\x00-\x08\x0b\x0e-\x1f]")
-# Shared baseline used by both the ABL tests and EDK2. Reuse the existing digest lock.
+# ABL test baseline with a digest lock beside the fixture.
 DTB_BASELINE = "devices/xiaomi/umi/boot/abl/baseline/armbian-baseline-umi-csot.dtb"
-DTB_LOCK = "boot/loaders/edk2/source-lock.json"
+DTB_LOCK = "devices/xiaomi/umi/boot/abl/baseline/source-lock.json"
 URL = re.compile(r"https?://[^\s<>`\"'()\\]+", re.I)
 QUERY_CREDENTIAL = re.compile(r"(?:^|&)(?:X-Amz-Signature|X-Goog-Signature|Signature|access_token|sig)=([^&#]*)", re.I)
 SHELL_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"

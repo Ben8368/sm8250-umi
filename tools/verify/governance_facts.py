@@ -7,8 +7,8 @@ from governance_markdown import section, strip_fences, table_rows
 CAPABILITIES = "docs/xiaomi-umi/capabilities.md"
 READMES = ("README.md", "README.zh-CN.md")
 # Summary responsibilities only. The capability table owns the status values.
-SUMMARY_CAPABILITIES = {"abl-linux-boot", "fnos-native-image", "edk2-diagnostics",
-                        "uefi-linux-boot", "uboot-native", "debian-ubuntu"}
+SUMMARY_CAPABILITIES = {"abl-linux-boot", "fnos-native-image", "fnos-official-iso",
+                        "uboot-native", "debian-ubuntu"}
 RELEASE_FACT = "release-current-repo"
 RELEASE_VALUES = {"none", "published"}
 REQUIRED_FACTS = SUMMARY_CAPABILITIES | {RELEASE_FACT}

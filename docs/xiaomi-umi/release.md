@@ -1,6 +1,6 @@
 # SM8250-UMI 发布与下载 · 小米 10（Umi）
 
-小米 10 使用 ABL v2 Boot、配套 RootFS 和对应刷新率的 Umi 内核。
+Umi 固件候选按 [U-Boot 构建说明](../../boot/loaders/u-boot/README.md#构建)生成。本页也记录过渡 Linux 镜像的历史验收与复现入口。
 
 ## 当前状态
 

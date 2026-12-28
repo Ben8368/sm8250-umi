@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+&framebuffer {
+	/* Keep the front camera at the far end of the landscape text lines. */
+	rot = <3>;
+};
+
+/ {
+	umi_touch_boost: regulator-touch-boost {
+		compatible = "regulator-fixed";
+		regulator-name = "umi-touch-boost";
+		gpio = <&{/soc@0/spmi@c440000/pmic@2/gpio@c000} 5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <4000>;
+	};
+};
+
+&i2c13 {
+	/* Use GPIO I2C in U-Boot and keep GENI as the Linux binding. */
+	compatible = "xiaomi,umi-touch-i2c-gpio", "qcom,geni-i2c";
+	pinctrl-names = "default", "u-boot-gpio";
+	pinctrl-1 = <&umi_touch_i2c_gpio>;
+	sda-gpios = <&tlmm 36 GPIO_ACTIVE_HIGH>;
+	scl-gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
+};
+
+&tlmm {
+	umi_touch_i2c_gpio: umi-touch-i2c-gpio-state {
+		pins = "gpio36", "gpio37";
+		function = "gpio";
+		bias-disable;
+	};
+};
+
+&touchscreen {
+	pinctrl-names = "default", "sleep";
+	reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+	irq-gpios = <&tlmm 39 GPIO_ACTIVE_LOW>;
+	boost-supply = <&umi_touch_boost>;
+};
+
+/* U-Boot binds the host from the glue node. Linux uses the child OTG role. */
+&usb_1 {
+	dr_mode = "host";
+};
+
+&usb_1_dwc3 {
+	vbus-supply = <&pm8150b_vbus>;
+};

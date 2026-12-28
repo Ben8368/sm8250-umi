@@ -1,5 +1,22 @@
 # 实施计划
 
+## 固件迁移
+
+| 阶段 | 交付判据 |
+| --- | --- |
+| M1 固件独立 | U-Boot 独立构建，EDK2 退役并保留[原证据](archive/README.md#已退役固件)，自建内核冻结。 |
+| M2 内核收敛 | 原构建可从归档复现，官方内核过渡路径可启动后移除自建内核入口。 |
+| M3 标准 UEFI | CSOT 上验证 USB Host、EFI Block I/O、GOP、FAT/ESP、ARM64 GRUB 与 Umi 工作 DTB。 |
+| M4 官方 ISO 启动 | 原版 ISO 进入安装环境，核实安装器内核识别源介质与目标存储。 |
+| M5 官方安装 | 先独立外盘安装和拔介质重启。内部 UFS 须确认安装器可保留厂商 GPT/LUN 后再验收。 |
+| M6 官方更新 | 已安装系统走原生 OTA，验证冷启动与异常恢复。 |
+| M7 通用性 | 同一固件启动另一套标准 ARM64 Linux 安装介质。 |
+| M8 移除过渡层 | 原生启动和更新通过后移除剩余 BSP、镜像和 OTA 适配。 |
+
+## 过渡路径与历史工作包
+
+WP-01、WP-06 至 WP-08 及 WP-11 随自建内核冻结。下表保留原验收入口和范围。
+
 工作包只写依赖与完成条件；当前优先级由 [CONTEXT](CONTEXT.md) 选择。真机授权与操作按[验收策略](device-acceptance.md)和[真机验收](flash-acceptance.md)执行。
 
 | 工作包 | 内容 | 依赖 | 完成条件 |
@@ -7,7 +24,6 @@
 | WP-01 | 6.18.67 `csot-90` 真机内核验收 | 授权；Actions 产物（30 天保留）或同源本地构建 | L3 记录绑定源码 SHA、Linux SHA、包 SHA-256；关闭 R-001 |
 | WP-02 | WebDAV/FTP TLS 真机端到端验收 | WP-01 的新镜像 | WebDAV、FTPS 访问记录；关闭 R-002 |
 | WP-03 | 从最终 DTB 与镜像核实 GPU OPP、热管理、电量上限默认值 | 无（仅主机） | 结果写入能力表；关闭 R-004、R-005 |
-| WP-04 | UEFI 最终内存图与运行时复位 | 真机授权 | [7.3.10 冷重启](xiaomi-umi/evidence/uefi-runtime-reset-20261223/device.md)、[温复位](xiaomi-umi/evidence/uefi-runtime-warm-20261223/reset.md)、[关机与 fnOS RAM 启动](xiaomi-umi/evidence/uefi-power-fnos-20261223.md)通过，R-003 已关闭。[MEMRSV 实机样本](xiaomi-umi/evidence/uefi-memrsv-20261224.md)已通过；持久启动待验 |
 | WP-05 | 新镜像的 fnOS 用户态与 OTA 验收 | WP-01 | 分别记录，不互相代替 |
 | WP-06 | 首个本仓库 Release | WP-01、WP-05；本地提升工具 | 标签、源码与真机证据齐备；更新 README 事实标记 |
 | WP-07 | 修正 `platforms/qualcomm/sm8250/kernel/source.sh` 中补丁清单消息的 `$selected` 未展开 | 无 | 独立 PR，覆盖锁定与 Stable 选源、补丁摘要适配和清单输出 |
@@ -15,7 +31,6 @@
 | WP-09 | 当前项目 `csot` 内核 + fnOS ARM UEFI ISO `trimfs.tgz` 用户态的私有全量镜像刷入验收 | 完整本地镜像、摘要和匹配的原厂 DTBO 预检；设备写入授权已由本次对话给出 | `dtbo → userdata → boot` 全量写入并重启；分别记录内核与用户态的实测范围。RAM 启动不构成此工作包验收，不得在物料未就绪时让用户等待设备操作 |
 | WP-10 | 完善 UEFI ISO 用户态首启 SSH/TLS/WebDAV，复建并诊断 Docker | [WP-09 记录](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)；本地锁定的私有 ISO 用户态 | 核对 SSH host keys、首登 home、WebDAV TLS 与 fnOS 管理的开关/认证访问、FTPS；选择存储空间后通过 SSH 核实 Docker unit、daemon 与 API。材料未就绪前不要求用户等待或进入 Fastboot；RAM 启动不算验收 |
 | WP-11 | Linux Stable 7.3.y 迁移 | [7.3.10 原生兼容栈](xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | generic 经 UEFI 到 PID 1，lab 与原生构建、NAS 模块、Recovery 检查，fnOS 存储及 OTA 真机回归；以独立证据决定正式基线 |
-| WP-12 | UEFI 只读 UFS 与物理 ESP 实验 | WP-04 的 RAM 启动；[bank 73 独占与交还复核](archive/research/2026-12-24-umi-bank73-handoff.md)仍缺平台独占与交还约定，或可用的 UFS DMA 映射服务 | [bank 73 真机探针](xiaomi-umi/evidence/uefi-ufs-bank73-20261224.md)之后的[主备 GPT 复验](xiaomi-umi/evidence/uefi-gpt-mirror-20261224.md)在同次启动确认双表一致、DMA 停止与 RAM EFI 交接，bank 73 仍为 bypass；[空 RAM 与停机检查](xiaomi-umi/evidence/uefi-esp-handoff-20261224.md)、[4 KiB GPT/ESP 回读](xiaomi-umi/evidence/uefi-esp-4kn-20261224.md)覆盖主机。等待唯一匹配的物理 ESP 和 DMA 条件后再验证真机交接及排除 ABL 回退；持久安装与 GRUB 另验 |
 | WP-13 | U-Boot EFI 与 fnOS OTA | [新装 OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md)、[回退诊断](xiaomi-umi/evidence/uboot-trial-diagnostics-20261228.md) | 无卷首轮通过。带卷保留测试文件，人工重试后确认 c1275。补带卷首轮自动切换、第二组官方内核、冷启动与断电恢复。候选挂起失联后须自动回到稳定槽、恢复管理连接，全程不按电源键。安装器另验 |
 
 ## WP-09/WP-10 当前进度（2026-12-10）

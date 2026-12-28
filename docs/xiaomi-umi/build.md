@@ -2,6 +2,8 @@
 
 本文适用于独立项目的 `xiaomi-umi`。命令均从仓库根目录执行。
 
+U-Boot 固件见[独立构建入口](../../boot/loaders/u-boot/README.md#构建)。本页保留冻结内核和过渡 fnOS 路径的复现步骤。
+
 ## 本地构建、可选 CI
 
 本地构建和 CI 都是可选产物来源；正式验收与发布必须绑定同一组来源记录。
@@ -101,7 +103,7 @@ CSOT_LAB=1 UMI_KERNEL_VERSION=auto ./tools/build/kernel.sh "$DONOR_BOOT" "$KERNE
 
 原生、generic 与 lab 开发构建默认 `auto`，解析最高正式 `7.3.y`，过滤 RC 并使用剥离后的提交 SHA。原生和 lab 可用 `auto-6.18` 解析最高正式 `6.18.y`。7.3 原生构建使用[按子系统维护的 fnOS 补丁栈和来源清单](../../distributions/fnos/kernel/patches/7.3/README.md)，遇到未知上下文冲突立即停止。`locked` 保留历史 6.18.60 的选源标识，当前 fnOS TRIM 栈在该版本的 0015 补丁处冲突。镜像工具仅选择符合晋升门禁的已发布原生内核。
 
-`bash tools/build/ci-build.sh generic "$NEW_KERNEL_WORK"` 构建 7.3.y CSOT 90 Hz 通用内核，启用 EFI stub、独立 initramfs、USB ACM 和 QEMU PL011 控制台。此 profile 使用上游 Btrfs 和板级适配，不加载 fnOS TRIM 补丁或 NAS 配置。构建目录的 `evidence/` 是 [UEFI RAM 探针](../../boot/loaders/edk2/README.md#ram2-from-a-read-only-fat)的输入。
+`bash tools/build/ci-build.sh generic "$NEW_KERNEL_WORK"` 构建 7.3.y CSOT 90 Hz 通用内核，启用 EFI stub、独立 initramfs、USB ACM 和 QEMU PL011 控制台。此 profile 使用上游 Btrfs 和板级适配，不加载 fnOS TRIM 补丁或 NAS 配置。
 
 同一轮实验若同时编译 generic、lab 和原生内核，先运行一次 `kernel.sh query auto`，再用下文的 `UMI_LINUX_PIN` 离线重放同一个版本和提交。
 

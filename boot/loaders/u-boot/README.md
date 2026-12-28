@@ -4,7 +4,7 @@
 
 ## 构建
 
-在 Linux 干净工作目录使用 [U-Boot 锁](source-lock.json) 指向的 codeload 归档、[历史 donor](../../../platforms/qualcomm/sm8250/kernel/source.sh) 和本地匹配的 DTBO。构建脚本校验三份输入。需要 Bash、GNU Make、patch、主机 GCC、AArch64 GNU 交叉工具链、flex、bison、Python 3、dtc、xxd、OpenSSL 和 GnuTLS 开发包。
+在 Linux 干净工作目录使用 [U-Boot 锁](source-lock.json) 指向的 codeload 归档、[历史 donor](../../../devices/xiaomi/umi/boot/abl/baseline/donor.sh) 和本地匹配的 DTBO。构建脚本校验三份输入。需要 Bash、GNU Make、patch、主机 GCC、AArch64 GNU 交叉工具链、flex、bison、Python 3、dtc、xxd、OpenSSL 和 GnuTLS 开发包。
 
 ```bash
 bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-serial
@@ -71,6 +71,38 @@ ls scsi 0:22 /lib/modules
 设备编号。此阶段不启动内核，也不证明 Linux 已完成 UFS 重新接管。
 
 ## EFI 实验与启动槽准备
+
+### 标准 EFI 介质
+
+`efi-media` 在原有串口入口新增 U-Boot Standard Boot 的 EFI 扫描。
+启动时进入 USB ACM 控制台。UFS 和文件系统保留只读配置，EFI 变量保存在 RAM。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-efi-media efi-media
+```
+
+在授权的临时启动中执行 `ufs init`、`scsi scan`，核对设备和已有分区。
+以 `bootflow scan -l scsi` 列出候选，检查 ARM64 EFI 路径和实际分区；
+用 `bootflow select <序号>`、`bootflow info` 核对后运行 `bootflow boot`。
+此构建已通过主机编译及 DTBO 预检。真机物理 ESP、USB Host 与 VBUS、
+GOP 到 Linux 帧缓冲及厂商安装器仍待验，详见[固件迁移计划](../../../docs/implementation-plan.md#固件迁移)。
+
+### 触控与手机按键
+
+`efi-touch` 面向 CSOT 小米 10，启动即显示菜单。可单指点按，也可用音量加减移动、电源键确认。
+`Boot USB EFI` 从已经插好的 USB-C OTG 安装介质启动首个可用的 EFI 项。
+`Boot internal EFI` 扫描内部 UFS 的标准 EFI 路径。`U-Boot console` 退出至硬件串口，运行 `umi_menu` 可返回。
+
+```bash
+bash boot/loaders/u-boot/build.sh u-boot.tar.gz boot-donor.img dtbo.img out/umi-efi-touch efi-touch
+```
+
+菜单和日志在 ABL 的 1080×2340 帧缓冲上横屏绘制，手机 USB-C 口朝左。触控初始化失败时可继续用实体键。
+此配置的 USB-C 用作 Host，诊断用的 USB ACM 仍由 `efi-media` 提供。
+音量键和电源键也映射到 UEFI 控制台的方向键和回车。Linux 接管后由安装器内核负责输入。
+实测范围见[能力表](../../../docs/xiaomi-umi/capabilities.md)。
+
+### fnOS 启动槽
 
 构建时指定第五个参数 `efi-lab`，启用 EFI 加载、Linux EFI Stub 所需的
 initrd 协议及手动启动命令。默认仍为串口诊断，EFI 变量仅保存在内存中。

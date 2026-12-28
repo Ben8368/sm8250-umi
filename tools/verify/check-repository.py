@@ -58,14 +58,15 @@ def digest(path):
 
 sha = r"[0-9a-f]{40}"
 hash256 = r"[0-9a-f]{64}"
-uefi = json.loads(file("boot/loaders/edk2/source-lock.json").read_text(encoding="utf-8"))
-expect(all(re.fullmatch(sha, x) for x in [uefi["commit"], *uefi["submodules"].values(),
-                                        *uefi["nested_submodules"].values()]), "invalid EDK2 source pin")
-expect(bool(re.fullmatch(hash256, uefi["device_dtb_sha256"])), "invalid EDK2 donor DTB digest")
-expect(bool(re.fullmatch(hash256, uefi["generic_probe_busybox"]["sha256"])), "invalid EFI probe BusyBox digest")
+abl_lock = json.loads(file("devices/xiaomi/umi/boot/abl/baseline/source-lock.json").read_text(encoding="utf-8"))
+expect(bool(re.fullmatch(hash256, abl_lock["device_dtb_sha256"])), "invalid ABL baseline DTB digest")
+uboot_lock = json.loads(file("boot/loaders/u-boot/source-lock.json").read_text(encoding="utf-8"))
+expect(bool(re.fullmatch(sha, uboot_lock["revision"])), "invalid U-Boot source pin")
+expect(bool(re.fullmatch(hash256, uboot_lock["sha256"])), "invalid U-Boot archive digest")
 linux_lock = file("platforms/qualcomm/sm8250/kernel/source.sh").read_text(encoding="utf-8")
 expect(re.search(rf"^umi_linux_locked_commit={sha}$", linux_lock, re.M), "invalid historical Linux commit")
-expect(re.search(rf"^umi_boot_donor_sha256={hash256}$", linux_lock, re.M), "invalid historical ABL donor digest")
+donor = file("devices/xiaomi/umi/boot/abl/baseline/donor.sh").read_text(encoding="utf-8")
+expect(re.search(rf"^umi_boot_donor_sha256={hash256}$", donor, re.M), "invalid historical ABL donor digest")
 for path in (ROOT / "distributions/fnos/sources").glob("*.lock"):
     try:
         source = tomllib.loads(path.read_text(encoding="utf-8"))["source"]
@@ -86,7 +87,7 @@ for component in LOCKS:
 for line in file("LICENSES/retained.sha256").read_text(encoding="utf-8").splitlines():
     expected, path = line.split("  ", 1)
     expect(file(path).is_file() and digest(path) == expected, f"license text changed or missing: {path}")
-for path in ("tools/build/boot.sh", "tools/build/image.sh", "tools/build/uefi.sh",
+for path in ("tools/build/boot.sh", "tools/build/image.sh",
              "tools/source/fetch.sh", "tools/verify/image.sh", "tools/verify/check-repository.py",
              "tools/verify/docs_governance.py"):
     expect("SPDX-License-Identifier: GPL-2.0-only" in file(path).read_text(encoding="utf-8"),

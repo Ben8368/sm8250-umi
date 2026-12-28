@@ -73,6 +73,11 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-28 | [U-Boot 独立构建与官方 ISO 复核](../xiaomi-umi/evidence/uboot-official-iso-20261228.md) | 主机构建、原版 ISO 引导文件勘误及 QEMU 交接 |
+| 2026-12-28 | [Umi U-Boot 触控菜单构建](../xiaomi-umi/evidence/uboot-touch-20261228.md) | ARM64 构建、DTBO 预检与点按逻辑测试 |
+| 2026-12-28 | [Umi U-Boot 横屏触控与按键](../xiaomi-umi/evidence/uboot-touch-landscape-20261228.md) | CSOT 横屏与实体键的 RAM 验收，触控结果见更正 |
+| 2026-12-28 | [Umi 横屏触控验收更正](../xiaomi-umi/evidence/uboot-touch-correction-20261228.md) | 触控无响应 |
+| 2026-12-28 | [Umi 横屏菜单触控复测](../xiaomi-umi/evidence/uboot-touch-boost-20261228.md) | 升压供电修正后的真机点按与拖动取消 |
 | 2026-12-27 | [c1275 启动日志全量分诊](../xiaomi-umi/evidence/c1275-full-log-triage-20261227.md) | priority 3/4 全量启动日志分类、设备健康复查与未决内核/服务告警 |
 | 2026-12-27 | [全新 U-Boot 镜像刷写的 sparse 零块故障](../xiaomi-umi/evidence/uboot-fresh-flash-sparse-incident-20261227.md) | 首次完整写入后 c1193 Image 摘要不符；定位 DONT_CARE 遗留字节并修复为 RAW-only；管理员首设协议授权与实际 OTA 尚待完成 |
 | 2026-12-25 | [Umi Boot 内置 fnOS](../xiaomi-umi/evidence/uefi-boot-contained-20261225.md) | 候选构建通过，真机启动未达到 fnOS 判据 |
@@ -102,3 +107,11 @@
 | --- | --- | --- |
 | 2026-11-26 | `Ben8368/fnnas` 的 Release | 迁移前内核与原厂 DTBO 的发布记录，不是本仓库 Release |
 | 2026-09-27 | `misaka-link/umi-linux` 的 `v2026-09-27` | 外部 Debian 硬件与引导基线 |
+
+## 已退役固件
+
+提交 `c0ec217b7afb00d131a772dd7b8e353ecb2f2e67` 保留退役前的 EDK2 源码、来源锁与原许可。真机证据仍在上方索引，机外日志与产物沿用既有证据归档。
+
+- 内存、复位与交接的历史结论来自该 EDK2 构建。U-Boot 仍须以自己的 working FDT、保留内存和冷启动结果验收。
+- 历史 UFS 双 GPT 校验、DMA 停机与 RAM FAT 交接覆盖一次组合试验。物理 ESP 和持久安装仍无该实验的真机证据。
+- 重放步骤可用 `git show c0ec217b7afb00d131a772dd7b8e353ecb2f2e67:docs/archive/README.md` 查看。
