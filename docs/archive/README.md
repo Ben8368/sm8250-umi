@@ -73,6 +73,11 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-28 | [U-Boot 独立构建与官方 ISO 复核](../xiaomi-umi/evidence/uboot-official-iso-20261228.md) | 主机构建、原版 ISO 引导文件勘误及 QEMU 交接 |
+| 2026-12-28 | [Umi U-Boot 触控菜单构建](../xiaomi-umi/evidence/uboot-touch-20261228.md) | ARM64 构建、DTBO 预检与点按逻辑测试 |
+| 2026-12-28 | [Umi U-Boot 横屏触控与按键](../xiaomi-umi/evidence/uboot-touch-landscape-20261228.md) | CSOT 横屏与实体键的 RAM 验收，触控结果见更正 |
+| 2026-12-28 | [Umi 横屏触控验收更正](../xiaomi-umi/evidence/uboot-touch-correction-20261228.md) | 触控无响应 |
+| 2026-12-28 | [Umi 横屏菜单触控复测](../xiaomi-umi/evidence/uboot-touch-boost-20261228.md) | 升压供电修正后的真机点按与拖动取消 |
 | 2026-12-27 | [c1275 启动日志全量分诊](../xiaomi-umi/evidence/c1275-full-log-triage-20261227.md) | priority 3/4 全量启动日志分类、设备健康复查与未决内核/服务告警 |
 | 2026-12-27 | [全新 U-Boot 镜像刷写的 sparse 零块故障](../xiaomi-umi/evidence/uboot-fresh-flash-sparse-incident-20261227.md) | 首次完整写入后 c1193 Image 摘要不符；定位 DONT_CARE 遗留字节并修复为 RAW-only；管理员首设协议授权与实际 OTA 尚待完成 |
 | 2026-12-25 | [Umi Boot 内置 fnOS](../xiaomi-umi/evidence/uefi-boot-contained-20261225.md) | 候选构建通过，真机启动未达到 fnOS 判据 |

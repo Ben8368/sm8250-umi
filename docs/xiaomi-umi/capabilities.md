@@ -45,7 +45,9 @@
 | fnos-official-kernel | 官方 fnOS ARM64 内核与 Umi 外置驱动 | 实验性 | [c1193 构建](build.md#c1193)、[来源锁](../../devices/xiaomi/umi/kernel/sm8250-bsp.lock)、[WebUI OTA](evidence/uboot-webui-ota-autonomous-20261228.md)、[电源和网络](evidence/official-c1193-power-network-20261225.md)、[原生 USB 修复](evidence/umi-usb-ovs-repair-20261226.md) | 新装 c1193 首启及其至 c1275 的首次自动 OTA 已验证，保留 c1193 回退槽。带卷自动切换、第二组官方内核、充电闭环和 Iris 视频硬解待验 |
 | debian-ubuntu | 独立 Debian、Ubuntu 发行版适配 | 不支持 | [产品范围](../PRODUCT.md)、[官方 ISO 审计](uefi/official-arm-iso-audit.md) | 不单独适配；Debian 系路径由 fnOS ARM64 覆盖（官方 ISO 元数据标识 Debian 13），无独立镜像工作流 |
 | debian-legacy | 早期独立 Debian 适配 | 已退役 | [说明](legacy-debian.md) | 仅外部历史发布 |
-| fnos-official-iso | 官方 ARM64 ISO 启动、安装与重启 | 已规划 | [固件迁移计划](../implementation-plan.md#固件迁移) | 先验证外置独立磁盘。 |
+| uboot-standard-efi-media | U-Boot Standard Boot 手动发现 ARM64 EFI 介质 | 已实现待验证 | [独立构建](evidence/uboot-official-iso-20261228.md) | Umi `efi-media` 主机编译和 DTBO 预检通过；物理 ESP、USB Host 与 GOP 待验。 |
+| uboot-touch-menu | U-Boot 触控和手机按键启动菜单 | 已验证（限定环境） | [触控复测](evidence/uboot-touch-boost-20261228.md)、[横屏与实体键](evidence/uboot-touch-correction-20261228.md) | CSOT 经 Fastboot 临时启动，点按 USB EFI 触发扫描，拖到空白处松手取消。横屏与日志同向且前摄不挡文字，音量加减导航、短按电源确认已验证。OTG 安装介质与 fnOS 安装器输入待验。 |
+| fnos-official-iso | 官方 ARM64 ISO 启动、安装与重启 | 已规划 | [ISO 与 QEMU 复核](evidence/uboot-official-iso-20261228.md) | QEMU 启动原版 c920 安装环境；Umi 安装器与已安装系统需分别验证。先验证外置独立磁盘。 |
 
 ## 外部历史记录（不计入本项目验证）
 
