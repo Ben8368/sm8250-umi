@@ -201,6 +201,8 @@ def build(release, tree, slot_root, dtb=None, force=False, *, trial=False, lock_
                                   for name, data in sorted(firmware.items())}
             INITRD['build_ramdisk'](initrd, tree, release, firmware, out / 'initramfs', work,
                                     trial=trial)
+            if trial:
+                report['guard'] = 1
             files = {name: {'size': (out / name).stat().st_size, 'sha256': sha(out / name)}
                      for name in PUBLISH['FILES']}
             meta = dict(format=1, root_uuid=root, release=release, files=files)

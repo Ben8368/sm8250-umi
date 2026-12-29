@@ -141,7 +141,7 @@ static int boot_from(const char *source)
 {
 #ifdef UMI_RECOVERY_MENU
 	if (!strcmp(source, "fnos"))
-		return run_command("run umi_scan && run umi_auto", 0);
+		return run_command("run umi_default", 0);
 	if (!strcmp(source, "recovery"))
 		return run_command("run umi_recovery_boot", 0);
 #endif

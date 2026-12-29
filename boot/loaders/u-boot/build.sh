@@ -90,7 +90,7 @@ if [[ $profile == efi-* ]]; then
             sed -E '/^umi_efi_(current|previous)=/d' "$here/efi-lab.env"
             if [[ $profile == efi-trial || $profile == efi-recovery ]]; then
                 printf '\nCFLAGS_umi-slot.o += -DUMI_TRIAL\n' >> cmd/Makefile
-                sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest} umi.bootargs=1 ${umi_trial_diag}/' "$here/efi-slots.env"
+                sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest} umi.bootargs=1 umi.request=2 ${umi_trial_diag}/' "$here/efi-slots.env"
                 cat "$here/efi-trial.env"
             else
                 cat "$here/efi-slots.env"
@@ -102,7 +102,7 @@ if [[ $profile == efi-* ]]; then
         if [[ $profile == efi-recovery ]]; then
             sed -i -E '/^(bootcmd|bootdelay|stdin|stdout|stderr|serial_gadget)=/d' board/qualcomm/umi.env
             cat "$here/efi-touch.env" >> board/qualcomm/umi.env
-            sed -i 's/^bootcmd=umi_menu$/bootcmd=if umi_menu; then echo Umi menu exited; else run umi_scan \&\& run umi_auto; fi/' board/qualcomm/umi.env
+            sed -i 's/^bootcmd=umi_menu$/bootcmd=if umi_menu; then echo Umi menu exited; else run umi_default; fi/' board/qualcomm/umi.env
         fi
     else
         cat "$here/umi.env" "$here/efi-lab.env" > board/qualcomm/umi.env
