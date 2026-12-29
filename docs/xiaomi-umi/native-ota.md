@@ -11,7 +11,7 @@
 | 检查项 | 已记录的结果 | 对方案的影响 |
 | --- | --- | --- |
 | 发现更新和重启 | 北京时间 09:51 检查到 1.2.1202，09:58:34 确认更新及自动重启，系统事件记录 10:10 启动。新系统到达 `multi-user.target`，Web 恢复，更新页显示“自动更新已关闭，暂无可用更新”。 | 该版本组合的原生界面、安装入口和自动重启已经跑通。保留这条路径作为复现样本。[网页事件与进度](evidence/ota-20261202/README.md) · [重启后系统日志](evidence/ota-20261202/README.md) |
-| 官方包事务 | `trim-update` 记录 `LiveUpdate` 更新、`preupdate`、软件包安装、`postupdate`。12 个可见更新项均报告成功，尾部可见 `dpkg` 返回 0 的记录。官方包包括 `linux-image-6.18.18.c1276-trim`、同版模块和头文件、ARM64 内核元包、`firmware-linux-trim` 及 `trim`。 | 按实际混合事务复现。原生构建对已知供体包名做的 APT pin 覆盖有限，实测出现了新包名和 dpkg 调用。官方包归档、完整调用参数和最终包状态待补采。[更新清单](evidence/ota-20261202/README.md) · [确认更新后的日志](evidence/ota-20261202/README.md) · [RootFS 策略](../../distributions/fnos/scripts/native-rootfs.py#L452) |
+| 官方包事务 | `trim-update` 记录 `LiveUpdate` 更新、`preupdate`、软件包安装、`postupdate`。12 个可见更新项均报告成功，尾部可见 `dpkg` 返回 0 的记录。官方包包括 `linux-image-6.18.18.c1276-trim`、同版模块和头文件、ARM64 内核元包、`firmware-linux-trim` 及 `trim`。 | 按实际混合事务复现。原生构建对已知供体包名做的 APT pin 覆盖有限，实测出现了新包名和 dpkg 调用。官方包归档、完整调用参数和最终包状态待补采。[更新清单](evidence/ota-20261202/README.md) · [确认更新后的日志](evidence/ota-20261202/README.md) · [RootFS 策略](../../distributions/fnos/scripts/native-rootfs.py#L158-L162) |
 | 实际启动内核 | OTA 前后均为 `6.18.66-csot90-sm8250`。已见官方内核包报告成功，首启内核继续使用 Umi release。采集中缺少 Boot/DTBO 块设备前后摘要及模块、固件全量清单。 | 将这次结果记为“fnOS 用户态升级通过，启动仍使用 Umi 内核”。下一轮验证是否保留了完全一致的 Boot 与板级文件。Umi 内核切换待单独验收。[更新前内核日志](evidence/ota-20261202/README.md) · [更新后内核日志](evidence/ota-20261202/README.md) |
 | 存储与 ACL | 更新后页面仍显示存储空间 1 为 160.14 GB、已用 48.5 MB。事件日志记录 Windows ACL 转换成功。本轮使用空白存储。12 月 1 日有 Basic 卷及测试文件跨重启的记录，那次未经历本轮 OTA。 | 下一轮需用非空测试卷验证 OTA 前后内容、普通用户 ACL、回收站和恢复能力。ACL 转换需列入数据迁移清单。[实测摘要](evidence/ota-20261202/README.md) · [存储验收](umi-storage-layout.md) |
 | 升级后启动 | `resize-rootfs.service` 实际执行，发现 `userdata` 不是最后一个分区，自停用并以状态 1 退出。Docker 在升级前已有连接错误，重启后 `docker.service` 连续失败，`docker.socket` 可见 `service-start-limit-hit`。Wi-Fi、USB 网络和 Web 在启动后恢复。 | 核查升级前后 mask、unit 启用状态及触发者。`resize-rootfs` 必须在有、无尾部数据卷的两种布局上验证，不能依赖“不是最后一个分区”兜底。Docker 按升级前已有故障追踪，包含容器可用性承诺时补测。[扩容服务日志](evidence/ota-20261202/README.md) · [Docker 启动日志](evidence/ota-20261202/README.md) |
@@ -45,7 +45,7 @@
 
 ### 保留 Umi 内核的首个里程碑
 
-- 先处理 `resize-rootfs.service`。核对升级前的 mask、官方安装前后的 unit 与链接和首次重启时的启用者，找出板级策略失效或缺失的时点。证明升级和重启都不会把 `userdata`、GPT 或尾部存储纳入厂商扩容流程。现有 `umi-grow-rootfs` 仅在明确匹配的布局扩至该分区边界。[RootFS 掩码实现](../../distributions/fnos/scripts/native-rootfs.py#L413) · [Umi 扩容范围](umi-storage-layout.md)
+- 先处理 `resize-rootfs.service`。核对升级前的 mask、官方安装前后的 unit 与链接和首次重启时的启用者，找出板级策略失效或缺失的时点。证明升级和重启都不会把 `userdata`、GPT 或尾部存储纳入厂商扩容流程。现有 `umi-grow-rootfs` 仅在明确匹配的布局扩至该分区边界。[RootFS 掩码实现](../../distributions/fnos/scripts/native-rootfs.py#L110-L116) · [Umi 扩容范围](umi-storage-layout.md)
 - 保持 `userdata` 的 Btrfs 顶层根 `subvolid=5`、根 UUID 和实际分区边界。现有 `./tools/build/image.sh native` 是首装组装入口，会生成新根 UUID。OTA 复用验证规则并在现有根上更新文件，首装的大镜像 sparse 路径继续用于首次安装或明确授权的重装。[RootFS 策略](../../distributions/fnos/scripts/native-rootfs.py) · [Boot/RootFS 配对校验](../../distributions/fnos/scripts/verify-release.sh) · [Sparse 转换](../../distributions/fnos/scripts/make-sparse-image.sh)
 - 用带测试数据的独立卷做升级和恢复演练。升级前固定系统、账号、ACL、应用数据库、数据卷元数据和测试内容的基线，保存可还原的配套系统备份。Windows ACL 转换可能涉及数据卷状态，恢复演练需覆盖这一步。飞牛配置导出补充账号和设置，另按实测记录其未覆盖的配置和数据。[飞牛配置还原范围](https://help.fnnas.com/articles/v1/settings/sysrestore)
 
