@@ -42,7 +42,7 @@ static void persist_request_range(size_t length)
  * graceful shutdown before the 300 s hardware watchdog takeover window.
  */
 static u8 guard_digest[32];
-static bool armed, expired;
+static bool armed, expired, committing;
 static void guard_timeout(struct work_struct *work);
 static DECLARE_DELAYED_WORK(guard_work, guard_timeout);
 
@@ -91,7 +91,7 @@ static ssize_t guard_store(struct device *dev, struct device_attribute *attr,
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
 	if (count != 67 || buf[1] != ' ' || buf[66] != '\n' ||
-	    (buf[0] != '+' && buf[0] != '-') || hex2bin(digest, buf + 2, sizeof(digest)))
+	    (buf[0] != '+' && buf[0] != '-' && buf[0] != '!') || hex2bin(digest, buf + 2, sizeof(digest)))
 		return -EINVAL;
 	enable = buf[0] == '+';
 	mutex_lock(&request_lock);
@@ -111,8 +111,19 @@ static ssize_t guard_store(struct device *dev, struct device_attribute *attr,
 		}
 	} else if (memcmp(guard_digest, digest, sizeof(digest))) {
 		ret = -EINVAL;
+	} else if (buf[0] == '!') {
+		/* Never wait for a worker taking request_lock. If it already
+		 * started, reject promotion. A retry cannot extend this window.
+		 */
+		if (committing || !cancel_delayed_work(&guard_work)) {
+			ret = -EBUSY;
+		} else {
+			committing = true;
+			schedule_delayed_work(&guard_work, 30 * HZ);
+		}
 	} else {
 		armed = false;
+		committing = false;
 		memset(trace, 0, UMI_TRACE_MAGIC_SIZE);
 		persist_request_range(UMI_TRACE_OFFSET + UMI_TRACE_MAGIC_SIZE);
 		release = true;

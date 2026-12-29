@@ -200,6 +200,9 @@ def stage():
         if ('umi.trial' in params or current[-32:].hex() != params['umi.slot']
                 or stable != active or release == active or (DIR / 'trial.bin').exists()):
             raise ValueError('refusing to modify the running or unresolved slot')
+        # Some UMITRY01 firmware predates the mandatory handoff trace.
+        if params.get('umi.request') != '2':
+            raise ValueError('upgrade U-Boot to umi.request=2 before staging guarded trials')
         trial_page = Path('/sys/firmware/devicetree/base' + trial.NODE)
         if (trial_page / 'reg').read_bytes() != trial.REG:
             raise ValueError('stable kernel lacks trial memory')
@@ -295,6 +298,9 @@ def confirm():
     if (watchdog / 'identity').read_text().strip() != 'qcom_wdt':
         raise ValueError('unexpected watchdog')
     with open('/dev/watchdog0', 'wb', buffering=0) as device:
+        if guarded:
+            # Atomically exchange the health deadline for a bounded commit window.
+            GUARD.write_text('! ' + params['umi.slot'] + '\n')
         result = trial.finish(DIR, root, params, active, True)
         if guarded:
             GUARD.write_text('- ' + params['umi.slot'] + '\n')

@@ -69,7 +69,7 @@ def boot_parameters(text):
     result = {}
     for entry in text.split():
         key, _, value = entry.partition('=')
-        if key in ('umi.policy', 'umi.slot', 'umi.trial', 'umi.bootargs'):
+        if key in ('umi.policy', 'umi.slot', 'umi.trial', 'umi.bootargs', 'umi.request'):
             if key in result:
                 raise ValueError('duplicate boot parameter')
             result[key] = value

@@ -44,6 +44,20 @@ class GuardTests(unittest.TestCase):
                     trial.arm(manifest)
                 self.assertTrue(failed.exception.written)
 
+    def test_legacy_firmware_keeps_queue_before_build(self):
+        queue = self.base / "requested"
+        queue.write_text(RELEASE)
+        params = ota.trial.boot_parameters(f"umi.policy=trial1 umi.slot={SLOT}")
+        with patch.multiple(ota, DIR=self.base, QUEUE=queue), \
+                patch.dict(ota.SLOT, output=lambda *_: "1 reboot.target start waiting",
+                           build_lock=tempfile.TemporaryDirectory, build=Mock()), \
+                patch.object(ota, "running", return_value=(params, "root", "old")), \
+                patch.object(ota.trial, "read_slot", return_value=(bytes.fromhex(SLOT), "old")):
+            with self.assertRaisesRegex(ValueError, "umi.request=2"):
+                ota.stage()
+            ota.SLOT["build"].assert_not_called()
+            self.assertEqual(queue.read_text(), RELEASE)
+
     def test_guard_disarmed_only_after_successful_commit(self):
         (self.base / "trial.bin").touch()
         report = self.base / "trial.json"
@@ -64,7 +78,7 @@ class GuardTests(unittest.TestCase):
             return "idle" if path == self.guard and value == "- " + SLOT + "\n" else value
 
         def commit(*args):
-            self.assertEqual(read(self.guard), SLOT)
+            self.assertEqual(read(self.guard), "! " + SLOT + "\n")
             self.assertEqual(watchdog.read_bytes(), b"")
             return "confirmed"
 
@@ -74,10 +88,17 @@ class GuardTests(unittest.TestCase):
                 patch.object(health, "wait"), patch.object(Path, "read_text", read_attr), \
                 patch.object(ota, "open", create=True, side_effect=lambda *a, **k: watchdog.open("wb")), \
                 patch.object(ota.trial, "finish", side_effect=OSError) as finish:
+            # Expiry wins the race after the last read but before commit starts.
+            with patch.object(Path, "write_text", side_effect=OSError(16, "busy")):
+                with self.assertRaises(OSError):
+                    ota.confirm()
+                finish.assert_not_called()
+                self.assertEqual(watchdog.read_bytes(), b"")
             with self.assertRaises(OSError):
                 ota.confirm()
-            self.assertEqual(read(self.guard), SLOT)
+            self.assertEqual(read(self.guard), "! " + SLOT + "\n")
             self.assertEqual(watchdog.read_bytes(), b"")
+            self.guard.write_text(SLOT)
             finish.side_effect = commit
             ota.confirm()
             self.assertEqual(read(self.guard), "- " + SLOT + "\n")
