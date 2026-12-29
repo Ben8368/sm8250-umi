@@ -28,15 +28,16 @@ python3 -B -m unittest discover -v -s tools/verify/tests
 python3 -B -m unittest discover -v -s platforms/qualcomm/sm8250/kernel/tests
 python3 -B -m unittest discover -v -s devices/xiaomi/umi/boot/abl/tests
 python3 -B -m unittest discover -v -s devices/xiaomi/umi/kernel/tests
-python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_kernel_release.py
-python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_official_kernel_audit.py
-python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_umi_trial.py
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_native_rootfs_audit.py
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p 'test_kernel_release*.py'
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p 'test_official_kernel_audit*.py'
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p 'test_umi_trial*.py'
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_umi_ota_reliability.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_umi_uboot_fresh_rootfs.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_charge_recorder.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_sparse_image.py
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_build_acceptance.py
-python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_native_usb.py
+python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p 'test_native_usb*.py'
 python3 -B -m unittest discover -v -s distributions/fnos/scripts/tests -p test_webdav_transports.py
 python3 -B boot/loaders/u-boot/test-prepare-slot.py
 python3 -B boot/loaders/u-boot/test-build-output.py

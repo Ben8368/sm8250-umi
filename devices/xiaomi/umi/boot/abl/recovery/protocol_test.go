@@ -19,6 +19,12 @@ type peer struct {
 	io.Writer
 }
 
+func TestProtocolVersion(t *testing.T) {
+	if protocol != "SM8250-UMI-RECOVERY/2" {
+		t.Fatalf("unexpected wire version %q", protocol)
+	}
+}
+
 func TestReceive(t *testing.T) {
 	for _, data := range [][]byte{nil, bytes.Repeat([]byte{0, 10, 13, 17, 19, 255}, 16000)} {
 		input := fmt.Appendf(nil, "%s HASH %s %d\n", protocol, nonce, len(data))
@@ -36,12 +42,15 @@ func TestReceive(t *testing.T) {
 
 func TestReject(t *testing.T) {
 	for _, bad := range []string{
+		"FNNAS-UMI-RECOVERY/1 HASH " + nonce + " 0\n",
+		"FNNAS-UMI-RECOVERY/1 GPT " + nonce + "\n",
 		"", strings.Repeat("x", 128) + "\n", protocol + " EXEC " + nonce + " 0\n", protocol + " HASH not-a-nonce 0\n",
 		protocol + " HASH " + nonce + " +0\n", protocol + " HASH " + nonce + " 18446744073709551616\n",
 		fmt.Sprintf("%s HASH %s %d\n", protocol, nonce, maxPayload+1),
 	} {
 		var output bytes.Buffer
-		if err := receive(peer{strings.NewReader(bad), &output}, baseDigest, nil); err == nil || output.Len() != 0 {
+		unexpectedRead := func() (string, error) { t.Fatal("unexpected disk read"); return "", nil }
+		if err := receive(peer{strings.NewReader(bad), &output}, baseDigest, unexpectedRead); err == nil || output.Len() != 0 {
 			t.Fatalf("request %q not rejected: %q, %v", bad, &output, err)
 		}
 	}

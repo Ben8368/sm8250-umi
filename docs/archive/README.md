@@ -8,6 +8,12 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-29 | [Umi Recovery 7.3.11](../xiaomi-umi/evidence/umi-recovery-7311-20261229.md) | 稳定内核、独立载荷与真机串口验收 |
+| 2026-12-29 | [Umi Recovery M5 真机安装](../xiaomi-umi/evidence/umi-recovery-m5-hardware-20261229.md) | USB 停传、真机首装与重装、受保护区域比较 |
+| 2026-12-29 | [Umi M5 跨启动差异定位](../xiaomi-umi/evidence/umi-recovery-m5-lun-diff-20261229.md) | 主 UFS LUN 分段摘要与 logfs 对照 |
+| 2026-12-29 | [Umi Recovery M5](../xiaomi-umi/evidence/umi-recovery-m5-20261229.md) | 安装器构建、写入保护夹具和真机目标检查 |
+| 2026-12-29 | [Umi 技术债回归与 Recovery 验收](../xiaomi-umi/evidence/umi-debt-20261229.md) | U-Boot、ABL 诊断构建和 HASH 真机对照 |
+| 2026-12-29 | [技术债偿还记录](reviews/2026-12-29-debt.md) | Modem 与工程维护 |
 | 2026-12-28 | [Umi Recovery 7.3 构建试验](../xiaomi-umi/evidence/umi-recovery-73-build-20261228.md) | 7.3.10 固件编译与 7.3.11 选源、暂存和对象编译 |
 | 2026-12-28 | [Umi Recovery 7.3.10 RAM 启动](../xiaomi-umi/evidence/umi-recovery-73-ram-20261228.md) | ABL 直启、串口与块设备列表 |
 | 2026-12-28 | [Umi Recovery 临时启动试验](../xiaomi-umi/evidence/umi-recovery-ram-20261228.md) | 菜单显示、Recovery 选择返回与 Linux 探针黑屏 |

@@ -44,7 +44,7 @@ func configure() error {
 	for name, value := range map[string]string{
 		"idVendor": "0x1d6b", "idProduct": "0x0104", "bDeviceClass": "0xef",
 		"bDeviceSubClass": "0x02", "bDeviceProtocol": "0x01",
-		"strings/0x409/product":      "FnNAS Umi RAM Recovery",
+		"strings/0x409/product":      "SM8250-UMI RAM Recovery",
 		"strings/0x409/manufacturer": "Local test",
 		"strings/0x409/serialnumber": "UMI-RAM-RECOVERY",
 	} {

@@ -66,7 +66,7 @@ c1275 转换和暖重启试启动、健康确认已通过，较早的失败记�
 
 推荐本地编译后用 `native-local-debug` 组装。也可使用 `Build Umi kernel` 的候选包，随后执行 `native-debug` 或 `native-acceptance`。构建和 CI 不写设备。
 
-当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](../flash-acceptance.md) 与 [`umi-storage-layout.md`](../umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
+当前真机记录已覆盖完整包刷写、WebUI 和存储；以 [`flash-acceptance.md`](flash-acceptance.md) 与 [`umi-storage-layout.md`](umi-storage-layout.md) 的实际范围为准。OTA 仅观察到 `1.1.31 → 1.2.1202` 混合包安装后继续启动 Umi 内核，不外推为任意版本受支持。
 
 完整输出包含 `boot.img`、`rootfs.img`、`rootfs.simg`、`dtbo.img`、`lineage-dtbo.json` 和 `SHA256SUMS`、`FLASH.md`。构建验证 raw RootFS 后自动生成刷写用 sparse 镜像。获得明确授权后，按随包文档执行 `dtbo → boot → userdata → reboot`。保留 Android 时改用 [RAM 探针](ram-probe.md)。
 

@@ -15,13 +15,13 @@
 
 M4–M5 的实现顺序为离线输入与布局检查、内存 Recovery 启动、受限写入与读回、掉电恢复、真机安装和重装。首次分区初始化单独设计与验收。外置官方安装器的验证独立进行。
 
-M4 进展见[能力表](xiaomi-umi/capabilities.md)。下一步验证固件交接与独立部署；写入路径待实现。
+M4–M5 验收进度见[能力表](xiaomi-umi/capabilities.md#能力表)。
 
 ## 过渡路径与历史工作包
 
 WP-01、WP-06 至 WP-08 及 WP-11 随自建内核冻结。下表保留原验收入口和范围。
 
-工作包只写依赖与完成条件；当前优先级由 [CONTEXT](CONTEXT.md) 选择。真机授权与操作按[验收策略](device-acceptance.md)和[真机验收](flash-acceptance.md)执行。
+工作包只写依赖与完成条件；当前优先级由 [CONTEXT](CONTEXT.md) 选择。真机授权与操作按[验收策略](xiaomi-umi/device-acceptance.md)和[真机验收](xiaomi-umi/flash-acceptance.md)执行。
 
 | 工作包 | 内容 | 依赖 | 完成条件 |
 | --- | --- | --- | --- |

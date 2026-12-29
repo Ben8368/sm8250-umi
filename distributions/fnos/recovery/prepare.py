@@ -15,8 +15,7 @@ from stage_fnos_userland import read_lock
 from recovery_layout import plan_layout
 
 
-def prepare(iso, layout, output, lock):
-    plan = plan_layout(layout)
+def stage_iso(iso, archive, lock):
     with iso.open("rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != lock["bytes"]:
@@ -24,23 +23,25 @@ def prepare(iso, layout, output, lock):
         if hashlib.file_digest(source, "sha256").hexdigest() != lock["sha256"]:
             raise ValueError("ISO SHA-256 differs from the lock")
         source.seek(0)
-        output.mkdir()  # Never overwrite an existing staging directory.
-        archive = output / "trimfs.tgz"
-        manifest = output / "install-plan.json"
-        try:
-            size, digest = extract_archive_stream(
-                source, archive, info.st_size, lock["trimfs_bytes"], lock["trimfs_sha256"])
-            result = {
-                "version": lock["version"], "iso_sha256": lock["sha256"],
-                "archive": {"name": archive.name, "bytes": size, "sha256": digest},
-                "layout": plan,
-            }
-            manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-        except BaseException:
-            manifest.unlink(missing_ok=True)
-            archive.unlink(missing_ok=True)
-            output.rmdir()
-            raise
+        size, digest = extract_archive_stream(
+            source, archive, info.st_size, lock["trimfs_bytes"], lock["trimfs_sha256"])
+    return {"version": lock["version"], "iso_sha256": lock["sha256"],
+            "archive": {"name": archive.name, "bytes": size, "sha256": digest}}
+
+
+def prepare(iso, layout, output, lock):
+    plan = plan_layout(layout)
+    output.mkdir()  # Never overwrite an existing staging directory.
+    archive = output / "trimfs.tgz"
+    manifest = output / "install-plan.json"
+    try:
+        result = dict(stage_iso(iso, archive, lock), layout=plan)
+        manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    except BaseException:
+        manifest.unlink(missing_ok=True)
+        archive.unlink(missing_ok=True)
+        output.rmdir()
+        raise
     return result
 
 

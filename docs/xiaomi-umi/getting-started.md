@@ -32,7 +32,7 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 
 ## 安装
 
-完整步骤和日志留存以 [`flash-acceptance.md`](../flash-acceptance.md) 为准。构建时已生成 RootFS sparse 镜像。
+完整步骤和日志留存以 [`flash-acceptance.md`](flash-acceptance.md) 为准。构建时已生成 RootFS sparse 镜像。
 
 当前完整包使用**随包 DTBO**，默认顺序为：
 

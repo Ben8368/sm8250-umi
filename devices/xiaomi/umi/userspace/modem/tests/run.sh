@@ -70,7 +70,6 @@ build_and_run sahara -pthread -Wl,--wrap=poll,--wrap=read,--wrap=write
 build_and_run qmi \
     -Wl,--wrap=clock_gettime,--wrap=poll,--wrap=sendto,--wrap=recvfrom \
     -Wl,--wrap=open,--wrap=openlog,--wrap=syslog
-# Keep the existing signedness diagnostics visible in the TFTP sources.
-build_and_run tftp -Wno-error=sign-compare -I"$modem/qrtr" -I"$modem/tqftpserv" \
+build_and_run tftp -I"$modem/qrtr" -I"$modem/tqftpserv" \
     "$modem/tqftpserv/translate.c" "$modem/qrtr/"{qrtr,logging}.c \
     -Wl,--wrap=qrtr_open,--wrap=connect,--wrap=recvfrom,--wrap=open

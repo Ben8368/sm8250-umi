@@ -251,6 +251,8 @@ static int write_all(int fd, const void *buf, size_t len)
 			usleep(1000);
 			continue;
 		}
+		if (n == 0)
+			errno = EIO;
 		if (n <= 0)
 			return -1;
 		p += n;
@@ -459,6 +461,32 @@ static void safe_name(char *dst, const uint8_t *src, size_t len, int idx)
 	dst[j] = 0;
 }
 
+/* Keep the previous region until both the write and close have succeeded. */
+static int save_region(const char *path, const uint8_t *data, size_t len)
+{
+	char tmp[520];
+	int fd, error = 0;
+
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -1;
+	if (write_all(fd, data, len))
+		error = errno;
+	if (close(fd) && !error)
+		error = errno;
+	if (!error && rename(tmp, path) == 0)
+		return 0;
+	if (!error)
+		error = errno;
+	unlink(tmp);
+	errno = error;
+	return -1;
+}
+
 /* The modem hands its file system over: read every region into RAM. */
 static int efs_regions(int fd, int wide, uint64_t table_addr, uint64_t table_len)
 {
@@ -482,9 +510,8 @@ static int efs_regions(int fd, int wide, uint64_t table_addr, uint64_t table_len
 		uint64_t addr = wide ? le64(e + 8) : le32(e + 4);
 		uint64_t len = wide ? le64(e + 16) : le32(e + 8);
 		const uint8_t *fname = e + (wide ? 44 : 32);
-		char name[32], path[512], tmp[520];
+		char name[32], path[512];
 		uint8_t *buf;
-		int out;
 
 		safe_name(name, fname, 20, (int)(i / esz));
 		if (!len)
@@ -500,10 +527,9 @@ static int efs_regions(int fd, int wide, uint64_t table_addr, uint64_t table_len
 			free(table);
 			return -1;
 		}
-		snprintf(path, sizeof(path), "%s/%s", efs_dir, name);
-		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-		out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-		if (out < 0 || write_all(out, buf, len) || close(out) || rename(tmp, path))
+		if (snprintf(path, sizeof(path), "%s/%s", efs_dir, name) >= (int)sizeof(path))
+			info("EFS: region path too long");
+		else if (save_region(path, buf, len))
 			info("EFS: cannot save %s: %s", path, strerror(errno));
 		else
 			saved++;

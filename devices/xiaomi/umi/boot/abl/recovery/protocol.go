@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	protocol   = "FNNAS-UMI-RECOVERY/1"
+	protocol   = "SM8250-UMI-RECOVERY/2"
 	maxPayload = 64 << 20
 )
 

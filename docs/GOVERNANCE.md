@@ -20,7 +20,7 @@
 | 许可与版权 | [LICENSE](../LICENSE)、[NOTICE](../NOTICE.md)、逐文件声明 |
 | 设备能力与状态 | [能力表](xiaomi-umi/capabilities.md) |
 | 构建命令 | [构建指南](xiaomi-umi/build.md)与脚本 `--help` |
-| 发布与验收要求 | [发布](xiaomi-umi/release.md)、[真机验收](flash-acceptance.md)、[验收策略](device-acceptance.md) |
+| 发布与验收要求 | [发布](xiaomi-umi/release.md)、[真机验收](xiaomi-umi/flash-acceptance.md)、[验收策略](xiaomi-umi/device-acceptance.md) |
 | 实际 Release、PR、CI | 托管平台页面与准确运行记录 |
 | 风险与未证实假设 | [RISK_REGISTER](RISK_REGISTER.md) |
 | 有意的工程妥协 | [TECH_DEBT](TECH_DEBT.md) |
@@ -60,7 +60,6 @@
 | history | `docs/xiaomi-umi/evidence/*` | 真机与构建证据，保留原路径避免断链 |
 | history | `docs/architecture/migration-report.md`, `docs/architecture/migration-audit.md` | 迁移时点记录 |
 | history | `docs/xiaomi-umi/uefi/official-arm-iso-audit.md` | 带日期的静态审计 |
-| local-path | `docs/xiaomi-umi/native-ota.md` | 混合文档，引用外部证据归档位置，见 TD-001 |
 | legacy-ok | `NOTICE.md`, `docs/architecture/qualcomm-port-history.md`, `docs/umi-trimafs-vm.md` | 来源与历史说明，可写旧名称与外部路径 |
 | third-party | `platforms/qualcomm/sm8250/sources/*` | 导入的第三方快照，原文不改 |
 

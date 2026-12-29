@@ -33,10 +33,17 @@ cp -- "$out/linux/kernel-source.tsv" "$out/selected-linux.tsv"
 kernel="$out/linux/kernel-out"
 release=$(< "$kernel/include/config/kernel.release")
 [[ $release =~ ^7\.3\.[0-9]+-csot-sm8250$ ]] || exit 1
+for symbol in CRYPTO_USER_API_HASH CRYPTO_SHA256 BTRFS_FS; do
+    grep -qx "CONFIG_${symbol}=y" "$kernel/.config" || {
+        echo "Recovery requires built-in CONFIG_${symbol}." >&2
+        exit 1
+    }
+done
 make -s -C "$out/linux/linux" O="$kernel" ARCH=arm64 \
     CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION=-csot-sm8250 \
     -j"${JOBS:-$(nproc)}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install
 rm -f -- "$out/modules/lib/modules/$release/build" "$out/modules/lib/modules/$release/source"
+cp -- "$kernel/.config" "$kernel/System.map" "$out/modules/"
 depmod -b "$out/modules" "$release"
 unpack_bootimg --boot_img "$boot" --out "$out/donor" > "$out/donor-header.txt"
 bash "$repo/distributions/fnos/scripts/build-initramfs.sh" \
@@ -44,5 +51,7 @@ bash "$repo/distributions/fnos/scripts/build-initramfs.sh" \
     "$out/initramfs-tree" "$out/initrd.img"
 python3 -B "$repo/distributions/fnos/recovery/kernel_slot.py" \
     "$kernel" "$out/initrd.img" "$out/slot"
-python3 -B "$repo/distributions/fnos/recovery/build.py" build "$out/slot" "$out/bundle"
+bash "$repo/distributions/fnos/recovery/build-installer.sh" "$out/umi-install"
+python3 -B "$repo/distributions/fnos/recovery/build.py" build \
+    "$out/slot" "$out/bundle" --installer "$out/umi-install"
 printf 'Recovery bundle: %s\n' "$out/bundle"

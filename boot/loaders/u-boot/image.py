@@ -129,11 +129,14 @@ def check_payload(payload, persistent_env=None, touch=False, recovery_env=None):
     if recovery_env:
         env = [line for line in recovery_env.read_bytes().splitlines()
                if line and not line.startswith(b"#")]
-        require(any(line.startswith(b"bootcmd=if umi_menu;") for line in env)
+        commands = [line for line in env if line.startswith(b"bootcmd=")]
+        serial = commands == [b"bootcmd=run serial_gadget"] and b"bootdelay=-2" in env
+        menu = len(commands) == 1 and commands[0].startswith(b"bootcmd=if umi_menu;")
+        require((serial or menu)
                 and any(line.startswith(b"umi_recovery_boot=") for line in env),
-                "missing Recovery menu or boot command")
+                "missing Recovery startup or boot command")
         require(b"\0".join(env) + b"\0" in payload, "unexpected Recovery environment")
-        return
+        return menu
     if persistent_env:
         env = [line for line in persistent_env.read_bytes().splitlines()
                if line and not line.startswith(b"#")]
@@ -172,10 +175,10 @@ def main():
         return
     check_tree()
     check_ufs()
-    if args.touch or args.recovery_env:
-        check_touch_tree()
     payload = Path("src/u-boot-nodtb.bin").read_bytes()
-    check_payload(payload, args.persistent_env, args.touch, args.recovery_env)
+    recovery_menu = check_payload(payload, args.persistent_env, args.touch, args.recovery_env)
+    if args.touch or recovery_menu:
+        check_touch_tree()
     tree = Path("umi.dtb").read_bytes()
     # ABL v2 expects both gzip streams. No OS or donor initramfs is included.
     kernel = gzip.compress(payload, mtime=0)

@@ -76,6 +76,13 @@ class TransferTests(unittest.TestCase):
     def ready(self, digest=BASE):
         return b" ".join((host.PROTOCOL, b"READY", NONCE, digest.encode())) + b"\n"
 
+    def test_protocol_version_and_legacy_peer(self):
+        self.assertEqual(host.PROTOCOL, b"SM8250-UMI-RECOVERY/2")
+        port = FakeSerial(self.ready().replace(host.PROTOCOL, b"FNNAS-UMI-RECOVERY/1"))
+        with self.assertRaisesRegex(OSError, "READY/boot identity"):
+            self.transfer(port)
+        self.assertEqual(port.tx, host.PROTOCOL + b" HASH " + NONCE + b" 4\n")
+
     def test_boot_mismatch_does_not_send_payload(self):
         for response in (self.ready("c" * 64), self.ready().replace(NONCE, b"0" * 32), b"", b"login:"):
             port = FakeSerial(response)
