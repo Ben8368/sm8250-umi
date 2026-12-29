@@ -48,7 +48,7 @@
 | uboot-standard-efi-media | U-Boot Standard Boot 手动发现 ARM64 EFI 介质 | 已实现待验证 | [独立构建](evidence/uboot-official-iso-20261228.md) | Umi `efi-media` 主机编译和 DTBO 预检通过；物理 ESP、USB Host 与 GOP 待验。 |
 | uboot-touch-menu | U-Boot 触控和手机按键启动菜单 | 已验证（限定环境） | [触控复测](evidence/uboot-touch-boost-20261228.md)、[横屏与实体键](evidence/uboot-touch-correction-20261228.md) | CSOT 经 Fastboot 临时启动，点按 USB EFI 触发扫描，拖到空白处松手取消。横屏与日志同向且前摄不挡文字，音量加减导航、短按电源确认已验证。OTG 安装介质与 fnOS 安装器输入待验。 |
 | fnos-official-iso | 官方 ARM64 ISO 启动、安装与重启 | 已规划 | [ISO 与 QEMU 复核](evidence/uboot-official-iso-20261228.md) | QEMU 启动原版 c920 安装环境；Umi 安装器与已安装系统需分别验证。外置独立磁盘验证保留。 |
-| umi-recovery-install | 内置 UFS 的 Recovery 安装 | 实验性 | [Recovery 设计](../architecture/umi-recovery.md)、[M5 验证](evidence/umi-recovery-m5-20261229.md)、[7.3.11 真机验收](evidence/umi-recovery-7311-20261229.md) | 锁定的 1.2.1011 ISO 派生镜像通过隔离设备的完整写入、读回和分区保护检查。一台 256 GB Umi CSOT 经串口入口独立启动 Recovery，识别 64 GiB `userdata` 并拒绝错误 PARTUUID，配套菜单固件默认启动既有 c1275。真机菜单点选、系统安装、保留数据重装及掉电恢复待验。 |
+| umi-recovery-install | 内置 UFS 的 Recovery 安装 | 实验性 | [M5 真机安装](evidence/umi-recovery-m5-hardware-20261229.md)、[Recovery 设计](../architecture/umi-recovery.md) | 一台 256 GB Umi CSOT 使用锁定的 1.2.1011 ISO 派生镜像。USB 停传后重试首装，随后重装，两轮均通过完整读回并启动 c1193。每轮离线写入前后，主备 GPT、独立数据分区和其余 UFS 区域的摘要相同。跨启动主 LUN 差异待定位，非空卷文件访问、真机菜单点选和物理掉电恢复待验。 |
 
 ## 外部历史记录（不计入本项目验证）
 
