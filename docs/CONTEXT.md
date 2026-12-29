@@ -1,6 +1,6 @@
 # 当前上下文
 
-核对日期：2026-12-28
+核对日期：2026-12-29
 
 ## 阶段
 
@@ -8,6 +8,6 @@
 
 ## 近期优先级
 
-1. [M4–M5](implementation-plan.md#固件迁移)：实现 Recovery 的 ISO 暂存、布局检查、独立启动与受限安装，验收数据保留。
+1. [M4–M5](implementation-plan.md#固件迁移)：实现 Recovery 的受限安装与读回，验证中断恢复和重装保留数据。
 2. [M3/M7](implementation-plan.md#固件迁移)：保留标准 UEFI，继续验证真机 USB Host、GRUB、GOP 和外置介质启动。
 3. [过渡 OTA](implementation-plan.md#过渡路径与历史工作包)：补带卷首轮自动切换、冷启动与断电恢复。

@@ -48,7 +48,7 @@
 | uboot-standard-efi-media | U-Boot Standard Boot 手动发现 ARM64 EFI 介质 | 已实现待验证 | [独立构建](evidence/uboot-official-iso-20261228.md) | Umi `efi-media` 主机编译和 DTBO 预检通过；物理 ESP、USB Host 与 GOP 待验。 |
 | uboot-touch-menu | U-Boot 触控和手机按键启动菜单 | 已验证（限定环境） | [触控复测](evidence/uboot-touch-boost-20261228.md)、[横屏与实体键](evidence/uboot-touch-correction-20261228.md) | CSOT 经 Fastboot 临时启动，点按 USB EFI 触发扫描，拖到空白处松手取消。横屏与日志同向且前摄不挡文字，音量加减导航、短按电源确认已验证。OTG 安装介质与 fnOS 安装器输入待验。 |
 | fnos-official-iso | 官方 ARM64 ISO 启动、安装与重启 | 已规划 | [ISO 与 QEMU 复核](evidence/uboot-official-iso-20261228.md) | QEMU 启动原版 c920 安装环境；Umi 安装器与已安装系统需分别验证。外置独立磁盘验证保留。 |
-| umi-recovery-install | 内置 UFS 的 Recovery 安装 | 实验性 | [Recovery 设计](../architecture/umi-recovery.md)、[U-Boot 菜单观察](evidence/umi-recovery-ram-20261228.md)、[7.3.10 RAM 探针](evidence/umi-recovery-73-ram-20261228.md)、[7.3 构建](evidence/umi-recovery-73-build-20261228.md)、[固件 L2 与 ABL HASH 对照](evidence/umi-debt-20261229.md) | 2026-12-28 临时启动时用户观察到菜单，尚无绑定准确项目源码提交的菜单显示验收记录。7.3.10 ABL 直启探针报告只读列盘，搭载 7.3.10 载荷的 U-Boot 已通过 L2。ABL 直启诊断首轮未识别到端口，换用 lld19 基线后完成 4 KiB 回执并自动返回 fnOS。U-Boot Recovery 交接、安装、重装与掉电恢复待实现或验证。 |
+| umi-recovery-install | 内置 UFS 的 Recovery 安装 | 实验性 | [Recovery 设计](../architecture/umi-recovery.md)、[7.3.11 真机验收](evidence/umi-recovery-7311-20261229.md)、[菜单观察](evidence/umi-recovery-ram-20261228.md)、[ABL HASH 对照](evidence/umi-debt-20261229.md) | 一台 Umi CSOT 已刷入独立 7.3.11 载荷及菜单固件。临时 U-Boot 串口固件从 `recovery` 校验并经 EFI 启动 Linux，USB ACM 报告六个 UFS LUN。持久菜单固件默认启动 fnOS，SSH 与管理首页可达。菜单点选、安装、重装与掉电恢复待实现或验证。 |
 
 ## 外部历史记录（不计入本项目验证）
 
