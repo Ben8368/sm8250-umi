@@ -37,6 +37,7 @@ make -s -C "$out/linux/linux" O="$kernel" ARCH=arm64 \
     CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" LOCALVERSION=-csot-sm8250 \
     -j"${JOBS:-$(nproc)}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install
 rm -f -- "$out/modules/lib/modules/$release/build" "$out/modules/lib/modules/$release/source"
+cp -- "$kernel/.config" "$kernel/System.map" "$out/modules/"
 depmod -b "$out/modules" "$release"
 unpack_bootimg --boot_img "$boot" --out "$out/donor" > "$out/donor-header.txt"
 bash "$repo/distributions/fnos/scripts/build-initramfs.sh" \

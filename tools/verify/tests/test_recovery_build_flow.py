@@ -44,7 +44,7 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                     "include/config/kernel.release": (version + "-csot-sm8250\n").encode(),
                     "arch/arm64/boot/Image": b"MZ" + bytes(54) + b"ARMd" + b"Linux version " + (version + "-csot-sm8250 ").encode(),
                     "boot-csot.dtb": bytes.fromhex("d00dfeed") + struct.pack(">I", 40) + bytes(32),
-                    ".config": b"config", "staged-source.sha256": b"source",
+                    ".config": b"config", "System.map": b"symbols", "staged-source.sha256": b"source",
                     "kernel-source.tsv": (version + "\t" + "a" * 40 + "\n").encode(),
                 }
                 for name, data in files.items():
@@ -56,13 +56,22 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             ''')
             script(scripts / "build-initramfs.sh", r'''
                 #!/usr/bin/env bash
+                set -eu
+                test "$(cat "$2/.config")" = config
+                test "$(cat "$2/System.map")" = symbols
                 python3 - "$6" <<'PY'
                 import gzip, pathlib, sys
                 pathlib.Path(sys.argv[1]).write_bytes(gzip.compress(b"070701test"))
                 PY
             ''')
-            for name in ("make", "depmod"):
-                script(binaries / name, "#!/usr/bin/env bash\nexit 0\n")
+            script(binaries / "make", r'''
+                #!/usr/bin/env bash
+                set -eu
+                for arg in "$@"; do
+                    case "$arg" in INSTALL_MOD_PATH=*) mkdir -p -- "${arg#*=}" ;; esac
+                done
+            ''')
+            script(binaries / "depmod", "#!/usr/bin/env bash\nexit 0\n")
             script(binaries / "unpack_bootimg", '#!/usr/bin/env bash\nmkdir -p "$4"\n')
             firmware = root / "firmware"
             zap = firmware / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn"
