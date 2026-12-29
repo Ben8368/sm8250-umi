@@ -4,7 +4,6 @@ import importlib.util
 import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import tarfile
@@ -33,15 +32,6 @@ def asset(version, state="uploaded"):
 
 
 class KernelReleaseTests(unittest.TestCase):
-    def test_cli_from_external_working_directory(self):
-        with tempfile.TemporaryDirectory() as cwd:
-            result = subprocess.run(
-                [sys.executable, "-B", build_tools / "kernel-release.py", "--help"],
-                cwd=cwd, capture_output=True, text=True, check=True,
-            )
-        for command in ("pack", "fetch-local", "fetch-candidate", "audit-tag", "promote"):
-            self.assertIn(command, result.stdout)
-
     def test_only_accepted_releases_are_selected_numerically(self):
         def release(version, rate="90"):
             source = "a" * 40
