@@ -93,6 +93,7 @@ static int geometry(int fd, uint64_t bytes)
 		!ioctl(fd, BLKSSZGET, &sector) && sector == SECTOR;
 }
 
+/* Return -2 for a visible LUN whose identity or geometry is invalid. */
 static int find_disk(char sys[PATH_MAX])
 {
 	glob_t blocks;
@@ -114,7 +115,7 @@ static int find_disk(char sys[PATH_MAX])
 				close(fd);
 			if (result >= 0)
 				close(result);
-			result = -1;
+			result = -2;
 			break;
 		}
 		result = fd;
@@ -212,7 +213,13 @@ static int session(void)
 		puts("ERROR unexpected Recovery device-tree compatible");
 		return -1;
 	}
-	disk = find_disk(sys);
+	/* USB ACM can come up before the kernel finishes scanning UFS. */
+	for (int seconds = 0; ; seconds++) {
+		disk = find_disk(sys);
+		if (disk != -1 || seconds == 25)
+			break;
+		sleep(1);
+	}
 	if (disk < 0) {
 		puts("ERROR expected the 256 GB Umi internal UFS LUN 0");
 		return -1;
