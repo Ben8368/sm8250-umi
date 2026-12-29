@@ -47,7 +47,36 @@ python3 -B distributions/fnos/recovery/send-install.py --port ACM_PORT --partuui
 通过 sysfs 绑定实际分区节点，校验主备 GPT 后独占打开目标。检查新 Btrfs 双超级块后，
 先将旧超级块置零并同步。写完主体并直接读回全部镜像字节，核对 SHA-256 和 GPT 后才提交双超级块。
 传输中断时从 Recovery 重发整份介质。收到 `DONE` 后选择重启，核对 c1193、管理入口和原数据卷。
+菜单固件默认启动 fnOS，系统启动命令返回时自动尝试一次经载荷摘要校验的 Recovery。
+该入口不会自动写盘。安装中断后应重新传输完整介质。若已进入 Linux 后挂起，固件无法据此判断系统状态。
 标准 UEFI 外盘安装独立验收。
+
+## 保留数据重装复核
+
+只在已导入的独立数据卷内准备专用测试目录及非空文件，记录文件所有者的实际读取结果。
+将 [核对工具](../../tools/device/umi-volume-proof.py) 放在 Linux 端，重装前后分别执行
+`python3 umi-volume-proof.py /vol1 umi-reinstall-test owner.bin sample.bin`。
+将第一次输出的 JSON 保存在设备外。重装后重新导入同一卷，通过 `--compare BEFORE.json`
+核对卷身份、文件内容、数字属主、权限与可见扩展属性，另以目标账号读回。工具不创建文件或导入卷。
+ACL 字节相同不保证实际授权，用户账号、应用和 WebUI 的存储登记需分别复核。
+
+### 重装后重新登记已有 ZFS 卷
+
+以下流程限于[已测的单池、单数据集环境](../xiaomi-umi/evidence/umi-reliability-20261229.md)。
+重装会清除系统分区内的池缓存和 fnOS 存储登记。安装器不应猜测数据盘归属或自动接管未识别的池。
+
+1. 在重装前把核对工具输出的池 GUID、数据集 GUID 和原挂载点保存在系统外。
+2. 登录后先用 `zpool list -Hp -o name,guid` 及 `findmnt --mountpoint /vol1` 判断现状。
+   已挂载的池直接核对，未导入时用 `zpool import` 查看候选。设备名可能跨启动变化。
+3. 仅对已确认归属、处于 ONLINE 且未在其他系统使用的原池，运行
+   `zpool import -N -o cachefile=none POOL_GUID`。这里的 POOL_GUID 替换为原数字标识。
+   用 `zfs get -Hp -o name,property,value guid,mountpoint POOL_NAME` 核对原数据集与挂载点。
+   身份不符、卷忙或要求强制导入时停止。不要格式化、重建池或批量修改权限。
+4. 在 fnOS 存储空间管理中对已识别的原卷选择“去挂载”。核对卷和文件清单。
+   对仅有该池、默认缓存缺失、系统已启用 zfs-import-cache 和 zfs-mount 的环境，
+   用 `zpool set cachefile=/etc/zfs/zpool.cache POOL_NAME` 恢复系统导入缓存。
+   POOL_NAME 使用前面确认的池名。不要覆盖其他池的已有配置。
+5. 正常重启后检查上述服务、读写挂载、WebUI 存储状态、文件清单和实际账号的读回结果。
 
 ## Recovery 启动
 
