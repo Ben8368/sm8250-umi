@@ -8,6 +8,7 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-29 | [Umi 重装与异常恢复](../xiaomi-umi/evidence/umi-reliability-20261229.md) | 非空卷、停传后自动进入 Recovery 和试启动恢复 |
 | 2026-12-29 | [Umi Recovery 7.3.11](../xiaomi-umi/evidence/umi-recovery-7311-20261229.md) | 稳定内核、独立载荷与真机串口验收 |
 | 2026-12-29 | [Umi Recovery M5 真机安装](../xiaomi-umi/evidence/umi-recovery-m5-hardware-20261229.md) | USB 停传、真机首装与重装、受保护区域比较 |
 | 2026-12-29 | [Umi M5 跨启动差异定位](../xiaomi-umi/evidence/umi-recovery-m5-lun-diff-20261229.md) | 主 UFS LUN 分段摘要与 logfs 对照 |

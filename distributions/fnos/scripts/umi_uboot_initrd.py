@@ -107,6 +107,40 @@ def prepare_early_modules(tree, release, stage, *, trial=False):
     return active, sorted(str(path) for path in dependencies)
 
 
+def install_trial_guard(stage):
+    # A promoted slot reuses this initramfs. Never arm on a stable boot.
+    init = stage / 'init'
+    if init.is_symlink() or not init.is_file():
+        raise ValueError('missing regular trial init')
+    original = init.read_bytes()
+    anchor = b'\nload_modules\n'
+    if original.count(anchor) != 1 or b'umi-trial-request/guard' in original:
+        raise ValueError('unknown trial initramfs module loading sequence')
+    hook = br'''
+umi_arm_guard() {
+    guard=/sys/class/misc/umi-trial-request/guard
+    slot= trial= policy=
+    for arg in $(cat /proc/cmdline); do
+        case "$arg" in
+            umi.slot=*) slot=${arg#*=} ;;
+            umi.trial=*) trial=${arg#*=} ;;
+            umi.policy=*) policy=${arg#*=} ;;
+        esac
+    done
+    [ -n "$trial" ] || return 0
+    [ "$policy" = trial1 ] && [ "$slot" = "$trial" ] &&
+        printf '+ %s\n' "$trial" > "$guard" &&
+        [ "$(cat "$guard")" = "$trial" ]
+}
+if ! umi_arm_guard; then
+    echo 'Umi: cannot arm trial deadline, returning to stable slot' >/dev/kmsg
+    reboot -f
+    exit 1
+fi
+'''
+    init.write_bytes(original.replace(anchor, anchor + hook))
+
+
 def unpack(initrd, stage):
     with Path(initrd).open('rb') as stream:
         magic = stream.read(6)
@@ -151,6 +185,8 @@ def build_ramdisk(initrd, tree, release, firmware, dest, work, *, trial=False):
     if (stage / 'lib/modules').resolve() != base.parent or not (base / 'modules.order').is_file():
         raise ValueError('unexpected initrd layout')
     prepare_early_modules(tree, release, stage, trial=trial)
+    if trial:
+        install_trial_guard(stage)
     COMPAT['install_firmware'](stage, firmware)
     listing = repack(stage, dest)
     extra = [str(path.relative_to(stage)) for path in (base / 'extra').glob('*.ko')]

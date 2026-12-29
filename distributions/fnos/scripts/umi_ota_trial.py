@@ -22,6 +22,7 @@ SLOT = runpy.run_path(str(Path(__file__).with_name('umi-uboot-slot.py')))
 DIR = Path('/.umi-boot')
 QUEUE = DIR / 'requested'
 REPORT = DIR / 'trial.json'
+GUARD = Path('/sys/class/misc/umi-trial-request/guard')
 ENROLL_READ_ATTEMPTS = 3
 
 
@@ -199,6 +200,9 @@ def stage():
         if ('umi.trial' in params or current[-32:].hex() != params['umi.slot']
                 or stable != active or release == active or (DIR / 'trial.bin').exists()):
             raise ValueError('refusing to modify the running or unresolved slot')
+        # Some UMITRY01 firmware predates the mandatory handoff trace.
+        if params.get('umi.request') != '2':
+            raise ValueError('upgrade U-Boot to umi.request=2 before staging guarded trials')
         trial_page = Path('/sys/firmware/devicetree/base' + trial.NODE)
         if (trial_page / 'reg').read_bytes() != trial.REG:
             raise ValueError('stable kernel lacks trial memory')
@@ -260,6 +264,8 @@ def pending_release(root):
 
 def confirm():
     if not (DIR / 'trial.bin').exists():
+        if GUARD.is_file() and GUARD.read_text().strip() != 'idle':
+            raise ValueError('trial boot without a pending manifest')
         status.refresh(DIR, REPORT)
         return
     params, root, active = running()
@@ -276,17 +282,30 @@ def confirm():
     report = json.loads(REPORT.read_text())
     if report['release'] != active or Path(report['slot']).name != params['umi.slot']:
         raise ValueError('wrong trial report')
+    guarded = 'guard' in report or GUARD.exists()
+    if guarded and (report.get('guard') != 1 or GUARD.read_text().strip() != params['umi.slot']):
+        raise ValueError('missing or mismatched early trial deadline')
     for name, item in report['bsp']['modules'].items():
         module = Path('/usr/lib/modules') / active / 'extra' / (name + '.ko')
         if SLOT['sha'](module) != item['sha256']:
             raise ValueError('module changed: ' + name)
     status.publish(DIR, 'checking', active)
     health.wait(active, report['volumes'] if 'volumes' in report else health.snapshot())
+    # Probes can block long enough for the driver to start a rollback.
+    if guarded and GUARD.read_text().strip() != params['umi.slot']:
+        raise ValueError('trial deadline expired during health checks')
     watchdog = Path('/sys/class/watchdog/watchdog0')
     if (watchdog / 'identity').read_text().strip() != 'qcom_wdt':
         raise ValueError('unexpected watchdog')
     with open('/dev/watchdog0', 'wb', buffering=0) as device:
+        if guarded:
+            # Atomically exchange the health deadline for a bounded commit window.
+            GUARD.write_text('! ' + params['umi.slot'] + '\n')
         result = trial.finish(DIR, root, params, active, True)
+        if guarded:
+            GUARD.write_text('- ' + params['umi.slot'] + '\n')
+            if GUARD.read_text().strip() != 'idle':
+                raise ValueError('failed to disarm trial deadline')
         device.write(b'V')
     status.publish(DIR, result, active)
     if (watchdog / 'state').read_text().strip() != 'inactive':
@@ -324,9 +343,11 @@ def main():
             confirm()
         except Exception:
             if any(arg.startswith('umi.trial=') for arg in Path('/proc/cmdline').read_text().split()):
-                if (DIR / 'trial.bin').exists():
-                    status.publish(DIR, 'confirmation-failed', platform.release())
-                subprocess.run(['systemctl', '--no-block', 'reboot'], check=True)
+                try:
+                    if (DIR / 'trial.bin').exists():
+                        status.publish(DIR, 'confirmation-failed', platform.release())
+                finally:
+                    subprocess.run(['systemctl', '--no-block', 'reboot'], check=True, timeout=10)
             raise
 
 

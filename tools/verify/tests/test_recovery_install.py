@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -34,7 +35,34 @@ class InstallTests(unittest.TestCase):
 #include "install.h"
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
+
+/* Stop without running the installer's error path at each durability boundary. */
+int __real_fdatasync(int);
+int __wrap_fdatasync(int fd)
+{
+    static int step;
+    const char *cut = getenv("UMI_TEST_STOP_AFTER_SYNC");
+    int result = __real_fdatasync(fd);
+
+    if (!result && cut && ++step == atoi(cut))
+        _exit(77);
+    return result;
+}
+
+/* Exit between writes too, before a sync or an error handler can run. */
+ssize_t __real_pwrite(int, const void *, size_t, off_t);
+ssize_t __wrap_pwrite(int fd, const void *buf, size_t size, off_t offset)
+{
+    static int step;
+    const char *cut = getenv("UMI_TEST_STOP_AFTER_WRITE");
+    ssize_t result = __real_pwrite(fd, buf, size, offset);
+
+    if (result == (ssize_t)size && cut && ++step == atoi(cut))
+        _exit(78);
+    return result;
+}
 
 int main(int argc, char **argv)
 {
@@ -61,7 +89,7 @@ int main(int argc, char **argv)
 ''', encoding="ascii")
         cls.program = work / "test-install"
         subprocess.run(["cc", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                        "-I", SRC, "-o", cls.program, fixture,
+                        "-I", SRC, "-o", cls.program, fixture, "-Wl,--wrap=fdatasync,--wrap=pwrite",
                         *(SRC / f"install-{part}.c" for part in ("gpt", "image", "io"))],
                        check=True)
 
@@ -130,7 +158,7 @@ int main(int argc, char **argv)
         struct.pack_into("<QI", data, 0x88, 1, SECTOR)
         return bytes(data)
 
-    def run_install(self, mode, digest=None):
+    def run_install(self, mode, digest=None, cut=0, stop_write=0):
         with tempfile.TemporaryFile() as transfer:
             if mode != "bad_header":
                 transfer.write(b"".join(self.supers))
@@ -146,7 +174,9 @@ int main(int argc, char **argv)
                     transfer.write(b"\x01" + stream.read(CHUNK) + b"\x01")
             transfer.seek(0)
             return subprocess.run([self.program, self.disk, self.target, digest or self.digest],
-                                  stdin=transfer, capture_output=True, timeout=25)
+                                  stdin=transfer, capture_output=True, timeout=25,
+                                  env=dict(os.environ, UMI_TEST_STOP_AFTER_SYNC=str(cut),
+                                           UMI_TEST_STOP_AFTER_WRITE=str(stop_write)))
 
     def check_protected(self):
         with self.disk.open("rb") as stream:
@@ -187,6 +217,55 @@ int main(int argc, char **argv)
         self.assertEqual(result.returncode, 4)
         self.assertIn(b"VERIFY", result.stdout)
         self.check_superblocks((bytes(SECTOR), bytes(SECTOR)))
+
+    def test_abrupt_stop_and_full_retry_at_each_commit_barrier(self):
+        empty = bytes(SECTOR)
+        for cut, expected in enumerate(((empty, empty), (empty, empty),
+                                        (empty, self.supers[1]), self.supers), 1):
+            with self.subTest(barrier=cut):
+                with self.target.open("r+b") as target:
+                    target.seek(100 << 20)
+                    target.write(b"old system data")
+                result = self.run_install("valid", cut=cut)
+                self.assertEqual(result.returncode, 77, result.stderr)
+                self.check_superblocks(expected)
+                self.check_protected()
+                if cut >= 3:
+                    with self.target.open("rb") as target:
+                        target.seek(100 << 20)
+                        self.assertEqual(target.read(15), b"system contents")
+                self.assertEqual(self.run_install("valid").returncode, 0)
+                self.check_superblocks(self.supers)
+                self.check_protected()
+
+    def test_abrupt_stop_between_writes_never_exposes_a_mixed_image(self):
+        empty = bytes(SECTOR)
+        # Two invalidations, one write per chunk, then backup and primary.
+        chunks = BYTES // CHUNK
+        backup_chunk = SUPERS[1] // CHUNK + 1
+        payload = 100 << 20
+        for stop in (1, 2, 3, 2 + backup_chunk, 2 + chunks, 3 + chunks, 4 + chunks):
+            with self.subTest(write=stop):
+                with self.target.open("r+b") as stream:
+                    for offset, header in zip(SUPERS, self.supers):
+                        old = bytearray(header)
+                        old[0x20] ^= 1
+                        stream.seek(offset)
+                        stream.write(old)
+                    stream.seek(payload)
+                    stream.write(b"old system data")
+                self.assertEqual(self.run_install("valid", stop_write=stop).returncode, 78)
+                backup = self.supers[1] if stop >= 3 + chunks else empty
+                primary = self.supers[0] if stop == 4 + chunks else empty
+                self.check_superblocks((primary, old if stop == 1 else backup))
+                self.check_protected()
+                with self.target.open("rb") as stream:
+                    stream.seek(payload)
+                    self.assertEqual(stream.read(15), b"old system data" if stop <= 2 + payload // CHUNK
+                                     else b"system contents")
+                self.assertEqual(self.run_install("valid").returncode, 0)
+                self.check_superblocks(self.supers)
+                self.check_protected()
 
     def test_bad_source_headers_preserve_existing_system(self):
         self.assertEqual(self.run_install("bad_header").returncode, 4)

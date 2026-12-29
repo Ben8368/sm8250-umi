@@ -30,10 +30,32 @@ def filesystem_uuid(path):
         ['findmnt', '-nro', 'UUID', '--mountpoint', path], text=True, timeout=3).strip().lower()
 
 
+def volume_id(path, kind):
+    if kind != 'zfs':
+        return filesystem_uuid(path)
+    # ZFS is mounted by dataset name and usually has no findmnt UUID.
+    # Names may be reused on a different pool. Match both immutable GUIDs.
+    source = subprocess.check_output(
+        ['findmnt', '-nro', 'SOURCE', '--mountpoint', path], text=True, timeout=3).strip()
+    dataset, bracket, subdir = source.partition('[')
+    if bracket and (not subdir.startswith('/') or not subdir.endswith(']') or '\n' in subdir):
+        return ''
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9.:_/-]*', dataset):
+        return ''
+    guids = []
+    for command, name in [('zpool', dataset.split('/')[0]), ('zfs', dataset)]:
+        guid = subprocess.check_output(
+            [command, 'get', '-Hp', '-o', 'value', 'guid', name], text=True, timeout=3).strip()
+        if not re.fullmatch('[1-9][0-9]{0,19}', guid):
+            return ''
+        guids.append(guid)
+    return 'zfs:' + ':'.join(guids) + bracket + subdir
+
+
 def snapshot(mountinfo=Path('/proc/self/mountinfo'), fstab=Path('/etc/fstab')):
     volumes = {}
     for path, (fs, _) in mounted_volumes(mountinfo.read_text()).items():
-        uuid = filesystem_uuid(path)
+        uuid = volume_id(path, fs)
         if not uuid or len(uuid.split()) != 1:
             raise ValueError(f'cannot identify filesystem at {path}')
         volumes[path] = {'type': fs, 'uuid': uuid}
@@ -60,7 +82,7 @@ def volumes_ready(expected, mountinfo=Path('/proc/self/mountinfo')):
         if (fs not in ('auto', kind) or 'rw' not in options or
                 os.statvfs(path).f_flag & os.ST_RDONLY):
             return False
-        if isinstance(volume, dict) and (not volume['uuid'] or filesystem_uuid(path) != volume['uuid']):
+        if isinstance(volume, dict) and (not volume['uuid'] or volume_id(path, kind) != volume['uuid']):
             return False
         with os.scandir(path) as entries:
             next(entries, None)

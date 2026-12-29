@@ -62,6 +62,35 @@ static void sync_trial_page(void)
 	flush_dcache_range(UMI_TRIAL_ADDR, UMI_TRIAL_ADDR + SZ_4K);
 }
 
+/* The 31 independent record locations start beyond the legacy request and
+ * diagnostic. Reject uncertain bits; the entire resulting ID still has to
+ * equal the digest of the actual trial manifest. Never repair the manifest.
+ */
+static bool take_replicas(u8 *page, u8 *digest)
+{
+	u8 record[40] = {};
+	bool certain = true;
+	int i, bit, copy;
+
+	for (i = 0; i < sizeof(record); ++i) {
+		for (bit = 0; bit < 8; ++bit) {
+			int ones = 0;
+
+			for (copy = 1; copy <= 31; ++copy)
+				ones += (page[128 * copy + i] >> bit) & 1;
+			if (ones >= 20)
+				record[i] |= 1U << bit;
+			else if (ones > 11)
+				certain = false;
+		}
+	}
+	memset(page + 128, 0, SZ_4K - 128);
+	if (!certain || memcmp(record, "UMITRY02", 8))
+		return false;
+	memcpy(digest, record + 8, 32);
+	return true;
+}
+
 /* Diagnostics never authorize a boot. Only the one-shot request does. */
 static int take_request(void)
 {
@@ -74,7 +103,12 @@ static int take_request(void)
 		return -1;
 	}
 	trace = page + UMI_TRACE_OFFSET;
-	if (memcmp(page, "UMITRY01", 8)) {
+	if (!memcmp(page, "UMITRY01", 8)) {
+		memcpy(trial_digest, page + 8, sizeof(trial_digest));
+		memset(page + 128, 0, SZ_4K - 128);
+	} else if (!take_replicas(page, trial_digest)) {
+		memset(page, 0, 8 + SHA256_SUM_LEN);
+		sync_trial_page();
 		event = trace[UMI_TRACE_LEN - 1];
 		if (!memcmp(trace, UMI_TRACE_MAGIC, 8) && (event == 'H' || event == 'R')) {
 			memcpy(trial_digest, trace + 8, sizeof(trial_digest));
@@ -88,7 +122,6 @@ static int take_request(void)
 		unmap_sysmem(page);
 		return -1;
 	}
-	memcpy(trial_digest, page + 8, sizeof(trial_digest));
 	have_trial_digest = true;
 	memset(page, 0, 8 + SHA256_SUM_LEN);
 	memset(trace, 0, UMI_TRACE_LEN);

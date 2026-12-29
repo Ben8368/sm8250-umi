@@ -35,6 +35,37 @@ class BuildOutputTest(unittest.TestCase):
 
 
 class RecoveryEnvironmentTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "requires bash")
+    def test_broken_system_falls_back_once_to_verified_recovery(self):
+        env = {}
+        for name in ("efi-slots", "efi-trial", "efi-recovery"):
+            for line in BUILD.with_name(name + ".env").read_text().splitlines():
+                if line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    env["umi_stable" if name == "efi-slots" and key == "umi_auto" else key] = value
+        script = r"""
+        run() { eval "${!1}"; }
+        umi_scan='echo scan'
+        umi_slot() { echo "$1"; [[ $1 = "$valid" ]]; }
+        umi_check=true
+        umi_efi_start='echo system; exit 0'
+        umi_recovery() { echo verify; [[ $valid != corrupt ]]; }
+        umi_recovery_args=true
+        bootefi() { echo recovery; }
+        run umi_default
+        """
+        for valid, expected in {
+            "current": ["scan", "trial", "current", "system"],
+            "previous": ["scan", "trial", "current", "previous", "system"],
+            "missing": ["scan", "trial", "current", "previous", "scan", "verify", "recovery"],
+            "corrupt": ["scan", "trial", "current", "previous", "scan", "verify"],
+        }.items():
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env=dict(os.environ, **env, valid=valid), timeout=5)
+            self.assertEqual(result.returncode, int(valid == "corrupt"), result.stderr)
+            self.assertEqual([s for s in result.stdout.splitlines() if not s.startswith("Umi:")],
+                             expected)
+
     def test_recovery_startup_matches_compiled_environment(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / "umi.env"

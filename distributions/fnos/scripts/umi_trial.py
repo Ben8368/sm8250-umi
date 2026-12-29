@@ -69,7 +69,7 @@ def boot_parameters(text):
     result = {}
     for entry in text.split():
         key, _, value = entry.partition('=')
-        if key in ('umi.policy', 'umi.slot', 'umi.trial', 'umi.bootargs'):
+        if key in ('umi.policy', 'umi.slot', 'umi.trial', 'umi.bootargs', 'umi.request'):
             if key in result:
                 raise ValueError('duplicate boot parameter')
             result[key] = value
@@ -101,10 +101,10 @@ def read_slot(directory, root, name):
     return data, meta.get('release')
 
 
-def request_bytes(manifest):
+def request_bytes(manifest, replicated=False):
     if len(manifest) < 32:
         raise ValueError('invalid trial manifest')
-    return b'UMITRY01' + manifest[-32:]
+    return (b'UMITRY02' if replicated else b'UMITRY01') + manifest[-32:]
 
 
 def arm(data):
@@ -117,7 +117,7 @@ def arm(data):
     except OSError as error:
         raise TrialArmError(str(error), written=False) from error
     try:
-        request = request_bytes(data)
+        request = request_bytes(data, 'umi.request=2' in Path('/proc/cmdline').read_text().split())
         try:
             if os.write(fd, request) != len(request):
                 raise TrialArmError('short trial request write', written=True)
