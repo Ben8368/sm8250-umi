@@ -238,9 +238,6 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 			ret = umi_touch_read(touch, &event);
 			if (!ret)
 				break;
-#ifdef UMI_RECOVERY_MENU
-			auto_boot = false;
-#endif
 			if (ret == -EAGAIN)
 				continue;
 			if (ret < 0) {
@@ -250,6 +247,10 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 				draw_menu(console, selected, false, message, touch_status);
 				break;
 			}
+#ifdef UMI_RECOVERY_MENU
+			if (event.type == UMI_TOUCH_DOWN)
+				auto_boot = false;
+#endif
 			picked = track_tap(&tap, &event, text->y_charsize, display->rot);
 		}
 
