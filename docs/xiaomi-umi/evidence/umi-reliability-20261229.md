@@ -34,7 +34,7 @@ environment: Windows、Fastboot、USB ACM/NCM、fnOS 1.2.1011
 origin: local
 repository: Ben8368/sm8250-umi
 branch: codex/umi-reinstall-ota-recovery
-source_sha: 3460d40062979ddc6522c9894a40bd5a89c65df9
+source_sha: 626169a3d99e2dbaf37805f30ef04a2b912d535c
 linux_sha: 5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f
 firmware_sha: 904d52b8cc8ae5e7983fc2a328a1fde200702c93
 profile: Recovery 7.3.11-csot-sm8250、efi-recovery-serial、efi-recovery
@@ -72,7 +72,7 @@ environment: Windows 主机、USB NCM、fnOS c1193
 origin: local
 repository: Ben8368/sm8250-umi
 branch: codex/umi-reinstall-ota-recovery
-source_sha: 3460d40062979ddc6522c9894a40bd5a89c65df9
+source_sha: 626169a3d99e2dbaf37805f30ef04a2b912d535c
 firmware_sha: 904d52b8cc8ae5e7983fc2a328a1fde200702c93
 profile: efi-recovery、UMITRY02、6.18.18.c1193-trim
 toolchain: GCC 13.3.0、Binutils 2.42、设备 GCC 12.2.0、Make 4.3
@@ -97,7 +97,7 @@ claim: 安装器 11 个中断位置均可重新完整安装，试启动守护、
 result: PASS
 date: 2026-12-29
 environment: Ubuntu 24.04 WSL，基线加工作区改动，测试输入清单 SHA-256 d6b6a39dbdf3afc1256c1fa8e69b973be2500c62f3824d9c41997fc7caa65cdd
-source_sha: 3460d40062979ddc6522c9894a40bd5a89c65df9
+source_sha: 626169a3d99e2dbaf37805f30ef04a2b912d535c
 commands: bash tools/verify/ci-check.sh，日志 SHA-256 202b34131f61a19874d6765b947e41190d771ea588dbcc0acb74f5ac95dc75a2
 exit: 0
 scope: 37 项检查通过。默认跳过的 ARM64 PTY 对端用例另跑通过，独立日志 SHA-256 67d37235d49df15d46cb2c39b609e97b4e68956a28d18b0ece257ba74a70d12d
@@ -140,7 +140,7 @@ environment: Windows 主机，USB NCM，测试 Wi-Fi，设备自带更新器
 origin: local
 repository: Ben8368/sm8250-umi
 branch: codex/umi-reinstall-ota-recovery
-source_sha: 3460d40062979ddc6522c9894a40bd5a89c65df9
+source_sha: 626169a3d99e2dbaf37805f30ef04a2b912d535c
 firmware_sha: 904d52b8cc8ae5e7983fc2a328a1fde200702c93
 profile: efi-recovery、fnOS 1.2.1011/c1193 至 1.2.1202/c1275
 toolchain: GCC 13.3.0、Binutils 2.42、设备 GCC 12.2.0-14+deb12u1、GNU Make 4.3
@@ -170,7 +170,7 @@ environment: Windows、USB NCM、fnOS 1.2.1202、ZFS
 origin: local
 repository: Ben8368/sm8250-umi
 branch: codex/umi-reinstall-ota-recovery
-source_sha: 3460d40062979ddc6522c9894a40bd5a89c65df9
+source_sha: 626169a3d99e2dbaf37805f30ef04a2b912d535c
 firmware_sha: 904d52b8cc8ae5e7983fc2a328a1fde200702c93
 profile: efi-recovery、稳定槽 c1275
 toolchain: GCC 13.3.0、Binutils 2.42、设备 GCC 12.2.0、GNU Make 4.3
