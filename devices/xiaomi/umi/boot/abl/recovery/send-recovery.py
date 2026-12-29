@@ -12,7 +12,7 @@ import stat
 import sys
 import time
 
-PROTOCOL = b"FNNAS-UMI-RECOVERY/1"
+PROTOCOL = b"SM8250-UMI-RECOVERY/2"
 MAX_PAYLOAD = 64 << 20
 CHUNK = 16 << 10
 

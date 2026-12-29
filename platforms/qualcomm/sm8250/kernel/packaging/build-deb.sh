@@ -23,7 +23,7 @@ Version: $version
 Architecture: arm64
 Section: kernel
 Priority: optional
-Maintainer: fnos-xiaomi-umi maintainers
+Maintainer: SM8250-UMI maintainers
 Description: Xiaomi Mi 10 Linux kernel package ($name)
 CONTROL
 (cd "$staging"; find . -type f ! -path './DEBIAN/*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r md5sum) > "$staging/DEBIAN/md5sums"
