@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Read-only recovery bring-up. No partition or filesystem writes.
+# Start diagnostics and the explicitly selected USB ACM installer.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 stop() {
     echo "Recovery initialization failed"
@@ -17,14 +17,31 @@ inventory() {
     echo 'END UMI_EFI_RECOVERY/1'
 }
 
+topology() {
+    echo 'BEGIN UFS topology'
+    for block in /sys/class/block/sd?; do
+        [ -e "$block/device" ] || continue
+        printf '%s ' "${block##*/}"
+        readlink -f "$block/device"
+        cat "$block/queue/logical_block_size" "$block/size"
+    done
+    echo 'END UFS topology'
+}
+
 serve() {
-    echo "Umi Recovery - read-only diagnostics"
+    echo "Umi Recovery"
     while :; do
-        printf '%s\n' '1) List block devices' '2) Reboot' 'Select:'
+        printf '%s\n' '1) List block devices' '2) Reboot' '4) Show storage topology'
+        if [ "${1:-}" = usb ] && [ -x /umi-install ]; then
+            echo '3) Start USB install session'
+        fi
+        echo 'Select:'
         read -r choice || return
         case "$choice" in
             1) inventory ;;
             2) reboot -f ;;
+            3) [ "${1:-}" = usb ] && [ -x /umi-install ] && /umi-install ;;
+            4) topology ;;
             *) echo "Unknown selection" ;;
         esac
     done
@@ -49,7 +66,7 @@ usb_console() {
             [ -e "$udc" ] || continue
             if printf '%s\n' "${udc##*/}" > "$gadget/UDC"; then
                 while :; do
-                    serve 3<>/dev/ttyGS0 <&3 >&3 2>&3
+                    serve usb 3<>/dev/ttyGS0 <&3 >&3 2>&3
                     sleep 2
                 done
             fi

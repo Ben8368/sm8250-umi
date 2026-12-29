@@ -46,7 +46,7 @@ class RecoveryBundleTests(unittest.TestCase):
             initrd = result["files"]["initramfs"]
             payload = data[initrd["offset"]:initrd["offset"] + initrd["size"]]
             self.assertIn(b"070701", payload[len(files["initramfs"]):])
-            self.assertIn(b"Umi Recovery - read-only diagnostics", payload)
+            self.assertIn(b"UMI_EFI_RECOVERY/1", payload)
             self.assertEqual(len(bundle.header(output).splitlines()), 4)
             (output / "recovery.bin").write_bytes(data[:-1] + b"x")
             with self.assertRaisesRegex(ValueError, "digest"):

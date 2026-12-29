@@ -20,13 +20,36 @@
 
 `gpt_inspect.py WHOLE_DISK` 以只读方式检查 4 KiB 扇区的主备 GPT、保护 MBR、
 分区表 CRC 和参考布局。Linux 块设备的容量与扇区大小从内核读取。该工具输出
-布局计划，尚未接入 Recovery 写入流程。离线检查不能证明目标设备未挂载。
+布局计划。设备端安装器独立从实际块设备校验分区表和独占访问。
 
-## 实施与验收
+## 安装介质与写入
 
-先实现离线 ISO 暂存和布局计划，再打包独立 Recovery。部署器须处理文件权限、所有权、链接和扩展属性，核对启动文件及模块。验证中断、空间不足、错误目标、源介质断开、写入读回、启动健康确认和重装保留数据。标准 UEFI 的 GRUB、GOP、USB Host 与外盘安装单独验证。当前离线计划只检查输入 JSON 的逻辑布局，无法证明物理 GPT 或真机写入安全。
+在 Linux 原生文件系统上的私有目录，以 root 组装介质。按[官方内核构建](../xiaomi-umi/build.md#c1193)
+准备 c1193 输出，运行 `prepare-umi-trial.py LINUX NEW_TRIAL` 组装配套槽工具。
 
-## 只读启动原型
+```bash
+python3 -B distributions/fnos/recovery/build-install-media.py \
+  OFFICIAL_ISO C1193_OUTPUT TRIAL_BUNDLE FIRMWARE_TAR FIRMWARE_SHA256 NEW_MEDIA
+```
+
+输出 `rootfs.img` 和 `install.json`。组装复用原生镜像的所有权、ACL、扩展属性和
+Btrfs 布局，以及官方内核、板级模块和稳定启动槽的发布流程。输出含专有用户态，应留在本地。
+重装会替换系统根和其账号、应用配置。需保留时先备份或导出；独立数据分区保留原样。
+
+使用含安装器的 Recovery，连接 USB ACM。先读取目标，再用返回的 PARTUUID 指定写入。
+
+```bash
+python3 -B distributions/fnos/recovery/send-install.py --port ACM_PORT
+python3 -B distributions/fnos/recovery/send-install.py --port ACM_PORT --partuuid PARTUUID NEW_MEDIA
+```
+
+安装器只支持 256 GB Umi 的主 UFS LUN、4 KiB 扇区及编号 34 的 64 GiB `userdata`。
+通过 sysfs 绑定实际分区节点，校验主备 GPT 后独占打开目标。检查新 Btrfs 双超级块后，
+先将旧超级块置零并同步。写完主体并直接读回全部镜像字节，核对 SHA-256 和 GPT 后才提交双超级块。
+传输中断时从 Recovery 重发整份介质。收到 `DONE` 后选择重启，核对 c1193、管理入口和原数据卷。
+标准 UEFI 外盘安装独立验收。
+
+## Recovery 启动
 
 `distributions/fnos/recovery/build.py` 从带 `boot.json` 的 Umi EFI 槽校验 Image、initramfs 和 DTB，叠加只读诊断 init，生成按 4 KiB 对齐的 `recovery.bin` 和摘要清单。独立载荷占用名为 `recovery` 的分区起点，参考容量为 128 MiB。刷入会覆盖原内容，验收机有原厂内容时保留本地恢复副本。
 
@@ -36,6 +59,9 @@
 python3 distributions/fnos/recovery/build.py build VERIFIED_SLOT NEW_BUNDLE
 bash boot/loaders/u-boot/build.sh UBOOT_TAR BOOT_DONOR DTBO NEW_OUTPUT efi-recovery NEW_BUNDLE
 ```
+
+单独为已有槽启用安装器时，先运行 `bash distributions/fnos/recovery/build-installer.sh NEW_INSTALLER`，
+再在 bundle 构建命令追加 `--installer NEW_INSTALLER`。自动内核构建入口默认包含安装器。
 
 `efi-recovery` 菜单提供 fnOS、Recovery 和标准 EFI 入口。未操作时尝试启动 fnOS。Recovery 命令只读取唯一匹配的分区，核对编入固件的三个载荷摘要后交给 EFI Stub。诊断 init 提供本地控制台及 USB ACM，选项 `1` 返回带内核版本和结束标记的块设备清单，选项 `2` 重启。实际验收状态见[能力表](../xiaomi-umi/capabilities.md)。
 

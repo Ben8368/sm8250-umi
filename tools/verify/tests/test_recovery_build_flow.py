@@ -44,7 +44,9 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                     "include/config/kernel.release": (version + "-csot-sm8250\n").encode(),
                     "arch/arm64/boot/Image": b"MZ" + bytes(54) + b"ARMd" + b"Linux version " + (version + "-csot-sm8250 ").encode(),
                     "boot-csot.dtb": bytes.fromhex("d00dfeed") + struct.pack(">I", 40) + bytes(32),
-                    ".config": b"config", "System.map": b"symbols", "staged-source.sha256": b"source",
+                    ".config": (b"CONFIG_CRYPTO_USER_API_HASH=y\nCONFIG_CRYPTO_SHA256=y\n"
+                                b"CONFIG_BTRFS_FS=y\n"),
+                    "System.map": b"symbols", "staged-source.sha256": b"source",
                     "kernel-source.tsv": (version + "\t" + "a" * 40 + "\n").encode(),
                 }
                 for name, data in files.items():
@@ -57,7 +59,7 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             script(scripts / "build-initramfs.sh", r'''
                 #!/usr/bin/env bash
                 set -eu
-                test "$(cat "$2/.config")" = config
+                grep -qx CONFIG_CRYPTO_USER_API_HASH=y "$2/.config"
                 test "$(cat "$2/System.map")" = symbols
                 python3 - "$6" <<'PY'
                 import gzip, pathlib, sys
@@ -72,6 +74,19 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                 done
             ''')
             script(binaries / "depmod", "#!/usr/bin/env bash\nexit 0\n")
+            script(dest / "build-installer.sh", r'''
+                #!/usr/bin/env bash
+                python3 - "$1" <<'PY'
+                import pathlib, struct, sys
+                elf = bytearray(120)
+                elf[:6] = b"\x7fELF\x02\x01"
+                struct.pack_into("<H", elf, 18, 183)
+                struct.pack_into("<Q", elf, 32, 64)
+                struct.pack_into("<HH", elf, 54, 56, 1)
+                struct.pack_into("<I", elf, 64, 1)
+                pathlib.Path(sys.argv[1]).write_bytes(elf)
+                PY
+            ''')
             script(binaries / "unpack_bootimg", '#!/usr/bin/env bash\nmkdir -p "$4"\n')
             firmware = root / "firmware"
             zap = firmware / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn"
@@ -86,6 +101,7 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             result = subprocess.run([*command, str(root / "output")], env=env, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             self.assertTrue((root / "output/bundle/recovery.bin").is_file())
+            self.assertIn("installer_sha256", (root / "output/bundle/recovery.json").read_text())
             env["MOCK_VERSION"] = "6.18.68"
             result = subprocess.run([*command, str(root / "wrong")], env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
