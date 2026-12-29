@@ -20,7 +20,7 @@
 | 许可与版权 | [LICENSE](../LICENSE)、[NOTICE](../NOTICE.md)、逐文件声明 |
 | 设备能力与状态 | [能力表](xiaomi-umi/capabilities.md) |
 | 构建命令 | [构建指南](xiaomi-umi/build.md)与脚本 `--help` |
-| 发布与验收要求 | [发布](xiaomi-umi/release.md)、[真机验收](flash-acceptance.md)、[验收策略](device-acceptance.md) |
+| 发布与验收要求 | [发布](xiaomi-umi/release.md)、[真机验收](xiaomi-umi/flash-acceptance.md)、[验收策略](xiaomi-umi/device-acceptance.md) |
 | 实际 Release、PR、CI | 托管平台页面与准确运行记录 |
 | 风险与未证实假设 | [RISK_REGISTER](RISK_REGISTER.md) |
 | 有意的工程妥协 | [TECH_DEBT](TECH_DEBT.md) |

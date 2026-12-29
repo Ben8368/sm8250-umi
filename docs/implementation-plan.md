@@ -21,7 +21,7 @@ M4 进展见[能力表](xiaomi-umi/capabilities.md)。下一步验证固件交�
 
 WP-01、WP-06 至 WP-08 及 WP-11 随自建内核冻结。下表保留原验收入口和范围。
 
-工作包只写依赖与完成条件；当前优先级由 [CONTEXT](CONTEXT.md) 选择。真机授权与操作按[验收策略](device-acceptance.md)和[真机验收](flash-acceptance.md)执行。
+工作包只写依赖与完成条件；当前优先级由 [CONTEXT](CONTEXT.md) 选择。真机授权与操作按[验收策略](xiaomi-umi/device-acceptance.md)和[真机验收](xiaomi-umi/flash-acceptance.md)执行。
 
 | 工作包 | 内容 | 依赖 | 完成条件 |
 | --- | --- | --- | --- |

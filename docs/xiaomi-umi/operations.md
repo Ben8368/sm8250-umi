@@ -9,7 +9,7 @@
 
 若 NCM 已枚举但 DHCP 失败，只给 USB 网卡临时设置 `172.16.42.2/24`，不设网关和 DNS。NCM 未枚举时，手配地址没有作用。
 
-原生 CSOT 配置可在 USB 设备模式与 Host 模式间切换。外接盘读取、卸载和切回 NCM/ACM 的完整验收步骤见 [`flash-acceptance.md`](../flash-acceptance.md#usb-host-与设备模式往返)。
+原生 CSOT 配置可在 USB 设备模式与 Host 模式间切换。外接盘读取、卸载和切回 NCM/ACM 的完整验收步骤见 [`flash-acceptance.md`](flash-acceptance.md#usb-host-与设备模式往返)。
 
 ## 采集 USB 启动日志
 
@@ -92,7 +92,7 @@ find /var/log/umi-charge -maxdepth 2 -type f -printf '%P %s bytes\n'
 - 根 Btrfs、GPT、UFS LUN 和数据卷与预期布局一致；只在明确核对的测试盘上做写入。
 - Fastboot 往返后仍能进入同一套 fnOS，WebUI 和存储可用。
 
-完整装后验收见 [`flash-acceptance.md`](../flash-acceptance.md)。系统盘与数据卷边界见 [`umi-storage-layout.md`](../umi-storage-layout.md)。
+完整装后验收见 [`flash-acceptance.md`](flash-acceptance.md)。系统盘与数据卷边界见 [`umi-storage-layout.md`](umi-storage-layout.md)。
 
 ## 升级
 

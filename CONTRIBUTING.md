@@ -27,4 +27,4 @@ Pull requests are merged with Squash and merge only; write the PR title and desc
 
 ## Limits
 
-Do not upload vendor donor files, firmware, device identifiers, private logs, signed URLs or credentials. Any physical validation needs separate explicit approval and a matching stock DTBO preflight. See [device acceptance](docs/device-acceptance.md), [architecture](docs/ARCHITECTURE.md) and [NOTICE](NOTICE.md). Preserve SPDX and copyright notices in every file you touch.
+Do not upload vendor donor files, firmware, device identifiers, private logs, signed URLs or credentials. Any physical validation needs separate explicit approval and a matching stock DTBO preflight. See [device acceptance](docs/xiaomi-umi/device-acceptance.md), [architecture](docs/ARCHITECTURE.md) and [NOTICE](NOTICE.md). Preserve SPDX and copyright notices in every file you touch.

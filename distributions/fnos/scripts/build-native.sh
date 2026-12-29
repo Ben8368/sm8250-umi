@@ -247,7 +247,7 @@ fi
 if (( ! debug )); then
     cp -- "$kernel/$package_record" "$result/$provenance"
 fi
-install -m644 "$repo/docs/flash-acceptance.md" "$result/FLASH.md"
+install -m644 "$repo/docs/xiaomi-umi/flash-acceptance.md" "$result/FLASH.md"
 install -m644 "$repo/tools/verify/collect-boot-evidence.sh" "$result/collect-boot-evidence.sh"
 install -m644 "$repo/tools/verify/check-umi-usb.py" "$result/check-umi-usb.py"
 cp -- "$staged/etc/umi-build/"*.json "$result/"

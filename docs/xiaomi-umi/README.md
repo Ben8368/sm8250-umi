@@ -103,7 +103,7 @@ modemst1  modemst2  fsg  fsc  persist  mdm1m9kefs1  mdm1m9kefs2  mdm1m9kefs3
 | [`evidence/btrfs-p0/`](evidence/btrfs-p0/README.md) | Btrfs P0 RAM 验收证据 |
 | [`NOTICE.md`](../../NOTICE.md) | 版权声明与源码出处 |
 
-实现侧验收与布局说明：[`flash-acceptance.md`](../flash-acceptance.md) · [`known-issues.md`](../known-issues.md) · [`umi-storage-layout.md`](../umi-storage-layout.md)。迁移前的能力矩阵原文见[归档](../archive/research/2026-12-07-umi-baseline-capability-matrix.md)。
+实现侧验收与布局说明：[`flash-acceptance.md`](flash-acceptance.md) · [`known-issues.md`](known-issues.md) · [`umi-storage-layout.md`](umi-storage-layout.md)。迁移前的能力矩阵原文见[归档](../archive/research/2026-12-07-umi-baseline-capability-matrix.md)。
 
 ---
 
