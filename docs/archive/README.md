@@ -9,6 +9,7 @@
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
 | 2026-12-29 | [Umi Recovery 7.3.11](../xiaomi-umi/evidence/umi-recovery-7311-20261229.md) | 稳定内核、独立载荷与真机串口验收 |
+| 2026-12-29 | [Umi Recovery M5](../xiaomi-umi/evidence/umi-recovery-m5-20261229.md) | 安装器构建、写入保护夹具和真机目标检查 |
 | 2026-12-29 | [Umi 技术债回归与 Recovery 验收](../xiaomi-umi/evidence/umi-debt-20261229.md) | U-Boot、ABL 诊断构建和 HASH 真机对照 |
 | 2026-12-29 | [技术债偿还记录](reviews/2026-12-29-debt.md) | Modem 与工程维护 |
 | 2026-12-28 | [Umi Recovery 7.3 构建试验](../xiaomi-umi/evidence/umi-recovery-73-build-20261228.md) | 7.3.10 固件编译与 7.3.11 选源、暂存和对象编译 |
