@@ -11,13 +11,13 @@
 | R-006 | 旧提交只存在于 Ben8368/fnnas，本仓库历史已重建 | 来源追溯依赖外部仓库保持可用 | 保存可校验的历史包或维护者确认长期保留 |
 | R-007 | Actions 产物保留 30 天 | 包摘要与日志过期 | 晋升或验收前取走产物并记录摘要 |
 | R-008 | 官方 fnOS 归档的下载 URL 仍在外部镜像仓库 | 获取失败或字节变化 | 取得已核验的等价端点，或确认仅用本地归档字节 |
-| R-009 | 历史审计文档含本机用户目录路径 | 泄露本机用户名 | 维护者决定是否脱敏，见 TD-001 |
+| R-009 | 历史审计文档含本机用户目录路径 | 泄露本机用户名 | 活动文档已使用[脱敏索引](xiaomi-umi/evidence-index.md)，历史原件的路径可见性待维护者决定 |
 | R-010 | NOTICE 中参考补丁 0013 的摘要只有 63 个十六进制字符，仓库内无匹配文件 | 无法核对该参考补丁的来源 | 维护者提供完整摘要与来源，或确认删除该句 |
 | R-011 | 手机作为 NAS 的长期可靠性未经系统验收：电池长期插电与温控、UFS 写入寿命、USB 硬盘、异常断电恢复、Btrfs 完整性及非空卷 OTA 均有缺口 | 可能造成电池老化、数据损坏或恢复失败；短时启动/空卷测试不能覆盖 | 按验收策略制定非破坏性、可复现的长期与故障恢复方案；绑定镜像/卷身份和日志逐项记录，禁止把未经授权的断电或破坏性测试当默认步骤 |
 | R-012 | 部分历史证据依赖维护者本地归档、短期 CI 产物或外部仓库/镜像，第三方无法独立复核全部记录 | 来源、许可和结论可能随外部资源失效而不可复现 | 建立可公开分发的证据索引；按来源/许可归档可分享的日志与产物并校验摘要，对不可归档项明确标记范围与 UNKNOWN（关联 R-006–R-009） |
 | R-013 | RX1619 的 power-good epoch 依赖 GPIO IRQ 已锁存的边沿；同步待处理线程中断仍无法证明硬件未锁存的快速断开重连 | 主机回归不能证明实际会话身份、充电退出或隔离 | 授权后在目标机上核对 PG 边沿、遥测采样与 SMB5 退出日志，并测量路径隔离；范围见[无线 RX](../devices/xiaomi/umi/kernel/drivers/power/wireless/WIRELESS-RX.md) |
 | R-014 | 7.3.y 上 TRIM 的 VFS/ACL、Btrfs、TRIMAFS 与 MD 接口变化，特别是 DFR、位图和 reshape | 原生 fnOS 权限、数据一致性与存储运行时待验收 | WP-11 的拆分兼容栈已通过主机增量编译与 NAS 模块包检查，仍需 fnOS 镜像及真机存储、恢复运行时回归；6.18.y 可显式选源 |
 | R-015 | [无卷新装 OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md)自动切换通过。[此前带卷 OTA](xiaomi-umi/evidence/uboot-ota-reliability-20261228.md)首次回退。[挂起试验](xiaomi-umi/evidence/uboot-trial-diagnostics-20261228.md)需人工重启。[旧日志](xiaomi-umi/evidence/c1275-full-log-triage-20261227.md)记录登记时读取 current 槽返回 `EIO` | 内核回退时用户态仍是新版。历史回退、复位和槽位读错的原因未知 | 真机复核登记读槽、槽位摘要、存储错误计数和完整内核 I/O 日志。复测非空卷、其他版本、冷启动、断电和挂起后无人干预恢复，见 [WP-13](implementation-plan.md) |
-| R-016 | 首轮全新镜像试验未清独立 `/dev/sda35`，其 mdadm udev worker 卡约 120 秒后被杀并导致 `systemd-udev-settle` 超时。12 月 27 日重测已对 `userdata` 与 `primary` 执行 Fastboot erase 并成功重刷 c1193，稳定启动摘要的存储告警计数为 0；完整 journal 尚未取得，不能确认 udev settle 和 mdadm 细节。此前 c1275 OTA 后日志见 md0 与 `/vol1` 挂载，当前 WebUI 建卷与数据读写未验 | 首轮残留数据已清理，但首启阵列扫描是否完全恢复、WebUI 能否建卷及卷能否跨重启保持仍未知 | 管理员初始化后采集完整 journal，核对 mdadm、udev-settle 与分区现场；用 WebUI 创建存储空间并执行写入读回和重启持久性测试。保持后续 mdadm 阵列装配功能，不全局禁用自动组装；见[全清重刷记录](xiaomi-umi/evidence/uboot-clean-c1193-reflash-20261227.md) |
+| R-016 | [全清重刷](xiaomi-umi/evidence/uboot-clean-c1193-reflash-20261227.md)前曾出现 mdadm 扫描阻塞和 udev-settle 超时。[12 月 28 日另一轮全清试验](xiaomi-umi/evidence/uboot-ota-reliability-20261228.md)已在 WebUI 建立 Basic Btrfs 卷，测试文件跨升级、回退及重试保持一致 | 首启阵列扫描与超时原因仍未核清 | 复核相应首启完整 journal、分区状态、mdadm 与 udev-settle 结果，保留自动组装功能 |
 | R-017 | 官方安装器接管后可能枚举全部 UFS LUN，分区保留行为待验证 | 内部目标选错或整盘重建可能覆盖厂商分区 | 按[官方介质验收策略](device-acceptance.md#official-arm64-media)先用独立外盘；内部安装验证既有分区选择、主备 GPT 和其他 LUN 保全 |
 | R-018 | 内置安装需验证 Recovery 独立启动、目标识别与受限写入 | 目标选错或写入越界可能损坏厂商分区和数据 | [M5](implementation-plan.md#固件迁移)验证主备 GPT、其他 LUN 与数据卷保全及中断恢复；离线计划不足以授权写入 |

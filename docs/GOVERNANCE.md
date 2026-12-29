@@ -60,7 +60,6 @@
 | history | `docs/xiaomi-umi/evidence/*` | 真机与构建证据，保留原路径避免断链 |
 | history | `docs/architecture/migration-report.md`, `docs/architecture/migration-audit.md` | 迁移时点记录 |
 | history | `docs/xiaomi-umi/uefi/official-arm-iso-audit.md` | 带日期的静态审计 |
-| local-path | `docs/xiaomi-umi/native-ota.md` | 混合文档，引用外部证据归档位置，见 TD-001 |
 | legacy-ok | `NOTICE.md`, `docs/architecture/qualcomm-port-history.md`, `docs/umi-trimafs-vm.md` | 来源与历史说明，可写旧名称与外部路径 |
 | third-party | `platforms/qualcomm/sm8250/sources/*` | 导入的第三方快照，原文不改 |
 
