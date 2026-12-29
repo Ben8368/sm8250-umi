@@ -1,6 +1,6 @@
 # 小米 10 独立 RAM Recovery（开发预览）
 
-本页描述 ABL 直接启动的只读诊断镜像。[U-Boot 安装 Recovery](../architecture/umi-recovery.md) 独立开发。
+本页描述 ABL 直接启动的只读诊断镜像。[U-Boot 安装 Recovery](../architecture/umi-recovery.md) 独立开发。两份 7.3.10 基线的启动结果见[真机对照](evidence/umi-debt-20261229.md#真机两轮结果)。
 
 设备与发送端使用 `SM8250-UMI-RECOVERY/2`。USB 产品名为 SM8250-UMI RAM Recovery，串口标识保持不变。旧版请求和回执均会被拒绝，请配套使用同一版本的发送端与镜像。
 
