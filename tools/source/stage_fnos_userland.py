@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+from fnos_candidate import stage_candidate
 from fnos_iso import SECTOR, extract_archive, extract_archive_stream, root_extent
 from fnos_download_page import discover_latest, fetch_latest_metadata
 
@@ -198,15 +199,6 @@ def locked_record(lock, filename):
               "trimfs_bytes": lock["trimfs_bytes"], "matches_project_lock": True}
 
 
-def iso_digests(path):
-    sha, md5 = hashlib.sha256(), hashlib.md5()
-    with path.open("rb") as stream:
-        while data := stream.read(1024 * 1024):
-            sha.update(data)
-            md5.update(data)
-    return sha.hexdigest(), md5.hexdigest()
-
-
 def stage_latest(metadata, output, lock):
     output = Path(output).resolve()
     artifact = metadata.get("artifact", "")
@@ -224,54 +216,8 @@ def stage_latest(metadata, output, lock):
             official_md5 == lock["official_md5"]):
         return stage_locked(lock, output)
 
-    cache = output / stem
-    if not cache.resolve().is_relative_to(output) or cache.resolve() == output:
-        raise ValueError("Candidate ISO cache escapes the output directory")
-    cache.mkdir(parents=True, exist_ok=True)
-    cache = cache.resolve()
-    if not cache.is_relative_to(output):
-        raise ValueError("Candidate ISO cache escapes the output directory")
-    temporary = Path(tempfile.mkdtemp(prefix=".staging-", dir=cache))
-    try:
-        iso = temporary / artifact
-        with open_download(metadata["direct_url"]) as source, iso.open("wb") as target:
-            sha, md5 = hashlib.sha256(), hashlib.md5()
-            total = 0
-            while data := source.read(1024 * 1024):
-                total += len(data)
-                if total > 32 * 1024**3:
-                    raise ValueError("ISO exceeds download size limit")
-                target.write(data)
-                sha.update(data)
-                md5.update(data)
-            target.flush()
-            os.fsync(target.fileno())
-        if md5.hexdigest() != official_md5:
-            raise ValueError("ISO MD5 differs from the official page")
-        iso_sha = sha.hexdigest()
-        record = {**metadata, "iso_sha256": iso_sha, "iso_bytes": total,
-                  "trimfs_sha256": "", "trimfs_bytes": 0,
-                  "matches_project_lock": False}
-        archive = temporary / "trimfs.tgz"
-        with iso.open("rb") as source:
-            size, digest = extract_archive_stream(source, archive, total)
-        record["trimfs_sha256"], record["trimfs_bytes"] = digest, size
-        write_source(temporary, record)
-
-        published = cache / iso_sha
-        if not published.resolve().is_relative_to(cache):
-            raise ValueError("Candidate generation escapes the output directory")
-        if published.exists():
-            verify(published / "trimfs.tgz", size, digest)
-            existing = json.loads((published / "source.json").read_text(encoding="utf-8"))
-            if existing != record:
-                raise ValueError("Cached candidate metadata differs from verified ISO")
-            return published / "trimfs.tgz"
-        temporary.rename(published)
-        return published / "trimfs.tgz"
-    finally:
-        if temporary.exists():
-            shutil.rmtree(temporary)
+    return stage_candidate(metadata, output, stem, open_download=open_download,
+                           verify=verify, write_source=write_source)
 
 
 def main():
