@@ -28,7 +28,7 @@
 
 ## 只读启动原型
 
-`distributions/fnos/recovery/build.py` 从带 `boot.json` 的 Umi EFI 槽校验 Image、initramfs 和 DTB，叠加只读诊断 init，生成按 4 KiB 对齐的 `recovery.bin` 和摘要清单。独立载荷需预置在名为 `recovery` 的分区起点。该分区可能含原厂内容，当前工具不会写入或提供刷写命令，部署位置与恢复原厂内容须先单独验证。
+`distributions/fnos/recovery/build.py` 从带 `boot.json` 的 Umi EFI 槽校验 Image、initramfs 和 DTB，叠加只读诊断 init，生成按 4 KiB 对齐的 `recovery.bin` 和摘要清单。独立载荷占用名为 `recovery` 的分区起点，参考容量为 128 MiB。刷入会覆盖原内容，验收机有原厂内容时保留本地恢复副本。
 
 在 Linux 构建环境中执行以下命令，输入和输出目录按本地文件替换。
 
@@ -37,7 +37,17 @@ python3 distributions/fnos/recovery/build.py build VERIFIED_SLOT NEW_BUNDLE
 bash boot/loaders/u-boot/build.sh UBOOT_TAR BOOT_DONOR DTBO NEW_OUTPUT efi-recovery NEW_BUNDLE
 ```
 
-`efi-recovery` 菜单提供 fnOS、Recovery 和标准 EFI 入口。未操作时尝试启动 fnOS。Recovery 命令只读取唯一匹配的分区，核对编入固件的三个载荷摘要后交给 EFI Stub。诊断 init 只列出块设备或响应重启。[本地编译试验](../xiaomi-umi/evidence/umi-recovery-build-20261228.md)已完成封装和预检。ISO 安装、分区写入和独立启动均待实现或真机验证。内存布局与真机交接仍需实测。
+`efi-recovery` 菜单提供 fnOS、Recovery 和标准 EFI 入口。未操作时尝试启动 fnOS。Recovery 命令只读取唯一匹配的分区，核对编入固件的三个载荷摘要后交给 EFI Stub。诊断 init 提供本地控制台及 USB ACM，选项 `1` 返回带内核版本和结束标记的块设备清单，选项 `2` 重启。实际验收状态见[能力表](../xiaomi-umi/capabilities.md)。
+
+### 串口验收
+
+用同一个 bundle 构建 `efi-recovery-serial`，以便分别采集 U-Boot 校验和 Linux 诊断回执。将项目 `recovery.bin` 刷入指定分区后正常重启。下次进入 Fastboot 时临时启动串口固件。连接 U-Boot ACM，发送 `run umi_recovery_boot`。EFI 交接后重新连接标识为 `UMI-EFI-RECOVERY` 的 Linux ACM，发送 `1` 并保存完整的 `UMI_EFI_RECOVERY/1` 清单，再发送 `2` 重启。
+
+```bash
+fastboot flash recovery BUNDLE/recovery.bin && fastboot reboot
+# 下次进入 Fastboot 后运行
+fastboot boot SERIAL_FIRMWARE/umi-serial.img
+```
 
 ## 自动构建 7.3.y
 

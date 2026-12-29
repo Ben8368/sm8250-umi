@@ -6,6 +6,59 @@ stop() {
     echo "Recovery initialization failed"
     while :; do sleep 10; done
 }
+
+inventory() {
+    printf 'UMI_EFI_RECOVERY/1 %s\n' "$(uname -r)"
+    for block in /sys/class/block/*; do
+        [ -e "$block/size" ] || continue
+        read -r sectors < "$block/size" || continue
+        printf '%s: %s sectors (512 bytes)\n' "${block##*/}" "$sectors"
+    done
+    echo 'END UMI_EFI_RECOVERY/1'
+}
+
+serve() {
+    echo "Umi Recovery - read-only diagnostics"
+    while :; do
+        printf '%s\n' '1) List block devices' '2) Reboot' 'Select:'
+        read -r choice || return
+        case "$choice" in
+            1) inventory ;;
+            2) reboot -f ;;
+            *) echo "Unknown selection" ;;
+        esac
+    done
+}
+
+usb_console() {
+    mount -t configfs configfs /sys/kernel/config || return 1
+    gadget=/sys/kernel/config/usb_gadget/umi_efi_recovery
+    mkdir "$gadget" || return 1
+    mkdir "$gadget/strings/0x409" "$gadget/configs/c.1" "$gadget/functions/acm.usb0" || return 1
+    # Lab use only. Keep the interface distinct from the ABL RAM protocol.
+    printf '0x1d6b\n' > "$gadget/idVendor" &&
+        printf '0x0104\n' > "$gadget/idProduct" &&
+        printf '0xef\n' > "$gadget/bDeviceClass" &&
+        printf '0x02\n' > "$gadget/bDeviceSubClass" &&
+        printf '0x01\n' > "$gadget/bDeviceProtocol" &&
+        printf 'Umi EFI Recovery\n' > "$gadget/strings/0x409/product" &&
+        printf 'UMI-EFI-RECOVERY\n' > "$gadget/strings/0x409/serialnumber" &&
+        ln -s "$gadget/functions/acm.usb0" "$gadget/configs/c.1/acm.usb0" || return 1
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        for udc in /sys/class/udc/*; do
+            [ -e "$udc" ] || continue
+            if printf '%s\n' "${udc##*/}" > "$gadget/UDC"; then
+                while :; do
+                    serve 3<>/dev/ttyGS0 <&3 >&3 2>&3
+                    sleep 2
+                done
+            fi
+        done
+        sleep 1
+    done
+    return 1
+}
+
 mkdir -p /proc /sys /dev || stop
 mount -t proc proc /proc || stop
 mount -t sysfs sysfs /sys || stop
@@ -17,24 +70,8 @@ if [ -f /conf/modules ]; then
         modprobe "$module" || echo "Module unavailable: $module"
     done < /conf/modules
 fi
-echo "Umi Recovery - read-only diagnostics"
+usb_console || echo 'Recovery USB ACM unavailable' &
 while :; do
-    echo "1) List block devices"
-    echo "2) Reboot"
-    echo "Select:"
-    if ! read -r choice; then
-        sleep 2
-        continue
-    fi
-    case "$choice" in
-        1)
-            for block in /sys/class/block/*; do
-                [ -e "$block" ] || continue
-                read -r sectors < "$block/size"
-                echo "${block##*/}: ${sectors} sectors (512 bytes)"
-            done
-            ;;
-        2) reboot -f ;;
-        *) echo "Unknown selection" ;;
-    esac
+    serve
+    sleep 2
 done
