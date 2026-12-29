@@ -12,7 +12,6 @@
 | 源码 | 责任 | 跟进条件 |
 | --- | --- | --- |
 | `devices/xiaomi/umi/boot/abl/tools/rebuild-boot.py` | 引导维护者 | 镜像格式扩展时提取布局校验，回归打包字节 |
-| `distributions/fnos/scripts/native-rootfs.py` | fnOS 维护者 | 补镜像验证夹具后分离制备与产物审计 |
 | `distributions/fnos/scripts/umi-ota.py` | fnOS 维护者 | OTA 策略变更时拆分检查与执行，并保持安装入口 |
 | `distributions/fnos/scripts/umi_official_compat.py` | fnOS 维护者 | 兼容处理扩展时拆分 Image、固件和 initramfs 策略 |
 | `distributions/fnos/scripts/umi_ota_trial.py` | fnOS 维护者 | OTA 试启动稳定后拆分队列、暂存与确认路径 |
