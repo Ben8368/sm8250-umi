@@ -8,6 +8,7 @@
 #include <dm.h>
 #include <linux/bitops.h>
 #include <linux/delay.h>
+#include <time.h>
 #include <usb.h>
 #include <video_console.h>
 
@@ -22,6 +23,10 @@ static const struct {
 	const char *label;
 	const char *source;
 } menu_items[] = {
+#ifdef UMI_RECOVERY_MENU
+	{ "Boot fnOS", "fnos" },
+	{ "Umi Recovery", "recovery" },
+#endif
 	{ "Boot USB EFI", "usb" },
 	{ "Boot internal EFI", "scsi" },
 	{ "U-Boot console", NULL },
@@ -134,6 +139,12 @@ static void draw_menu(struct udevice *console, int selected, bool touch,
 
 static int boot_from(const char *source)
 {
+#ifdef UMI_RECOVERY_MENU
+	if (!strcmp(source, "fnos"))
+		return run_command("run umi_scan && run umi_auto", 0);
+	if (!strcmp(source, "recovery"))
+		return run_command("run umi_recovery_boot", 0);
+#endif
 	bool usb = !strcmp(source, "usb");
 	struct bootflow_iter iter;
 	struct bootflow flow;
@@ -170,6 +181,10 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 	char touch_status[64] = "";
 	int selected = -1;
 	int ret;
+#ifdef UMI_RECOVERY_MENU
+	ulong menu_start = get_timer(0);
+	bool auto_boot = true;
+#endif
 
 	ret = uclass_first_device_err(UCLASS_VIDEO_CONSOLE, &console);
 	if (ret) {
@@ -208,6 +223,15 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 		else if (key == '\n')
 			picked = selected;
 
+#ifdef UMI_RECOVERY_MENU
+		if (key)
+			auto_boot = false;
+		if (auto_boot && get_timer(menu_start) >= 5000) {
+			auto_boot = false;
+			picked = 0;
+		}
+#endif
+
 		for (i = 0; touch && picked < 0 && i < FIFO_DEPTH; i++) {
 			struct umi_touch_event event;
 
@@ -223,6 +247,10 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 				draw_menu(console, selected, false, message, touch_status);
 				break;
 			}
+#ifdef UMI_RECOVERY_MENU
+			if (event.type == UMI_TOUCH_DOWN)
+				auto_boot = false;
+#endif
 			picked = track_tap(&tap, &event, text->y_charsize, display->rot);
 		}
 

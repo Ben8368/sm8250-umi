@@ -6,12 +6,16 @@
 | --- | --- |
 | M1 固件独立 | U-Boot 独立构建，EDK2 退役并保留[原证据](archive/README.md#已退役固件)，自建内核冻结。 |
 | M2 内核收敛 | 原构建可从归档复现，官方内核过渡路径可启动后移除自建内核入口。 |
-| M3 标准 UEFI | CSOT 上验证 USB Host、EFI Block I/O、GOP、FAT/ESP、ARM64 GRUB 与 Umi 工作 DTB。 |
-| M4 官方 ISO 启动 | 原版 ISO 进入安装环境，核实安装器内核识别源介质与目标存储。 |
-| M5 官方安装 | 先独立外盘安装和拔介质重启。内部 UFS 须确认安装器可保留厂商 GPT/LUN 后再验收。 |
+| M3 标准 UEFI | 保留标准 EFI 入口，验证 USB Host、EFI Block I/O、GOP、FAT/ESP、ARM64 GRUB 与 Umi 工作 DTB。 |
+| M4 Recovery 基础 | 定义[独立恢复环境](architecture/umi-recovery.md)，实现官方 ISO 校验、只读提取与系统分区计划；以合成夹具测试。 |
+| M5 内置安装 | 构建独立 RAM Recovery 和 U-Boot 入口，部署系统归档及 Umi 启动适配。验证 GPT、其他 LUN 和数据卷不变，完成重启与保留数据重装。 |
 | M6 官方更新 | 已安装系统走原生 OTA，验证冷启动与异常恢复。 |
-| M7 通用性 | 同一固件启动另一套标准 ARM64 Linux 安装介质。 |
+| M7 通用性 | 在外置独立磁盘验证原版 fnOS 安装器与 ESP 重启，并用另一套标准 ARM64 Linux 介质验证 UEFI。 |
 | M8 移除过渡层 | 原生启动和更新通过后移除剩余 BSP、镜像和 OTA 适配。 |
+
+M4–M5 的实现顺序为离线输入与布局检查、内存 Recovery 启动、受限写入与读回、掉电恢复、真机安装和重装。首次分区初始化单独设计与验收。外置官方安装器的验证独立进行。
+
+M4 进展见[能力表](xiaomi-umi/capabilities.md)。下一步验证固件交接与独立部署；写入路径待实现。
 
 ## 过渡路径与历史工作包
 

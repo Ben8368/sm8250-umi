@@ -9,6 +9,11 @@ A CI build, QEMU run, image manifest or Fastboot `OKAY` is not physical acceptan
 
 ## Official ARM64 media
 
+Internal UFS installation follows the [Recovery design](architecture/umi-recovery.md).
+Verify Recovery boot with an unavailable system partition, target boundaries, both
+GPT copies, other LUNs and data preservation. Test interrupted installation and
+reinstallation before declaring internal installation supported.
+
 For the `efi-touch` build, check that the display stays usable after touch initialization.
 Exercise tap and release, drag cancellation, volume up/down and power confirmation
 in the firmware menu. With an OTG installation drive attached, select USB EFI

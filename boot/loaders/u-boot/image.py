@@ -124,8 +124,16 @@ def check_touch_tree():
     require(prop(dwc3, "vbus-supply", "u") == vbus, "USB VBUS supply")
 
 
-def check_payload(payload, persistent_env=None, touch=False):
+def check_payload(payload, persistent_env=None, touch=False, recovery_env=None):
     require(payload[56:60] == b"ARM\x64", "missing ARM64 Image header")
+    if recovery_env:
+        env = [line for line in recovery_env.read_bytes().splitlines()
+               if line and not line.startswith(b"#")]
+        require(any(line.startswith(b"bootcmd=if umi_menu;") for line in env)
+                and any(line.startswith(b"umi_recovery_boot=") for line in env),
+                "missing Recovery menu or boot command")
+        require(b"\0".join(env) + b"\0" in payload, "unexpected Recovery environment")
+        return
     if persistent_env:
         env = [line for line in persistent_env.read_bytes().splitlines()
                if line and not line.startswith(b"#")]
@@ -155,6 +163,7 @@ def main():
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--persistent-env", type=Path)
     profile.add_argument("--touch", action="store_true")
+    profile.add_argument("--recovery-env", type=Path)
     args = parser.parse_args()
     tools = runpy.run_path(args.packer)
     header, _, _, donor_tree = tools["split_boot"](args.donor.read_bytes())
@@ -163,10 +172,10 @@ def main():
         return
     check_tree()
     check_ufs()
-    if args.touch:
+    if args.touch or args.recovery_env:
         check_touch_tree()
     payload = Path("src/u-boot-nodtb.bin").read_bytes()
-    check_payload(payload, args.persistent_env, args.touch)
+    check_payload(payload, args.persistent_env, args.touch, args.recovery_env)
     tree = Path("umi.dtb").read_bytes()
     # ABL v2 expects both gzip streams. No OS or donor initramfs is included.
     kernel = gzip.compress(payload, mtime=0)

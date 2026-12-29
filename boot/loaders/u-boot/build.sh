@@ -13,13 +13,13 @@ field() {
 }
 commit=$(field revision)
 if [[ $# != 4 && $# != 5 && $# != 6 ]]; then
-    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR [diagnostic|efi-lab|efi-media|efi-touch|efi-slots|efi-trial|efi-persistent SLOT_ENV]" >&2
+    echo "usage: $0 u-boot.tar.gz boot-donor.img dtbo.img NEW_OUTPUT_DIR [diagnostic|efi-lab|efi-media|efi-touch|efi-slots|efi-trial|efi-persistent SLOT_ENV|efi-recovery BUNDLE_DIR]" >&2
     exit 2
 fi
 profile=${5:-diagnostic}
 case "$profile" in
     diagnostic|efi-lab|efi-media|efi-touch|efi-slots|efi-trial) [[ $# == 4 || $# == 5 ]] || exit 2 ;;
-    efi-persistent) [[ $# == 6 ]] || exit 2 ;;
+    efi-persistent|efi-recovery) [[ $# == 6 ]] || exit 2 ;;
     *) echo "unknown U-Boot profile: $profile" >&2; exit 2 ;;
 esac
 archive=$(realpath "$1")
@@ -27,6 +27,9 @@ donor=$(realpath "$2")
 dtbo=$(realpath "$3")
 if [[ $profile == efi-persistent ]]; then
     slot_env=$(realpath "$6")
+fi
+if [[ $profile == efi-recovery ]]; then
+    recovery_bundle=$(realpath "$6")
 fi
 mkdir -p -- "$(dirname -- "$4")"
 mkdir -- "$4"
@@ -69,20 +72,38 @@ if [[ $profile == efi-* ]]; then
         fi
     elif [[ $profile == efi-persistent ]]; then
         python3 "$here/make-persistent-env.py" "$slot_env" board/qualcomm/umi.env
-    elif [[ $profile == efi-slots || $profile == efi-trial ]]; then
+    elif [[ $profile == efi-slots || $profile == efi-trial || $profile == efi-recovery ]]; then
+        if [[ $profile == efi-recovery ]]; then
+            patch -p1 --fuzz=0 < "$here/efi-touch.patch"
+            cp "$here"/umi-touch.{c,h} "$here/umi-menu.c" cmd/
+            printf '\nobj-y += umi-touch.o umi-menu.o\nCFLAGS_umi-menu.o += -DUMI_RECOVERY_MENU\n' >> cmd/Makefile
+            cp "$here"/efi-{media,touch}.config board/qualcomm/
+            efi_configs+=(efi-media.config efi-touch.config)
+        fi
         cp "$here/umi-slot.c" cmd/
         printf '\nobj-y += umi-slot.o\n' >> cmd/Makefile
         {
             sed -E '/^(bootcmd|bootdelay)=/d' "$here/umi.env"
             sed -E '/^umi_efi_(current|previous)=/d' "$here/efi-lab.env"
-            if [[ $profile == efi-trial ]]; then
+            if [[ $profile == efi-trial || $profile == efi-recovery ]]; then
                 printf '\nCFLAGS_umi-slot.o += -DUMI_TRIAL\n' >> cmd/Makefile
                 sed -e 's/^umi_auto=/umi_stable=/' -e '/^umi_args=/s/$/ umi.policy=trial1 umi.slot=${umi_digest} umi.bootargs=1 ${umi_trial_diag}/' "$here/efi-slots.env"
                 cat "$here/efi-trial.env"
+                if [[ $profile == efi-recovery ]]; then
+                    cat "$here/efi-recovery.env"
+                fi
             else
                 cat "$here/efi-slots.env"
             fi
         } > board/qualcomm/umi.env
+        if [[ $profile == efi-recovery ]]; then
+            cp "$here/umi-recovery.c" cmd/
+            python3 "$repo/distributions/fnos/recovery/build.py" header "$recovery_bundle" > cmd/umi-recovery-data.h
+            printf '\nobj-y += umi-recovery.o\n' >> cmd/Makefile
+            sed -i -E '/^(bootcmd|bootdelay|stdin|stdout|stderr|serial_gadget)=/d' board/qualcomm/umi.env
+            cat "$here/efi-touch.env" >> board/qualcomm/umi.env
+            sed -i 's/^bootcmd=umi_menu$/bootcmd=if umi_menu; then echo Umi menu exited; else run umi_scan \&\& run umi_auto; fi/' board/qualcomm/umi.env
+        fi
     else
         cat "$here/umi.env" "$here/efi-lab.env" > board/qualcomm/umi.env
     fi
@@ -97,7 +118,7 @@ for option in INTERCONNECT_QCOM_RPMH DM_REGULATOR_QCOM_RPMH CLK_QCOM_RPMH USB_DW
               PHY_QCOM_QMP_UFS EFI_PARTITION ENV_IS_NOWHERE CONSOLE_MUX CMD_RUN; do
     grep -qx "CONFIG_$option=y" .config || { echo "missing $option"; exit 1; }
 done
-if [[ $profile == efi-touch ]]; then
+if [[ $profile == efi-touch || $profile == efi-recovery ]]; then
     for option in VIDEO_SIMPLE CONSOLE_ROTATION PINCTRL_FULL PINCONF DM_I2C DM_I2C_GPIO \
                   BUTTON_GPIO BUTTON_QCOM_PMIC BUTTON_KEYBOARD BUTTON_REMAP_PHONE_KEYS \
                   USB_HOST USB_XHCI_DWC3 USB_STORAGE DM_REGULATOR_QCOM_USB_VBUS; do
@@ -119,7 +140,7 @@ for option in USB_FUNCTION_MASS_STORAGE USB_FUNCTION_FASTBOOT CMD_USB_MASS_STORA
         exit 1
     fi
 done
-if [[ $profile == efi-media || $profile == efi-touch ]]; then
+if [[ $profile == efi-media || $profile == efi-touch || $profile == efi-recovery ]]; then
     for option in BOOTSTD CMD_BOOTFLOW_FULL BOOTMETH_EFILOADER BOOTMETH_EFI_BOOTMGR; do
         grep -qx "CONFIG_$option=y" .config || { echo "missing $option" >&2; exit 1; }
     done
@@ -138,19 +159,22 @@ grep -q 'qnoc_sm8250_ufs$' "$out/symbols" || { echo "missing SM8250 ICC driver";
 for symbol in btrfs_probe do_ls do_load _u_boot_list_2_cmd_2_crc32 _u_boot_list_2_cmd_2_btrsubvol; do
     grep -q " ${symbol}$" "$out/symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
-if [[ $profile == efi-slots || $profile == efi-trial ]]; then
+if [[ $profile == efi-slots || $profile == efi-trial || $profile == efi-recovery ]]; then
     grep -qx 'CONFIG_LIB_UUID=y' .config
     grep -q ' _u_boot_list_2_cmd_2_umi_slot$' "$out/symbols"
 fi
-if [[ $profile == efi-trial ]]; then
+if [[ $profile == efi-trial || $profile == efi-recovery ]]; then
     for option in WDT WDT_QCOM CMD_WDT SYSRESET_CMD_RESET; do
         grep -qx "CONFIG_$option=y" .config
     done
 fi
+if [[ $profile == efi-recovery ]]; then
+    grep -q ' _u_boot_list_2_cmd_2_umi_recovery$' "$out/symbols"
+fi
 if [[ $profile == efi-media || $profile == efi-touch ]]; then
     grep -q ' _u_boot_list_2_cmd_2_bootflow$' "$out/symbols"
 fi
-if [[ $profile == efi-touch ]]; then
+if [[ $profile == efi-touch || $profile == efi-recovery ]]; then
     grep -q ' _u_boot_list_2_cmd_2_umi_menu$' "$out/symbols"
     grep -q ' _u_boot_list_2_driver_2_umi_fts$' "$out/symbols"
 fi
@@ -184,7 +208,7 @@ cat >> "$out/umi.dts" <<'DTS'
     reset-gpios = <&tlmm 180 GPIO_ACTIVE_LOW>;
 };
 DTS
-if [[ $profile == efi-trial ]]; then
+if [[ $profile == efi-trial || $profile == efi-recovery ]]; then
     cat >> "$out/umi.dts" <<'DTS'
 / {
     reserved-memory {
@@ -197,7 +221,7 @@ if [[ $profile == efi-trial ]]; then
 };
 DTS
 fi
-if [[ $profile == efi-touch ]]; then
+if [[ $profile == efi-touch || $profile == efi-recovery ]]; then
     cat "$here/efi-touch.dtsi" >> "$out/umi.dts"
 fi
 cpp -nostdinc -I dts/upstream/include -I dts/upstream/src/arm64/qcom -undef -D__DTS__ \
@@ -209,7 +233,9 @@ python3 "$here/image.py" "$packer" "$donor"
 python3 "$abl/tools/abl-display.py" raw.dtb umi.dtb \
     "$abl/baseline/umi-csot-dtbo-targets.txt" donor.dtb
 python3 "$abl/tools/check-installed-dtbo.py" "$dtbo" all umi.dtb --protect-live
-if [[ $profile == efi-persistent || $profile == efi-slots || $profile == efi-trial ]]; then
+if [[ $profile == efi-recovery ]]; then
+    python3 "$here/image.py" "$packer" "$donor" --pack --recovery-env "$out/src/board/qualcomm/umi.env"
+elif [[ $profile == efi-persistent || $profile == efi-slots || $profile == efi-trial ]]; then
     python3 "$here/image.py" "$packer" "$donor" --pack --persistent-env "$out/src/board/qualcomm/umi.env"
 elif [[ $profile == efi-touch ]]; then
     python3 "$here/image.py" "$packer" "$donor" --pack --touch
@@ -221,6 +247,11 @@ sha256sum "$archive" "$donor" "$dtbo" "$lock" "$here"/*.{config,env,patch,sh,py,
     "$packer" "$abl/tools/abl-display.py" "$abl/tools/check-installed-dtbo.py" "$abl/baseline/donor.sh" \
     "$abl/baseline/umi-csot-dtbo-targets.txt" src/u-boot-nodtb.bin \
     umi.config.resolved umi.dtb src/board/qualcomm/umi.env packages.tsv umi-serial.img > SHA256SUMS
+if [[ $profile == efi-recovery ]]; then
+    sha256sum "$recovery_bundle/recovery.bin" "$recovery_bundle/recovery.json" \
+        src/cmd/umi-recovery-data.h "$repo/distributions/fnos/recovery/build.py" \
+        "$repo/distributions/fnos/recovery/init" >> SHA256SUMS
+fi
 if [[ $profile == efi-persistent ]]; then
     sha256sum "$slot_env" src/board/qualcomm/umi.env >> SHA256SUMS
 fi

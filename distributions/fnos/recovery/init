@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only recovery bring-up. No partition or filesystem writes.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+stop() {
+    echo "Recovery initialization failed"
+    while :; do sleep 10; done
+}
+mkdir -p /proc /sys /dev || stop
+mount -t proc proc /proc || stop
+mount -t sysfs sysfs /sys || stop
+mount -t devtmpfs devtmpfs /dev || stop
+exec </dev/console >/dev/console 2>&1
+if [ -f /conf/modules ]; then
+    while read -r module rest; do
+        case "$module" in ""|\#*) continue ;; esac
+        modprobe "$module" || echo "Module unavailable: $module"
+    done < /conf/modules
+fi
+echo "Umi Recovery - read-only diagnostics"
+while :; do
+    echo "1) List block devices"
+    echo "2) Reboot"
+    echo "Select:"
+    if ! read -r choice; then
+        sleep 2
+        continue
+    fi
+    case "$choice" in
+        1)
+            for block in /sys/class/block/*; do
+                [ -e "$block" ] || continue
+                read -r sectors < "$block/size"
+                echo "${block##*/}: ${sectors} sectors (512 bytes)"
+            done
+            ;;
+        2) reboot -f ;;
+        *) echo "Unknown selection" ;;
+    esac
+done

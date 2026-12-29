@@ -23,6 +23,8 @@ EFI Secure Boot、认证变量与完整规范符合性均未验收。
 
 ## 标准 EFI 目标
 
+内置 fnOS 安装由独立 RAM Recovery 执行。U-Boot 提供 Recovery 交接和标准 EFI 启动入口，存储写入策略见 [Recovery 设计](umi-recovery.md)。
+
 `efi-media` 提供手动检查和选择标准 EFI 启动项的入口。构建与真机步骤见
 [标准 EFI 介质](../../boot/loaders/u-boot/README.md#标准-efi-介质)。
 

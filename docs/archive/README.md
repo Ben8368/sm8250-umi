@@ -8,6 +8,10 @@
 
 | 日期 | 记录 | 范围 |
 | --- | --- | --- |
+| 2026-12-28 | [Umi Recovery 7.3 构建试验](../xiaomi-umi/evidence/umi-recovery-73-build-20261228.md) | 7.3.10 固件编译与 7.3.11 选源、暂存和对象编译 |
+| 2026-12-28 | [Umi Recovery 7.3.10 RAM 启动](../xiaomi-umi/evidence/umi-recovery-73-ram-20261228.md) | ABL 直启、串口与块设备列表 |
+| 2026-12-28 | [Umi Recovery 临时启动试验](../xiaomi-umi/evidence/umi-recovery-ram-20261228.md) | 菜单显示、Recovery 选择返回与 Linux 探针黑屏 |
+| 2026-12-28 | [Umi Recovery 只读原型构建](../xiaomi-umi/evidence/umi-recovery-build-20261228.md) | 本地工作树交叉编译、封装与 DTBO 预检，真机未验 |
 | 2026-12-24 | [Umi U-Boot 串口与 UFS 探测](../xiaomi-umi/evidence/uboot-serial-ufs-20261224.md) | ABL 临时启动和 USB ACM 交互，UFS 链路失败及复位脚对照 |
 | 2026-12-25 | [Umi U-Boot V6 Btrfs 只读验收](../xiaomi-umi/evidence/uboot-btrfs-v6-20261225.md) | 真机目录与文件读取、离线 CRC32 对照 |
 | 2026-12-25 | [Umi U-Boot EFI 与持久启动](../xiaomi-umi/evidence/uboot-efi-persistent-20261225.md) | Zstd 读取、EFI 应用、Linux 交接与固定配置重启 |

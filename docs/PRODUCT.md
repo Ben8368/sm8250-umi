@@ -6,12 +6,12 @@ SM8250-UMI 是小米 10（Umi）/ 高通骁龙 865（SM8250）的社区 U-Boot �
 
 ## MVP
 
-CSOT 面板设备使用 U-Boot 启动未经修改的 fnOS 官方 ARM64 安装介质，安装到外置独立磁盘，移除介质后从 ESP 启动，并走官方更新。用另一套标准 ARM64 Linux 介质核对通用启动契约。实际状态见[能力表](xiaomi-umi/capabilities.md)。
+CSOT 面板设备通过独立 Recovery 从 fnOS 官方 ARM64 ISO 安装到内置 UFS 的指定系统分区，保留厂商分区与用户数据，随后启动 fnOS 并验证官方更新。U-Boot 继续提供标准 ARM64 UEFI 启动能力，使用官方 fnOS 和另一套 Linux 介质验证。实际状态见[能力表](xiaomi-umi/capabilities.md)。
 
-UFS 安装取决于安装器能否使用既有分区并保全厂商 GPT 和其他 LUN。迁移期间，冻结的自建 Linux 及现有 fnOS 构建保留复现入口，官方内核过渡 BSP、initramfs 和 OTA 适配随原生路径逐项验收退出。见[实施计划](implementation-plan.md#固件迁移)。
+Recovery 消费 ISO 中的系统归档并部署必要的 Umi 启动适配。常规重装复用已存在的系统分区，保留 GPT 和其他 LUN。首次布局初始化及数据迁移单独验收。迁移期间保留冻结构建与过渡路径的复现入口，见[实施计划](implementation-plan.md#固件迁移)。
 
 ## 非目标
 
-- 新增自建 Linux 内核版本、EDK2 固件或独立 Debian/Ubuntu 定制发行版。
+- 新增自建 Linux 内核系列、EDK2 固件或独立 Debian/Ubuntu 定制发行版。Recovery 复用已有 Umi Linux 7.3.y 适配，自动选取该系列最新正式版本。
 - 构建、替换 ROM、XBL 或 ABL，或分发 fnOS 专有用户态、厂商固件和 donor 镜像。
 - 新增其他 SoC、机型、SMS 面板支持或 Windows/ACPI 平台兼容性。
