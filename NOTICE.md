@@ -110,7 +110,8 @@ The modem boot and EFS userspace tests use synthetic data only.
 The QRTR TFTP daemon derives from `linux-msm/tqftpserv` at
 `eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b`, as vendored by the same Nura revision.
 `tqftpserv.c` retains Umi's service instance 3 and `/run/umi-modem-tftp/ready`
-marker; the separate local `translate.c` restricts firmware/runtime file access.
+marker. Umi also expires idle transfers using a monotonic clock and preserves
+signed transfer sizes in option replies. The separate local `translate.c` restricts firmware/runtime file access.
 The linked QRTR library comes from
 `linux-msm/qrtr` v1.1 at `8f9b2bc3b60f59ecc9e6193764fa885cdef7f0ce`.
 Both ship with their BSD-3-Clause license notices in `userspace/modem` and

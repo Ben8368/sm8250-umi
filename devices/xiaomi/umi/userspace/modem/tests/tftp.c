@@ -158,6 +158,44 @@ static void rejected_requests_and_cleanup(void)
 	cleanup(&writers, c);
 }
 
+static void idle_expiry(void)
+{
+	const char rrq[] = "\0\1/readonly/firmware/server_check.txt\0octet\0timeoutms\0" "1\0";
+	const char wrq[] = "\0\2/readwrite/mcfg.tmp\0octet\0timeoutms\0" "2000\0";
+	struct list_head *queues[] = { &readers, &writers };
+
+	for (int i = 0; i < 2; i++) {
+		fd_set set;
+		int nfds = -1;
+		int64_t wait = -1, interval = i ? 10000 : 5000;
+		uint8_t buf[256];
+
+		FD_ZERO(&set);
+		if (i)
+			handle_wrq(wrq, sizeof(wrq) - 1, &client_addr);
+		else
+			handle_rrq(rrq, sizeof(rrq) - 1, &client_addr);
+		CHECK(!list_empty(queues[i]));
+		ssize_t n = recv(peer, buf, sizeof(buf), 0);
+		CHECK(n > 2 && buf[1] == OP_OACK && !memmem(buf, n, "tsize", 5));
+		struct tftp_client *c = list_entry(queues[i]->next, struct tftp_client, node);
+		int fd = c->fd;
+		CHECK(c->expires_ms > 0);
+		renew_client(c, 0);
+		collect_clients(queues[i], interval - 1, &set, &nfds, &wait);
+		CHECK(wait == 1 && nfds == server && FD_ISSET(server, &set));
+		renew_client(c, interval - 1);
+		wait = -1;
+		collect_clients(queues[i], interval, &set, &nfds, &wait);
+		CHECK(wait == interval - 1 && !list_empty(queues[i]));
+		wait = -1;
+		collect_clients(queues[i], interval * 2 - 1, &set, &nfds, &wait);
+		CHECK(wait == -1 && list_empty(queues[i]));
+		CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+		close_peer();
+	}
+}
+
 int main(void)
 {
 	CHECK(mkdir("readonly-fixture", 0700) == 0 && mkdir("runtime-fixture", 0700) == 0);
@@ -166,6 +204,7 @@ int main(void)
 	CHECK(fd >= 0 && write(fd, "abcde", 5) == 5 && close(fd) == 0);
 	RUN(read_transfer);
 	RUN(write_transfer);
+	RUN(idle_expiry);
 	RUN(rejected_requests_and_cleanup);
 	return 0;
 }

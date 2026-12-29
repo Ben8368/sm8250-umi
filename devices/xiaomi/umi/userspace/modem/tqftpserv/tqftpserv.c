@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "list.h"
 #include "translate.h"
@@ -70,6 +71,7 @@ struct tftp_client {
 	size_t rsize;
 	size_t wsize;
 	unsigned int timeoutms;
+	int64_t expires_ms;
 	off_t seek;
 
 	uint8_t *blk_buf;
@@ -78,6 +80,24 @@ struct tftp_client {
 	size_t blk_offset;
 	uint16_t blk_expected;
 };
+
+/* The peer may retransmit. Allow five negotiated intervals, with a
+ * five-second floor even when the requested timeout is only 1 ms. */
+static int64_t monotonic_ms(void)
+{
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+		perror("clock_gettime");
+		exit(1);
+	}
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void renew_client(struct tftp_client *client, int64_t now)
+{
+	client->expires_ms = now + 5 * MAX(client->timeoutms, 1000U);
+}
 
 static bool tftp_debug;
 
@@ -191,8 +211,8 @@ static ssize_t tftp_send_data(struct tftp_client *client,
 	if (response_size != 0) {
 		/* Header (4 bytes) + data size */
 		send_len = 4 + response_size;
-		if (send_len > p - buf) {
-			log_err("requested data of %ld bytes but only read %ld bytes from file, rejecting\n",
+		if (response_size > (size_t)len) {
+			log_err("requested data of %zu bytes but only read %zd bytes from file, rejecting\n",
 				response_size, len);
 			return -EINVAL;
 		}
@@ -200,7 +220,7 @@ static ssize_t tftp_send_data(struct tftp_client *client,
 		send_len = p - buf;
 	}
 
-	log_debug("Sending %zd bytes of DATA to %d:%d\n", send_len, client->sq.sq_node, client->sq.sq_port);
+	log_debug("Sending %zu bytes of DATA to %d:%d\n", send_len, client->sq.sq_node, client->sq.sq_port);
 	return send(client->sock, buf, send_len, 0);
 }
 
@@ -215,7 +235,7 @@ static int tftp_send_ack(int sock, int block)
 	return send(sock, &ack, sizeof(ack), 0);
 }
 
-static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
+static int tftp_send_oack(int sock, size_t *blocksize, ssize_t *tsize,
 			  size_t *wsize, unsigned int *timeoutms, size_t *rsize,
 			  off_t *seek)
 {
@@ -233,7 +253,7 @@ static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
 		memcpy(p, "blksize", 8);
 		p += 8;
 
-		n = snprintf(p, end - p, "%zd", *blocksize);
+		n = snprintf(p, end - p, "%zu", *blocksize);
 		if (n < 0 || n >= end - p)
 			return -1;
 		p += n;
@@ -246,7 +266,7 @@ static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
 		memcpy(p, "timeoutms", 10);
 		p += 10;
 
-		n = snprintf(p, end - p, "%d", *timeoutms);
+		n = snprintf(p, end - p, "%u", *timeoutms);
 		if (n < 0 || n >= end - p)
 			return -1;
 		p += n;
@@ -272,7 +292,7 @@ static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
 		memcpy(p, "wsize", 6);
 		p += 6;
 
-		n = snprintf(p, end - p, "%zd", *wsize);
+		n = snprintf(p, end - p, "%zu", *wsize);
 		if (n < 0 || n >= end - p)
 			return -1;
 		p += n;
@@ -285,7 +305,7 @@ static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
 		memcpy(p, "rsize", 6);
 		p += 6;
 
-		n = snprintf(p, end - p, "%zd", *rsize);
+		n = snprintf(p, end - p, "%zu", *rsize);
 		if (n < 0 || n >= end - p)
 			return -1;
 		p += n;
@@ -298,7 +318,7 @@ static int tftp_send_oack(int sock, size_t *blocksize, size_t *tsize,
 		memcpy(p, "seek", 5);
 		p += 5;
 
-		n = snprintf(p, end - p, "%zd", (size_t)*seek);
+		n = snprintf(p, end - p, "%zu", (size_t)*seek);
 		if (n < 0 || n >= end - p)
 			return -1;
 		p += n;
@@ -554,11 +574,12 @@ static void handle_rrq(const char *buf, size_t len, struct sockaddr_qrtr *sq)
 
 	log_info("%s opened for reading from %d:%d\n", filename, sq->sq_node, sq->sq_port);
 
+	renew_client(client, monotonic_ms());
 	list_add(&readers, &client->node);
 
 	if (do_oack) {
 		tftp_send_oack(client->sock, &blksize,
-			       (size_t *)&tsize,
+			       &tsize,
 			       wsize ? &wsize : NULL,
 			       &client->timeoutms,
 			       rsize ? &rsize : NULL,
@@ -705,11 +726,12 @@ static void handle_wrq(const char *buf, size_t len, struct sockaddr_qrtr *sq)
 
 	log_info("%s opened for writing from %d:%d\n", filename, sq->sq_node, sq->sq_port);
 
+	renew_client(client, monotonic_ms());
 	list_add(&writers, &client->node);
 
 	if (do_oack) {
 		tftp_send_oack(client->sock, &blksize,
-			       (size_t *)&tsize,
+			       &tsize,
 			       wsize ? &wsize : NULL,
 			       &client->timeoutms,
 			       rsize ? &rsize : NULL,
@@ -912,6 +934,26 @@ static void client_close_and_free(struct tftp_client *client)
 	free(client);
 }
 
+/* Recompute on every select, including after EINTR or unrelated traffic. */
+static void collect_clients(struct list_head *list, int64_t now, fd_set *rfds,
+			    int *nfds, int64_t *wait_ms)
+{
+	struct tftp_client *client, *next;
+
+	list_for_each_entry_safe(client, next, list, node) {
+		int64_t left = client->expires_ms - now;
+
+		if (left <= 0) {
+			client_close_and_free(client);
+			continue;
+		}
+		if (*wait_ms < 0 || left < *wait_ms)
+			*wait_ms = left;
+		FD_SET(client->sock, rfds);
+		*nfds = MAX(*nfds, client->sock);
+	}
+}
+
 static void print_usage(void)
 {
 	extern const char *__progname;
@@ -976,21 +1018,19 @@ int main(int argc, char **argv)
 	close(ret);
 
 	for (;;) {
+		int64_t now = monotonic_ms(), wait_ms = -1;
+		struct timeval wait;
+
 		FD_ZERO(&rfds);
 		FD_SET(fd, &rfds);
 		nfds = fd;
-
-		list_for_each_entry(client, &writers, node) {
-			FD_SET(client->sock, &rfds);
-			nfds = MAX(nfds, client->sock);
+		collect_clients(&writers, now, &rfds, &nfds, &wait_ms);
+		collect_clients(&readers, now, &rfds, &nfds, &wait_ms);
+		if (wait_ms >= 0) {
+			wait.tv_sec = wait_ms / 1000;
+			wait.tv_usec = (wait_ms % 1000) * 1000;
 		}
-
-		list_for_each_entry(client, &readers, node) {
-			FD_SET(client->sock, &rfds);
-			nfds = MAX(nfds, client->sock);
-		}
-
-		ret = select(nfds + 1, &rfds, NULL, NULL, NULL);
+		ret = select(nfds + 1, &rfds, NULL, NULL, wait_ms < 0 ? NULL : &wait);
 		if (ret < 0) {
 			if (errno == EINTR) {
 				continue;
@@ -1005,6 +1045,8 @@ int main(int argc, char **argv)
 				ret = handle_writer(client);
 				if (ret <= 0)
 					client_close_and_free(client);
+				else
+					renew_client(client, monotonic_ms());
 			}
 		}
 
@@ -1013,6 +1055,8 @@ int main(int argc, char **argv)
 				ret = handle_reader(client);
 				if (ret <= 0)
 					client_close_and_free(client);
+				else
+					renew_client(client, monotonic_ms());
 			}
 		}
 
