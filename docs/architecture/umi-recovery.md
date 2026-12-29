@@ -65,7 +65,7 @@ ACL 字节相同不保证实际授权，用户账号、应用和 WebUI 的存储
 以下流程限于[已测的单池、单数据集环境](../xiaomi-umi/evidence/umi-reliability-20261229.md)。
 重装会清除系统分区内的池缓存和 fnOS 存储登记。安装器不应猜测数据盘归属或自动接管未识别的池。
 
-1. 在重装前把核对工具输出的池 GUID、数据集 GUID 和原挂载点保存在系统外。
+1. 在重装前保存核对工具输出的池 GUID 和数据集 GUID，另用 `findmnt --mountpoint /vol1` 记录原挂载点，两份记录均保存在系统外。
 2. 登录后先用 `zpool list -Hp -o name,guid` 及 `findmnt --mountpoint /vol1` 判断现状。
    已挂载的池直接核对，未导入时用 `zpool import` 查看候选。设备名可能跨启动变化。
 3. 仅对已确认归属、处于 ONLINE 且未在其他系统使用的原池，运行

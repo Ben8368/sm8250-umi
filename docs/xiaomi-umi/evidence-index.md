@@ -16,7 +16,7 @@ fnOS 1.1.31 至 1.2.1202 的[原始清单](evidence/ota-20261202/README.md)用�
 
 ## UMI-RELIABILITY-20261229
 
-[非空卷重装、挂起与更新记录](evidence/umi-reliability-20261229.md)使用本地未提交版本。下列 SHA-256 供原件持有人复核。清单记录相对路径和逐文件摘要，排除文档。
+[非空卷重装、挂起与更新记录](evidence/umi-reliability-20261229.md)的 `source_sha` 绑定 `626169a3d99e2dbaf37805f30ef04a2b912d535c`。首轮 `build.sh` 和 `umi-slot.c` 与该提交不同，按下表摘要识别。下列 SHA-256 供原件持有人复核。清单记录相对路径和逐文件摘要，排除文档。
 
 | 原件 | SHA-256 |
 | --- | --- |
