@@ -4,6 +4,8 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import tarfile
 from types import SimpleNamespace as Namespace
@@ -11,8 +13,13 @@ import unittest
 from unittest.mock import patch
 
 
+build_tools = Path(__file__).resolve().parents[4] / "tools/build"
+sys.path.insert(0, str(build_tools))
+import kernel_catalog
+import kernel_package
+
 spec = importlib.util.spec_from_file_location(
-    "kernel_release", Path(__file__).resolve().parents[4] / "tools/build/kernel-release.py"
+    "kernel_release", build_tools / "kernel-release.py"
 )
 kernel_release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kernel_release)
@@ -26,6 +33,15 @@ def asset(version, state="uploaded"):
 
 
 class KernelReleaseTests(unittest.TestCase):
+    def test_cli_from_external_working_directory(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            result = subprocess.run(
+                [sys.executable, "-B", build_tools / "kernel-release.py", "--help"],
+                cwd=cwd, capture_output=True, text=True, check=True,
+            )
+        for command in ("pack", "fetch-local", "fetch-candidate", "audit-tag", "promote"):
+            self.assertIn(command, result.stdout)
+
     def test_only_accepted_releases_are_selected_numerically(self):
         def release(version, rate="90"):
             source = "a" * 40
@@ -48,24 +64,24 @@ class KernelReleaseTests(unittest.TestCase):
             del entry["run_id"], entry["run_attempt"]
             entry.update(build_origin="local", schema=2)
         local["body"] = json.dumps(local_data)
-        with patch.object(kernel_release, "release_api", return_value={"object": {"type": "commit", "sha": "a" * 40}}):
+        with patch.object(kernel_catalog, "release_api", return_value={"object": {"type": "commit", "sha": "a" * 40}}):
             self.assertEqual(kernel_release.describe_release("owner/repo", local, "90", "auto")[0], "6.18.12")
             local_data["run_id"] = 10
             self.assertIsNone(kernel_release.describe_release("owner/repo", {**local, "body": json.dumps(local_data)}, "90", "auto"))
 
         rejected = release("6.18.99")
         rejected["body"] = rejected["body"].replace('"result": "pass"', '"result": "fail"')
-        with patch.object(kernel_release, "release_api", side_effect=[
+        with patch.object(kernel_catalog, "release_api", side_effect=[
             [rejected, release("6.18.99", "60"), release("6.18.11"), release("6.18.9"), release("6.18.10")],
             {"object": {"type": "commit", "sha": "f" * 40}}, # moved tag
             {"object": {"type": "commit", "sha": "a" * 40}},
             {"object": {"type": "commit", "sha": "a" * 40}},
         ]):
             self.assertEqual(kernel_release.select_asset("owner/repo", "90", "auto")[0], "6.18.10")
-        with patch.object(kernel_release, "release_api", return_value=[rejected]):
+        with patch.object(kernel_catalog, "release_api", return_value=[rejected]):
             with self.assertRaisesRegex(ValueError, "no accepted"):
                 kernel_release.select_asset("owner/repo", "90", "auto")
-        with patch.object(kernel_release, "release_api", side_effect=[
+        with patch.object(kernel_catalog, "release_api", side_effect=[
             [release("6.18.68"), release("7.3.9"), release("7.3.10")],
             *[{"object": {"type": "commit", "sha": "a" * 40}}] * 3,
         ]):
@@ -141,7 +157,7 @@ class KernelReleaseTests(unittest.TestCase):
             kernel = root / "build"
             version, rate = "6.18.65", "90"
             release = f"{version}-csot-sm8250"
-            for name in kernel_release.FILES:
+            for name in kernel_package.FILES:
                 file = kernel / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(name)
@@ -149,7 +165,7 @@ class KernelReleaseTests(unittest.TestCase):
             (kernel / "refresh").write_text(rate + "\n")
             (kernel / "include/config/kernel.release").write_text(release + "\n")
             (kernel / "SHA256SUMS").write_text("".join(
-                f"{kernel_release.sha256(kernel / name)}  {name}\n" for name in kernel_release.BOOT_FILES
+                f"{kernel_release.sha256(kernel / name)}  {name}\n" for name in kernel_package.BOOT_FILES
             ))
             modules = root / "module-root"
             module = Path("lib/modules") / release / "modules.dep"
@@ -215,13 +231,13 @@ class KernelReleaseTests(unittest.TestCase):
             tag = kernel_release.tag_for(version, "f" * 40)
             bundle = root / info["name"]
             info.update(size=bundle.stat().st_size, digest="sha256:" + kernel_release.sha256(bundle))
-            with patch.object(kernel_release, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
+            with patch.object(kernel_catalog, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
                 kernel_release.fetch("owner/repo", version, rate, info, tag, provenance, root / "unpacked")
             self.assertTrue((root / "unpacked" / module).is_file())
-            self.assertEqual(kernel_release.read_kernel(root / "unpacked"), (version, rate, release))
+            self.assertEqual(kernel_package.read_kernel(root / "unpacked"), (version, rate, release))
 
             info["digest"] = "sha256:" + "0" * 64
-            with patch.object(kernel_release, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
+            with patch.object(kernel_catalog, "urlopen", return_value=io.BytesIO(bundle.read_bytes())):
                 with self.assertRaisesRegex(ValueError, "digest or size mismatch"):
                     kernel_release.fetch("owner/repo", version, rate, info, tag, provenance, root / "bad")
             self.assertFalse((root / "bad").exists())

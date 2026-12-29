@@ -4,278 +4,26 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
-from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+
+from kernel_catalog import (
+    DEFAULT_BRANCH, acceptance_record, describe_release, fetch, release_api,
+    select_asset, tag_for, verify_evidence,
+)
+from kernel_package import (
+    ASSET, HASH, LOCAL_PROFILE_RATE, PROFILE_RATE, SHA, VERSION, fetch_local,
+    open_local_package, pack, sha256, unpack_kernel,
+)
 
 
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+"
-DEFAULT_BRANCH = "main"
 WORKFLOW = ".github/workflows/build-kernel.yml"
-SHA = r"[0-9a-f]{40}"
-HASH = r"[0-9a-f]{64}"
-PROFILE_RATE = {"csot": "90"}
-LOCAL_MODEM_PROFILE = "csot-touch-audio-lte"
-LOCAL_TOUCH_PROFILES = {"csot-touch", "csot-touch-audio", LOCAL_MODEM_PROFILE}
-LOCAL_AUDIO_PROFILES = {"csot-audio", "csot-touch-audio", LOCAL_MODEM_PROFILE}
-LOCAL_PROFILE_RATE = {**PROFILE_RATE, **dict.fromkeys(LOCAL_TOUCH_PROFILES | LOCAL_AUDIO_PROFILES, "90")}
-VERSION = r"(?:6\.18|7\.3)\.(?:0|[1-9][0-9]*)"
-ASSET = re.compile(rf"(?P<version>{VERSION})-qualcomm-sm8250-xiaomi-umi-csot\.tar\.gz")
-BOOT_FILES = ("arch/arm64/boot/Image", "boot-csot.dtb", "native-display-cmdline")
-FILES = (*BOOT_FILES, "include/config/kernel.release", ".config", "System.map",
-         "SHA256SUMS", "refresh", "kernel-source.tsv", "armbian-patches.tsv", "display-source.sha", "build.json")
-
-
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def read_kernel(root):
-    for name in FILES[:-1]:
-        if not (root / name).is_file():
-            raise ValueError(f"Missing kernel file: {name}")
-    version, commit = (root / "kernel-source.tsv").read_text().split()
-    rate = (root / "refresh").read_text().strip()
-    release = f"{version}-csot-sm8250"
-    if (not re.fullmatch(VERSION, version) or not re.fullmatch(r"[0-9a-f]{40}", commit)
-            or rate != "90"
-            or (root / "include/config/kernel.release").read_text().strip() != release):
-        raise ValueError("Umi kernel source, refresh rate and kernel.release do not agree")
-    expected = {name: sha256(root / name) for name in BOOT_FILES}
-    actual = {}
-    for line in (root / "SHA256SUMS").read_text().splitlines():
-        digest, name = line.split(maxsplit=1)
-        if name in actual:
-            raise ValueError(f"Duplicate boot checksum for {name}")
-        actual[name] = digest
-    if actual != expected:
-        raise ValueError("Umi boot files failed SHA256SUMS verification")
-    return version, rate, release
-
-
-def pack(kernel, module_root, output, profile, source):
-    version, rate, release = read_kernel(kernel)
-    module_path = f"lib/modules/{release}"
-    if not (module_root / module_path / "modules.dep").is_file():
-        raise ValueError(f"Missing installed module index for {release}")
-    name = f"{version}-qualcomm-sm8250-xiaomi-umi-csot.tar.gz"
-    with tempfile.TemporaryDirectory(dir=output) as work:
-        bundle = Path(work) / name
-        identity = Path(work) / "build.json"
-        identity.write_text(json.dumps({
-            "version": version, "profile": profile, "source_commit": source,
-            "linux_commit": (kernel / "kernel-source.tsv").read_text().split()[1],
-            "patches_sha256": sha256(kernel / "armbian-patches.tsv"),
-        }, sort_keys=True) + "\n")
-        profile_marker = kernel / "touch-profile"
-        touch = profile_marker.read_text().strip() if profile_marker.is_file() else "off"
-        expected_touch = "st-fts" if profile in LOCAL_TOUCH_PROFILES else "off"
-        audio_marker = kernel / "audio-profile"
-        audio = audio_marker.read_text().strip() if audio_marker.is_file() else "0"
-        expected_audio = "1" if profile in LOCAL_AUDIO_PROFILES else "0"
-        modem_marker = kernel / "modem-profile"
-        modem = modem_marker.read_text().strip() if modem_marker.is_file() else "0"
-        expected_modem = "1" if profile == LOCAL_MODEM_PROFILE else "0"
-        if (LOCAL_PROFILE_RATE.get(profile) != rate or touch != expected_touch
-                or audio != expected_audio or modem != expected_modem or not re.fullmatch(SHA, source)):
-            raise ValueError("Build profile or source SHA does not match the package")
-        with tarfile.open(bundle, "w:gz", compresslevel=3) as archive:
-            for name_in_bundle in FILES[:-1]:
-                archive.add(kernel / name_in_bundle, arcname=name_in_bundle)
-            archive.add(identity, arcname="build.json")
-            archive.add(module_root / module_path, arcname=module_path)
-        # Never overwrite an existing package for this version and profile.
-        os.link(bundle, output / name)
-    print(output / name)
-
-
-def release_api(repo, path):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "sm8250-umi-kernel"}
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(f"https://api.github.com/repos/{repo}/{path}", headers=headers)
-    with urlopen(request, timeout=60) as response:
-        return json.load(response)
-
-
-def tag_for(version, source):
-    return f"umi-kernel-{version}-csot-{source}"
-
-
-def acceptance_record(record, context):
-    required = {"source_commit", "linux_commit", "profile", "package_sha256"}
-    if context.get("build_origin") == "local":
-        required.add("build_origin")
-        if {"run_id", "run_attempt"} & record.keys():
-            raise ValueError("A local build must not claim a CI run")
-    else:
-        required.update(("run_id", "run_attempt"))
-    if any(record.get(key) != context[key] for key in required):
-        raise ValueError("Acceptance does not identify the exact build and package")
-    if (record["result"] != "pass" or record["device"] != "xiaomi-umi"
-            or record["method"] not in {"fastboot-boot", "native-fastboot-flash"} or record["scope"] != "kernel"
-            or not record["operator"].strip() or not record["tested_at"].strip()
-            or not re.fullmatch(HASH, record["evidence_sha256"])):
-        raise ValueError("Missing passed physical Umi kernel acceptance")
-    if record["method"] == "native-fastboot-flash":
-        if (type(record["dtbo_index"]) is not int or record["dtbo_index"] < 0
-                or any(not re.fullmatch(HASH, record[key]) for key in
-                       ("dtbo_sha256", "boot_sha256", "rootfs_sha256"))):
-            raise ValueError("Native acceptance must identify the installed image pair and stock DTBO")
-
-
-def verify_evidence(record, context, text):
-    release = f"{context['version']}-csot-sm8250"
-    package = context["package_sha256"]
-    if record["method"] == "native-fastboot-flash":
-        expected = {f"UMI_NATIVE: {key}={record[key]}" for key in
-                    ("dtbo_index", "dtbo_sha256", "boot_sha256", "rootfs_sha256")}
-        expected.update((f"UMI_NATIVE: kernel={release}", f"UMI_NATIVE: artifact_sha256={package}",
-                         "UMI_NATIVE: recovery=fastboot-to-fnos"))
-    else:
-        expected = {f"UMI_PROBE: PID1 kernel={release}", f"UMI_PROBE: artifact_sha256={package}",
-                    "UMI_PROBE_REPORT_END", "Android sys.boot_completed=1"}
-    if not expected <= set(text.splitlines()):
-        raise ValueError(f"Evidence is incomplete for {record['method']}")
-
-
-def describe_release(repo, release, rate, requested, source_repo=None, source_branch=DEFAULT_BRANCH):
-    prefix = "umi-kernel-"
-    if release["draft"] or release["prerelease"] or not release["tag_name"].startswith(prefix):
-        return None
-    data = json.loads(release["body"])
-    version, source = data["version"], data["source_commit"]
-    ci = (data.get("schema") == 1 and "build_origin" not in data
-          and all(type(data.get(key)) is int and data[key] >= 1 for key in ("run_id", "run_attempt")))
-    local = (data.get("schema") == 2 and data.get("build_origin") == "local"
-             and not ({"run_id", "run_attempt"} & data.keys()))
-    if (not (ci or local) or data["repository"].casefold() != repo.casefold()
-            or data["build_repository"].casefold() != (source_repo or repo).casefold() or data["branch"] != source_branch
-            or not re.fullmatch(VERSION, version) or (requested != "auto" and version != requested)
-            or not re.fullmatch(SHA, source) or not re.fullmatch(SHA, data["linux_commit"])
-            or not re.fullmatch(HASH, data["patches_sha256"]) or PROFILE_RATE.get(data["profile"]) != rate
-            or release["tag_name"] != tag_for(version, source)):
-        return None
-    acceptance_record(data["acceptance"], data)
-    assets = {asset["name"]: asset for asset in release["assets"] if asset["state"] == "uploaded"}
-    package = assets[f"{version}-qualcomm-sm8250-xiaomi-umi-csot.tar.gz"]
-    if (not re.fullmatch(HASH, data["package_sha256"])
-            or package["digest"] != f"sha256:{data['package_sha256']}"
-            or assets["device-evidence.log"]["digest"] != f"sha256:{data['acceptance']['evidence_sha256']}"):
-        return None
-    tag = release_api(repo, f"git/ref/tags/{release['tag_name']}")["object"]
-    if tag["type"] != "commit" or tag["sha"] != source:
-        return None
-    return version, package, release["tag_name"], data
-
-
-def select_asset(repo, rate, version, source_repo=None, source_branch=DEFAULT_BRANCH):
-    candidates = []
-    page = 1
-    while True:
-        releases = release_api(repo, f"releases?per_page=100&page={page}")
-        for release in releases:
-            try:
-                candidate = describe_release(repo, release, rate, version, source_repo, source_branch)
-            except (KeyError, TypeError, ValueError):
-                continue
-            except HTTPError as error:
-                if error.code != 404:
-                    raise
-                continue
-            if candidate:
-                candidates.append(candidate)
-        if len(releases) < 100:
-            break
-        page += 1
-    if not candidates:
-        raise ValueError(f"{repo} has no accepted Umi CSOT {rate} Hz kernel for {version}")
-    # REST returns newest releases first. For the same version prefer the first eligible promotion.
-    return max(candidates, key=lambda item: tuple(map(int, item[0].split("."))))
-
-
-def fetch(repo, version, rate, asset, tag, provenance, output):
-    if output.exists() or output.is_symlink():
-        raise ValueError(f"Output already exists: {output}")
-    digest = asset.get("digest") or ""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError(f"GitHub did not provide a SHA-256 digest for {asset['name']}")
-    url = f"https://github.com/{repo}/releases/download/{tag}/{asset['name']}"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as work:
-        bundle = Path(work) / asset["name"]
-        with urlopen(url, timeout=120) as response, bundle.open("wb") as stream:
-            shutil.copyfileobj(response, stream)
-        if bundle.stat().st_size != asset["size"] or f"sha256:{sha256(bundle)}" != digest:
-            raise ValueError(f"Release asset digest or size mismatch: {asset['name']}")
-        unpacked = Path(work) / "kernel"
-        unpack_kernel(bundle, version, rate, provenance, unpacked)
-        (unpacked / "promotion.json").write_text(json.dumps({**provenance, "tag": tag}, indent=2) + "\n")
-        unpacked.rename(output)
-
-
-def unpack_kernel(bundle, version, rate, provenance, output):
-    module_path = f"lib/modules/{version}-csot-sm8250"
-    with tarfile.open(bundle, "r:gz") as archive:
-        members = archive.getmembers()
-        seen = set()
-        for member in members:
-            name = member.name
-            allowed = (name in FILES and member.isfile()) or (
-                (name == module_path or name.startswith(module_path + "/"))
-                and (member.isdir() or member.isfile())
-            )
-            if not allowed or name in seen or ".." in Path(name).parts:
-                raise ValueError(f"Unexpected kernel archive member: {name}")
-            seen.add(name)
-        extract_kernel_members(archive, members, output)
-    build = read_build(output)
-    if (not (output / module_path / "modules.dep").is_file()
-            or any(build[key] != provenance[key] for key in build)):
-        raise ValueError(f"Archive contents or provenance do not match {bundle.name}")
-
-
-def extract_kernel_members(archive, members, output):
-    """Extract validated regular files and directories on Python 3.11+ safely."""
-    output.mkdir(parents=True, exist_ok=True)
-    root = output.resolve()
-    for member in members:
-        name = PurePosixPath(member.name)
-        target = output.joinpath(*name.parts)
-        resolved = target.resolve()
-        if name.is_absolute() or ".." in name.parts or not resolved.is_relative_to(root):
-            raise ValueError(f"Unsafe kernel archive member: {member.name}")
-        if member.isdir():
-            target.mkdir(parents=True, exist_ok=True)
-            target.chmod(0o755)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        source = archive.extractfile(member)
-        if source is None:
-            raise ValueError(f"Unreadable kernel archive member: {member.name}")
-        with source, target.open("xb") as destination:
-            shutil.copyfileobj(source, destination)
-        target.chmod(0o644)
-
-
-def read_build(root):
-    version, rate, _ = read_kernel(root)
-    build = json.loads((root / "build.json").read_text())
-    if (set(build) != {"source_commit", "linux_commit", "profile", "version", "patches_sha256"}
-            or LOCAL_PROFILE_RATE.get(build["profile"]) != rate or build["version"] != version
-            or not re.fullmatch(SHA, build["source_commit"])
-            or build["linux_commit"] != (root / "kernel-source.tsv").read_text().split()[1]
-            or build["patches_sha256"] != sha256(root / "armbian-patches.tsv")):
-        raise ValueError("Build identity differs from the kernel bundle")
-    return build
 
 
 def gh(*arguments):
@@ -342,47 +90,6 @@ def fetch_candidate(args):
         unpacked = root / "kernel-files"
         unpack_kernel(bundle, data["version"], PROFILE_RATE[args.profile], data, unpacked)
         (unpacked / "candidate.json").write_text(json.dumps({**data, "status": "debug-candidate"}, indent=2) + "\n")
-        unpacked.rename(output)
-
-
-def open_local_package(args, root, unpacked):
-    """Copy the selected byte stream once, verify it, and extract only known files."""
-    path = args.local_package
-    match = ASSET.fullmatch(path.name)
-    if (path.is_symlink() or not path.is_file() or not match
-            or args.profile not in LOCAL_PROFILE_RATE
-            or not all(re.fullmatch(pattern, value or "") for pattern, value in
-                       ((SHA, args.source), (SHA, args.linux_commit), (HASH, args.package_sha256)))):
-        raise ValueError("Require a regular local Umi package, pinned source/Linux SHAs, profile and SHA-256")
-    bundle = root / path.name
-    shutil.copyfile(path, bundle)
-    if sha256(bundle) != args.package_sha256:
-        raise ValueError("Local package SHA-256 mismatch")
-    # Match the identity again after safe extraction and verify the patch manifest
-    # and boot checksums, not just the claimed archive filename.
-    with tarfile.open(bundle, "r:gz") as archive:
-        member = archive.getmember("armbian-patches.tsv")
-        if not member.isfile() or member.size > 16 * 1024 * 1024:
-            raise ValueError("Invalid patch manifest in local package")
-        patches_sha = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
-    data = {"source_commit": args.source, "linux_commit": args.linux_commit,
-            "profile": args.profile, "version": match["version"], "patches_sha256": patches_sha,
-            "package_sha256": args.package_sha256, "schema": 2, "build_origin": "local",
-            "build_repository": args.source_repo, "branch": args.source_branch}
-    unpack_kernel(bundle, match["version"], LOCAL_PROFILE_RATE[args.profile], data, unpacked)
-    return bundle, data
-
-
-def fetch_local(args):
-    output = args.output
-    if output.exists() or output.is_symlink():
-        raise ValueError(f"Output already exists: {output}")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as work:
-        root = Path(work)
-        unpacked = root / "kernel-files"
-        _, data = open_local_package(args, root, unpacked)
-        (unpacked / "local-build.json").write_text(json.dumps({**data, "status": "local-debug"}, indent=2) + "\n")
         unpacked.rename(output)
 
 
