@@ -46,5 +46,9 @@ if not lab:
     # ABL may rewrite root compatibility. Mark only this board's internal UFS.
     append(csot, '&{/soc@0/ufshc@1d84000} { xiaomi,umi-reserved-luns; };')
 
+if os.environ.get('CSOT_RECOVERY') == '1':
+    # KMS supplies the console independently of the Adreno rendering device.
+    append(csot, '&{/soc@0/gpu@3d00000} { status = "disabled"; };')
+
 checks = runpy.run_path(str(kernel / 'drivers/power/charging-staged-check.py'))
 checks['check_stage'](linux, inputs, os.environ.get('CSOT_RX_PROFILE', 'off'))

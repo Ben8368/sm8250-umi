@@ -83,7 +83,7 @@ static int load_copy(int fd, struct copy *g, uint64_t lba, uint64_t other)
 	return crc32(g->entries, g->count * ENTRY_SIZE) == le32(header + 88) ? 0 : -1;
 }
 
-static int inspect_entries(const struct copy *g, struct layout *result)
+static int inspect_entries(const struct copy *g, struct layout *result, int first_install)
 {
 	static const uint8_t empty[16];
 	static const uint8_t userdata[] = "u\0s\0e\0r\0d\0a\0t\0a\0\0";
@@ -108,18 +108,20 @@ static int inspect_entries(const struct copy *g, struct layout *result)
 		}
 		if (memcmp(entry + 56, userdata, sizeof(userdata)))
 			continue;
-		if (i + 1 != SYSTEM_NUMBER || result->number || start != SYSTEM_START ||
-		    end - start + 1 != SYSTEM_BYTES / SECTOR)
+		if (i + 1 != SYSTEM_NUMBER || result->number || start != SYSTEM_START)
 			return -1;
 		result->number = i + 1;
 		result->start = start * SECTOR;
-		result->bytes = SYSTEM_BYTES;
+		result->bytes = (end - start + 1) * SECTOR;
+		if (first_install ? (end != g->last || result->bytes <= SYSTEM_BYTES) :
+				    result->bytes != SYSTEM_BYTES)
+			return -1;
 		memcpy(result->partuuid, entry + 16, 16);
 	}
 	return result->number ? 0 : -1;
 }
 
-int inspect_gpt(int fd, struct layout *result)
+static int inspect_layout(int fd, struct layout *result, int first_install)
 {
 	uint8_t mbr[SECTOR];
 	struct copy primary, backup;
@@ -132,7 +134,7 @@ int inspect_gpt(int fd, struct layout *result)
 	    primary.count != backup.count ||
 	    memcmp(primary.header + 56, backup.header + 56, 16) ||
 	    memcmp(primary.entries, backup.entries, primary.count * ENTRY_SIZE) ||
-	    inspect_entries(&primary, result))
+	    inspect_entries(&primary, result, first_install))
 		return -1;
 	hash = new_hash();
 	if (hash < 0)
@@ -145,6 +147,16 @@ int inspect_gpt(int fd, struct layout *result)
 		status = hash_final(hash, result->digest);
 	close(hash);
 	return status;
+}
+
+int inspect_gpt(int fd, struct layout *result)
+{
+	return inspect_layout(fd, result, 0);
+}
+
+int inspect_first_install_gpt(int fd, struct layout *result)
+{
+	return inspect_layout(fd, result, 1);
 }
 
 void format_uuid(const uint8_t u[16], char result[37])

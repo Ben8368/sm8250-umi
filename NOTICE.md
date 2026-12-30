@@ -8,6 +8,8 @@
 
 ## 一、版权与来源
 
+Umi 图形菜单使用 DejaVu Sans 2.37 常规体和粗体的栅格字形。字体来自 Ubuntu 的 `fonts-dejavu-core` 2.37-8，见[字形生成与摘要](devices/xiaomi/umi/menu/assets.py)和[字体许可](devices/xiaomi/umi/menu/DejaVu-LICENSE.txt)。
+
 ### 1.1 FnNAS 上游与下游适配
 
 - FnNAS 由 OPHUB 及贡献者维护。[FnNAS](https://github.com/ophub/fnnas) 是本项目迁移前的源码与部分文档来源，历史中的版权和 GPL 义务继续适用；本项目不以同步其源代码为开发要求。

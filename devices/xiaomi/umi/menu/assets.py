@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Rasterize Umi menu masks on the Linux host. No device font runtime."""
+from ctypes import (CDLL, POINTER, byref, c_char_p, c_double as D, c_int as I,
+                    c_long, c_void_p as P, create_string_buffer)
+from hashlib import sha256
+from math import pi
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+FONTS = {
+    "DejaVuSans.ttf": "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280",
+    "DejaVuSans-Bold.ttf": "5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895",
+}
+SIZE = 112
+cairo = CDLL("libcairo.so.2")
+ft = CDLL("libfreetype.so.6")
+
+
+def bind(lib, name, result, *args):
+    function = getattr(lib, name)
+    function.restype, function.argtypes = result, args
+    return function
+
+
+def context(name, *args):
+    return bind(cairo, "cairo_" + name, None, P, *args)
+
+
+move = context("move_to", D, D)
+line = context("line_to", D, D)
+curve = context("curve_to", D, D, D, D, D, D)
+arc = context("arc", D, D, D, D, D)
+stroke = context("stroke")
+fill = context("fill")
+text = context("show_text", c_char_p)
+extents = context("text_extents", c_char_p, POINTER(D))
+set_face = context("set_font_face", P)
+set_size = context("set_font_size", D)
+
+
+def font(library, name):
+    path = Path("/usr/share/fonts/truetype/dejavu") / name
+    if sha256(path.read_bytes()).hexdigest() != FONTS[name]:
+        raise ValueError(f"Expected DejaVu 2.37 from fonts-dejavu-core 2.37-8: {path}")
+    face = P()
+    new = bind(ft, "FT_New_Face", I, P, c_char_p, c_long, POINTER(P))
+    if new(library, bytes(path), 0, byref(face)):
+        raise ValueError(f"Cannot load {path}")
+    return bind(cairo, "cairo_ft_font_face_create_for_ft_face", P, P, I)(face, 0)
+
+
+def icon(c, kind):
+    def path(x, y, *points):
+        move(c, x, y)
+        for a, b in zip(points[::2], points[1::2]):
+            line(c, a, b)
+        stroke(c)
+
+    def dot(x, y, radius):
+        arc(c, x, y, radius, 0, 2*pi)
+        fill(c)
+
+    if kind == "DISK":
+        path(5, 33, 15, 13, 49, 13, 59, 33, 5, 33, 5, 52, 59, 52, 59, 33)
+        dot(15, 42, 2.6)
+        dot(25, 42, 2.6)
+    elif kind == "SHIELD":
+        move(c, 32, 5)
+        line(c, 54, 14)
+        line(c, 54, 30)
+        curve(c, 54, 44, 45, 53, 32, 59)
+        curve(c, 19, 53, 10, 44, 10, 30)
+        line(c, 10, 14)
+        line(c, 32, 5)
+        stroke(c)
+        path(24, 32, 31, 39, 41, 24)
+    elif kind == "USB":
+        path(12, 52, 53, 11)
+        path(44, 11, 54, 10, 53, 20)
+        path(21, 43, 14, 28, 24, 18)
+        path(31, 33, 45, 39, 53, 31)
+        dot(11, 53, 5.5)
+        dot(25, 17, 5)
+        path(50, 28, 54, 24, 58, 28, 54, 32, 50, 28)
+    elif kind == "CONSOLE":
+        path(12, 13, 31, 32, 12, 51)
+        path(33, 51, 54, 51)
+    elif kind == "BACK":
+        path(29, 12, 9, 32, 29, 52)
+        path(10, 32, 55, 32)
+    elif kind == "TREE":
+        for x, y in ((32, 13), (13, 50), (51, 50)):
+            path(x-8, y-7, x+8, y-7, x+8, y+7, x-8, y+7, x-8, y-7)
+        path(32, 20, 32, 31)
+        path(13, 42, 13, 31, 51, 31, 51, 42)
+    elif kind == "RESTART":
+        arc(c, 32, 33, 23, -pi * 0.78, pi * 0.98)
+        stroke(c)
+        path(15, 5, 15, 19, 29, 19)
+    elif kind == "NEXT":
+        path(25, 17, 40, 32, 25, 47)
+    else:
+        raise ValueError(kind)
+
+
+def generate(output):
+    library = P()
+    if bind(ft, "FT_Init_FreeType", I, POINTER(P))(byref(library)):
+        raise RuntimeError("FreeType unavailable")
+    regular, bold = [font(library, name) for name in FONTS]
+    pixels = create_string_buffer(SIZE * SIZE)
+    surface = bind(cairo, "cairo_image_surface_create_for_data", P, P, I, I, I, I)(
+        pixels, 2, SIZE, SIZE, SIZE)  # CAIRO_FORMAT_A8
+    c = bind(cairo, "cairo_create", P, P)(surface)
+    context("set_line_width", D)(c, 5)
+    context("set_line_join", I)(c, 1)
+    context("set_line_cap", I)(c, 1)
+    data = bytearray()
+
+    def save(key, advance, origin):
+        if bind(cairo, "cairo_status", I, P)(c):
+            raise ValueError(f"Drawing failed for {key}")
+        context("surface_flush")(surface)
+        buf = pixels.raw
+        used = [i for i, b in enumerate(buf) if b]
+        x = min((i % SIZE for i in used), default=0)
+        y = min(used, default=0) // SIZE
+        w = max((i % SIZE for i in used), default=-1) + 1 - x
+        h = max(used, default=-1) // SIZE + 1 - y
+        if x+w >= SIZE or y+h >= SIZE:
+            raise ValueError("Clipped mask")
+        print(f"\t[{key}] = {{ {len(data)}, {x-origin[0]}, {y-origin[1]}, "
+              f"{w}, {h}, {advance} }},", file=output)
+        for row in range(y, y+h):
+            start = row * SIZE + x
+            data.extend(buf[start:start+w])
+        pixels.raw = bytes(SIZE * SIZE)
+        context("surface_mark_dirty")(surface)
+
+    license_text = (HERE / "DejaVu-LICENSE.txt").read_text()
+    print("/* Generated by assets.py. DejaVu Sans 2.37\n" + license_text + "*/", file=output)
+    for name, face, size in (("heading", bold, 66), ("label", regular, 54), ("small", regular, 44)):
+        print(f"static const struct mask {name}[128] = {{", file=output)
+        set_face(c, face)
+        set_size(c, size)
+        for i in range(32, 128):
+            char = ("·" if i == 127 else chr(i)).encode()
+            metrics = (D * 6)()
+            extents(c, char, metrics)
+            move(c, 12, 82)
+            text(c, char)
+            save(i, round(metrics[4]), (12, 82))
+        print("};", file=output)
+    print("static const struct mask icons[] = {", file=output)
+    for kind in ("DISK", "SHIELD", "USB", "CONSOLE", "BACK", "TREE", "RESTART", "NEXT"):
+        icon(c, kind)
+        save("UMI_" + kind, 64, (32, 32))
+    print("};\nstatic const unsigned char coverage[] = {", file=output)
+    for start in range(0, len(data), 32):
+        print(",".join(map(str, data[start:start+32])) + ",", file=output)
+    print("};", file=output)
+
+
+if __name__ == "__main__":
+    generate(sys.stdout)

@@ -12,73 +12,21 @@
 #include <usb.h>
 #include <video_console.h>
 
+#include "umi-menu.h"
 #include "umi-touch.h"
 
-#define FIRST_ROW	4
-#define ITEM_ROWS	5
-#define TAP_ROWS	4
 #define FIFO_DEPTH	32
-
-static const struct {
-	const char *label;
-	const char *source;
-} menu_items[] = {
-#ifdef UMI_RECOVERY_MENU
-	{ "Boot fnOS", "fnos" },
-	{ "Umi Recovery", "recovery" },
-#endif
-	{ "Boot USB EFI", "usb" },
-	{ "Boot internal EFI", "scsi" },
-	{ "U-Boot console", NULL },
-};
 
 struct umi_tap {
 	unsigned int contacts;
 	int item;
 };
 
-static int tap_item(const struct umi_touch_event *event, unsigned int row_height,
-		    unsigned int rotation)
-{
-	unsigned int row;
-	unsigned int y;
-	unsigned int item;
-
-	if (event->x >= UMI_TOUCH_WIDTH || event->y >= UMI_TOUCH_HEIGHT)
-		return -1;
-
-	/* Invert the framebuffer transform used by the video console. */
-	switch (rotation) {
-	case 0:
-		y = event->y;
-		break;
-	case 1:
-		y = UMI_TOUCH_WIDTH - 1 - event->x;
-		break;
-	case 2:
-		y = UMI_TOUCH_HEIGHT - 1 - event->y;
-		break;
-	case 3:
-		y = event->x;
-		break;
-	default:
-		return -1;
-	}
-	row = y / row_height;
-	if (row < FIRST_ROW)
-		return -1;
-	row -= FIRST_ROW;
-	item = row / ITEM_ROWS;
-	if (item >= ARRAY_SIZE(menu_items) || row % ITEM_ROWS >= TAP_ROWS)
-		return -1;
-	return item;
-}
-
 static int track_tap(struct umi_tap *tap, const struct umi_touch_event *event,
-		     unsigned int row_height, unsigned int rotation)
+		     const struct umi_page *page)
 {
 	unsigned int contact = BIT(event->slot);
-	int item = tap_item(event, row_height, rotation);
+	int item = umi_hit(page, event->x, event->y);
 	int picked = -1;
 
 	switch (event->type) {
@@ -104,37 +52,19 @@ static int track_tap(struct umi_tap *tap, const struct umi_touch_event *event,
 	return picked;
 }
 
-static void draw_line(struct udevice *console, unsigned int row, const char *s)
+static void draw_menu(struct udevice *video, const struct umi_page *page,
+		      int selected, bool touch, const char *status)
 {
-	vidconsole_position_cursor(console, 2, row);
-	vidconsole_put_string(console, s);
-}
+	struct video_priv *display = dev_get_uclass_priv(video);
+	struct umi_screen screen = {
+		.pixels = display->fb,
+		.stride = display->line_length / 4,
+		.bgr = display->format == VIDEO_X8B8G8R8,
+	};
 
-static void draw_menu(struct udevice *console, int selected, bool touch,
-		      const char *message, const char *touch_status)
-{
-	struct vidconsole_colour old;
-	unsigned int i;
-
-	vidconsole_clear_and_reset(console);
-	draw_line(console, 1, "Xiaomi Mi 10  |  Boot Menu");
-	draw_line(console, 2, touch ? "Tap an item or use Vol +/- and Power"
-				   : "Use Vol +/- and Power");
-	if (!touch)
-		draw_line(console, 3, touch_status);
-	for (i = 0; i < ARRAY_SIZE(menu_items); i++) {
-		unsigned int row = FIRST_ROW + i * ITEM_ROWS + 1;
-
-		if (i == selected) {
-			vidconsole_push_colour(console, VID_WHITE, VID_BLUE, &old);
-			draw_line(console, row, menu_items[i].label);
-			vidconsole_pop_colour(console, &old);
-		} else {
-			draw_line(console, row, menu_items[i].label);
-		}
-	}
-	draw_line(console, FIRST_ROW + ARRAY_SIZE(menu_items) * ITEM_ROWS + 1, message);
-	video_sync(dev_get_parent(console), true);
+	umi_draw(&screen, page, selected, touch ? UMI_TOUCH_KEYS : UMI_KEYS, status);
+	video_damage(video, 0, 0, display->xsize, display->ysize);
+	video_sync(video, true);
 }
 
 static int boot_from(const char *source)
@@ -174,16 +104,18 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 	struct cli_ch_state keys = {};
 	struct umi_tap tap = { .item = -1 };
 	struct udevice *video, *console, *touch = NULL;
-	struct vidconsole_priv *text;
 	struct video_priv *display;
-	const char *stage = "framebuffer geometry";
-	const char *message = "";
+	const char *stage = "FTS";
 	char touch_status[64] = "";
-	int selected = -1;
+	const char *message = touch_status;
+	int selected = 0;
 	int ret;
 #ifdef UMI_RECOVERY_MENU
-	ulong menu_start = get_timer(0);
+	const struct umi_page *page = &main_page;
+	ulong menu_start;
 	bool auto_boot = true;
+#else
+	const struct umi_page *page = &efi_page;
 #endif
 
 	ret = uclass_first_device_err(UCLASS_VIDEO_CONSOLE, &console);
@@ -193,45 +125,46 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 	}
 	video = dev_get_parent(console);
 	display = dev_get_uclass_priv(video);
-	text = dev_get_uclass_priv(console);
-	if (text->rows <= FIRST_ROW + ARRAY_SIZE(menu_items) * ITEM_ROWS + 1 ||
-	    text->cols < 39)
+	if (!display->fb || display->rot != 3 || display->bpix != VIDEO_BPP32 ||
+	    display->xsize != UMI_HEIGHT || display->ysize != UMI_WIDTH ||
+	    display->line_length < 4 * UMI_HEIGHT || display->line_length % 4 ||
+	    display->line_length > display->fb_size / UMI_WIDTH ||
+	    (display->format != VIDEO_X8R8G8B8 && display->format != VIDEO_X8B8G8R8)) {
+		printf("Umi menu: unsupported framebuffer\n");
 		return CMD_RET_FAILURE;
+	}
 
-	/* The ABL framebuffer and the FTS521 both use native portrait axes. */
-	ret = -EINVAL;
-	if (display->xsize == UMI_TOUCH_WIDTH &&
-	    display->ysize == UMI_TOUCH_HEIGHT)
-		ret = umi_touch_get(&touch, &stage);
+	ret = umi_touch_get(&touch, &stage);
 	if (ret)
 		snprintf(touch_status, sizeof(touch_status),
 			 "Touch unavailable: %s (%d)", stage, ret);
 
-	draw_menu(console, selected, touch != NULL, message, touch_status);
+	draw_menu(video, page, selected, touch != NULL, message);
+#ifdef UMI_RECOVERY_MENU
+	menu_start = get_timer(0);
+#endif
 	for (;;) {
 		int key = cli_ch_process(&keys, tstc() ? getchar() : 0);
 		int picked = -1;
+		bool redraw = false;
 		unsigned int i;
 
 		if (key == 'q' || key == CTL_CH('c'))
-			return CMD_RET_SUCCESS;
-		if (key == CTL_CH('p') || key == 'k')
-			selected = selected <= 0 ? ARRAY_SIZE(menu_items) - 1 :
-				   selected - 1;
-		else if (key == CTL_CH('n') || key == 'j')
-			selected = (selected + 1) % ARRAY_SIZE(menu_items);
-		else if (key == '\n')
+			break;
+		if (key == CTL_CH('p') || key == 'k') {
+			selected = (selected + page->count - 1) % page->count;
+			redraw = true;
+		} else if (key == CTL_CH('n') || key == 'j') {
+			selected = (selected + 1) % page->count;
+			redraw = true;
+		} else if (key == '\n') {
 			picked = selected;
+		}
 
 #ifdef UMI_RECOVERY_MENU
 		if (key)
 			auto_boot = false;
-		if (auto_boot && get_timer(menu_start) >= 5000) {
-			auto_boot = false;
-			picked = 0;
-		}
 #endif
-
 		for (i = 0; touch && picked < 0 && i < FIFO_DEPTH; i++) {
 			struct umi_touch_event event;
 
@@ -244,36 +177,66 @@ static int do_umi_menu(struct cmd_tbl *cmdtp, int flag, int argc, char *const ar
 				snprintf(touch_status, sizeof(touch_status),
 					 "Touch unavailable: FIFO read (%d)", ret);
 				touch = NULL;
-				draw_menu(console, selected, false, message, touch_status);
+				message = touch_status;
+				redraw = true;
 				break;
 			}
 #ifdef UMI_RECOVERY_MENU
 			if (event.type == UMI_TOUCH_DOWN)
 				auto_boot = false;
 #endif
-			picked = track_tap(&tap, &event, text->y_charsize, display->rot);
+			picked = track_tap(&tap, &event, page);
 		}
-
+#ifdef UMI_RECOVERY_MENU
+		if (auto_boot && get_timer(menu_start) >= 5000) {
+			auto_boot = false;
+			picked = 0;
+		}
+#endif
 		if (picked >= 0) {
-			const char *source = menu_items[picked].source;
+			int action = page->items[picked].action;
+			const char *source, *progress;
 
-			if (!source)
-				return CMD_RET_SUCCESS;
+			tap = (struct umi_tap){ .item = -1 };
+			if (action == CONSOLE)
+				break;
+#ifdef UMI_RECOVERY_MENU
+			if (action == SHOW_EFI || action == MAIN_MENU) {
+				page = action == SHOW_EFI ? &efi_page : &main_page;
+				selected = action == SHOW_EFI ? 0 : main_page.count - 1;
+				message = touch_status;
+				draw_menu(video, page, selected, touch != NULL, message);
+				continue;
+			}
+#endif
+			switch (action) {
+			case BOOT_FNOS:
+				source = "fnos";
+				progress = "Starting fnOS...";
+				break;
+			case BOOT_RECOVERY:
+				source = "recovery";
+				progress = "Starting Umi Recovery...";
+				break;
+			default:
+				source = action == BOOT_USB ? "usb" : "scsi";
+				progress = "Scanning for EFI...";
+				break;
+			}
 			selected = picked;
-			draw_menu(console, selected, touch != NULL, "Scanning for EFI...",
-				  touch_status);
+			draw_menu(video, page, selected, touch != NULL, progress);
 			ret = boot_from(source);
 			printf("Umi menu: %s EFI returned (%d)\n", source, ret);
 			message = ret == -ENODEV ? "No EFI boot entry found" :
-				  "EFI boot returned. See serial log";
-			tap = (struct umi_tap){ .item = -1 };
-			draw_menu(console, selected, touch != NULL, message, touch_status);
-		} else if (key == CTL_CH('p') || key == CTL_CH('n') ||
-			   key == 'k' || key == 'j') {
-			draw_menu(console, selected, touch != NULL, message, touch_status);
+				  "Boot returned. See serial log";
+			redraw = true;
 		}
+		if (redraw)
+			draw_menu(video, page, selected, touch != NULL, message);
 		mdelay(10);
 	}
+	vidconsole_clear_and_reset(console);
+	return CMD_RET_SUCCESS;
 }
 
 U_BOOT_CMD(umi_menu, 1, 0, do_umi_menu,

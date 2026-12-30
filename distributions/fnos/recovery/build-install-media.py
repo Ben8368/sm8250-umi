@@ -41,7 +41,14 @@ def assemble(args, scratch):
     archive = scratch / "trimfs.tgz"
     lock = read_lock()
     source = stage_iso(args.iso, archive, lock)
-    audit = json.loads((args.official / "audit.json").read_text(encoding="utf-8"))
+    official, trial = args.official, args.trial
+    if args.build_bsp:
+        linux, reference = official, trial
+        official, trial = scratch / "official", scratch / "trial"
+        script("build-umi-official.py", archive, linux, reference, official,
+               "--firmware-archive", args.firmware, "--firmware-sha256", args.firmware_sha256)
+        script("prepare-umi-trial.py", linux, trial)
+    audit = json.loads((official / "audit.json").read_text(encoding="utf-8"))
     if audit.get("trimfs_sha256") != lock["trimfs_sha256"]:
         raise ValueError("c1193 adaptation was not built from the locked ISO archive")
 
@@ -55,7 +62,7 @@ def assemble(args, scratch):
     script("native-rootfs.py", "prepare", root, archive, args.firmware,
            args.firmware_sha256, uuid, *overrides)
     slot = scratch / "initial-slot"
-    shutil.copytree(args.official / "slot", slot, symlinks=True)
+    shutil.copytree(official / "slot", slot, symlinks=True)
     metadata = slot / "boot.json"
     if metadata.is_symlink() or (slot / "umi.dtb").is_symlink():
         raise ValueError("c1193 slot metadata and DTB must be regular files")
@@ -64,7 +71,7 @@ def assemble(args, scratch):
         raise ValueError("c1193 DTB differs from its slot manifest")
     record["root_uuid"] = uuid
     metadata.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    script("install-umi-uboot-trial-rootfs.py", root, args.official, slot, args.trial, uuid)
+    script("install-umi-uboot-trial-rootfs.py", root, official, slot, trial, uuid)
 
     image = scratch / "rootfs.img"
     subprocess.run(["bash", SCRIPTS / "assemble-rootfs.sh", root, "btrfs", uuid, image],
@@ -77,17 +84,20 @@ def assemble(args, scratch):
         "format": 1, "source": source, "release": installed["release"],
         "project": project, "firmware_sha256": args.firmware_sha256,
         "root_uuid": uuid, "slot_digest": installed["slot_digest"],
-        "official_audit_sha256": sha(args.official / "audit.json"),
+        "official_audit_sha256": sha(official / "audit.json"),
         "image": {"bytes": size, "sha256": sha(image)},
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("iso", "official", "trial", "firmware"):
-        parser.add_argument(name, type=Path)
+    parser.add_argument("iso", type=Path)
+    parser.add_argument("official", type=Path, help="prebuilt c1193 output, or BSP Linux source with --build-bsp")
+    parser.add_argument("trial", type=Path, help="prebuilt trial bundle, or reference EFI slot with --build-bsp")
+    parser.add_argument("firmware", type=Path)
     parser.add_argument("firmware_sha256")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--build-bsp", action="store_true", help="build c1193 and the trial bundle in one run")
     for name in ("raid-glibc", "bluez-deb", "regdb-deb"):
         parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args()

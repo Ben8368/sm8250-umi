@@ -16,13 +16,15 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def collect(kernel, initrd, output):
+def collect(kernel, initrd, output, busybox_sha256=None):
     release = (kernel / "include/config/kernel.release").read_text().strip()
     selection = (kernel / "kernel-source.tsv").read_text().strip().split("\t")
     if (len(selection) != 2 or not re.fullmatch(r"7\.3\.[0-9]+", selection[0])
             or not re.fullmatch(r"[0-9a-f]{40}", selection[1])
-            or release != selection[0] + "-csot-sm8250"):
+            or release not in (selection[0] + "-csot-recovery", selection[0] + "-csot-sm8250")):
         raise ValueError("Kernel release and Linux source identity disagree")
+    if busybox_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", busybox_sha256):
+        raise ValueError("Invalid BusyBox digest")
     image = kernel / "arch/arm64/boot/Image"
     if kernel_release(image.read_bytes()) != release:
         raise ValueError("Image release does not match kernel configuration")
@@ -38,18 +40,21 @@ def collect(kernel, initrd, output):
                 "staged_source_sha256": sha(kernel / "staged-source.sha256"),
                 "files": {name: {"size": (output / name).stat().st_size,
                                  "sha256": sha(output / name)} for name in paths}}
+    if busybox_sha256 is not None:
+        manifest["busybox_sha256"] = busybox_sha256
     (output / "boot.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kernel", type=Path, help="kernel-out from the Umi build")
+    parser.add_argument("kernel", type=Path, help="output directory from the Umi kernel build")
     parser.add_argument("initrd", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--busybox-sha256")
     args = parser.parse_args()
     try:
-        print(json.dumps(collect(args.kernel, args.initrd, args.output), indent=2))
+        print(json.dumps(collect(args.kernel, args.initrd, args.output, args.busybox_sha256), indent=2))
     except (OSError, ValueError) as error:
         parser.exit(1, f"Recovery slot creation failed: {error}\n")
 

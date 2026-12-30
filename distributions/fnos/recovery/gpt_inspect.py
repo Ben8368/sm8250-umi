@@ -10,7 +10,7 @@ import struct
 from uuid import UUID
 import zlib
 
-from recovery_layout import SECTOR_BYTES, plan_layout
+from recovery_layout import SECTOR_BYTES, plan_first_install, plan_layout
 
 HEADER = struct.Struct("<8sIIIIQQQQ16sQIII")
 MAX_TABLE_BYTES = 16 << 20
@@ -47,7 +47,7 @@ def read_header(stream, lba, disk_bytes, sector):
     return (alternate, first, last, disk_id, table_lba, count, entry_size, entries)
 
 
-def inspect(stream, disk_bytes, sector=SECTOR_BYTES, device="disk"):
+def inspect(stream, disk_bytes, sector=SECTOR_BYTES, device="disk", *, first_install=False):
     """Return the validated logical plan and GPT identity for the reference layout."""
     if sector != SECTOR_BYTES or disk_bytes % sector or disk_bytes < 4 * sector:
         raise ValueError("Expected a whole 4 KiB-sector disk")
@@ -88,8 +88,9 @@ def inspect(stream, disk_bytes, sector=SECTOR_BYTES, device="disk"):
     document = {"partitiontable": {"label": "gpt", "unit": "sectors",
                                   "sectorsize": sector, "firstlba": first,
                                   "lastlba": last, "partitions": partitions}}
-    return {"disk_guid": str(UUID(bytes_le=disk_id)), "disk_bytes": disk_bytes,
-            "layout": plan_layout(document)}
+    layout = (plan_first_install(document, disk_bytes, device) if first_install
+              else plan_layout(document))
+    return {"disk_guid": str(UUID(bytes_le=disk_id)), "disk_bytes": disk_bytes, "layout": layout}
 
 
 def geometry(stream):
@@ -107,11 +108,13 @@ def geometry(stream):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path, help="whole disk image or Linux block device")
+    parser.add_argument("--first-install", action="store_true",
+                        help="preview splitting unmodified Android userdata on the reference Umi")
     args = parser.parse_args()
     try:
         with args.disk.open("rb", buffering=0) as stream:
             length, sector = geometry(stream)
-            result = inspect(stream, length, sector, str(args.disk))
+            result = inspect(stream, length, sector, str(args.disk), first_install=args.first_install)
     except (OSError, ValueError, struct.error) as error:
         parser.exit(1, f"GPT inspection failed: {error}\n")
     print(json.dumps(result, indent=2))

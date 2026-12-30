@@ -28,6 +28,21 @@ topology() {
     echo 'END UFS topology'
 }
 
+install_session() {
+    if [ ! -x /umi-menu ]; then
+        /umi-install
+        return
+    fi
+    # Exclude a local reboot while a USB installation is in progress.
+    mkdir /dev/umi-installing || return
+    /umi-install
+    if [ -x /bin/busybox ]; then
+        /bin/busybox rmdir /dev/umi-installing
+    else
+        rmdir /dev/umi-installing
+    fi
+}
+
 serve() {
     echo "Umi Recovery"
     while :; do
@@ -40,7 +55,7 @@ serve() {
         case "$choice" in
             1) inventory ;;
             2) reboot -f ;;
-            3) [ "${1:-}" = usb ] && [ -x /umi-install ] && /umi-install ;;
+            3) [ "${1:-}" = usb ] && [ -x /umi-install ] && install_session ;;
             4) topology ;;
             *) echo "Unknown selection" ;;
         esac
@@ -76,6 +91,15 @@ usb_console() {
     return 1
 }
 
+# The local menu uses the same report functions as USB ACM.
+if [ "$$" -ne 1 ]; then
+    case "${1:-}" in
+        inventory) inventory; exit ;;
+        topology) topology; exit ;;
+        *) exit 2 ;;
+    esac
+fi
+
 mkdir -p /proc /sys /dev || stop
 mount -t proc proc /proc || stop
 mount -t sysfs sysfs /sys || stop
@@ -88,6 +112,11 @@ if [ -f /conf/modules ]; then
     done < /conf/modules
 fi
 usb_console || echo 'Recovery USB ACM unavailable' &
+if [ -x /umi-menu ]; then
+    /umi-menu
+    [ "$?" -eq 20 ] && reboot -f
+    echo "Recovery using text console"
+fi
 while :; do
     serve
     sleep 2
