@@ -37,9 +37,7 @@ WP-01、WP-06 至 WP-08 及 WP-11 随自建内核冻结。下表保留原验收�
 | WP-11 | Linux Stable 7.3.y 迁移 | [7.3.10 原生兼容栈](xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | generic 经 UEFI 到 PID 1，lab 与原生构建、NAS 模块、Recovery 检查，fnOS 存储及 OTA 真机回归；以独立证据决定正式基线 |
 | WP-13 | U-Boot EFI 与 fnOS OTA | [新装 OTA](xiaomi-umi/evidence/uboot-webui-ota-autonomous-20261228.md)、[挂起恢复](xiaomi-umi/evidence/umi-reliability-20261229.md) | 验证原生登记卷首轮自动切换、第二组官方内核、冷启动与断电恢复。覆盖早期挂起和看门狗接管后挂起，要求无人干预恢复稳定槽及管理连接。安装器另验 |
 
-## WP-09/WP-10 当前进度（2026-12-10）
-
-私有候选包 `umi-flash-d64d05689e4de60531f83da0e9b24cd7cc2674e8` 已完成 `dtbo → userdata → boot → reboot` 全量刷写，项目内核 `6.18.67-csot90-sm8250` 启动并挂载 Btrfs；NCM/ACM、WebUI 与 SSH 可用，首次 SSH 登录创建 `/home/xiaoluo`（0700）。WebDAV 手动运行稳定超过 4 分钟；用户从 WebUI 开启时报告错误，重载后开关为开、服务为 enabled/active，端口可访问。`share_service` 在启动前记录 `Not found service`，弹窗具体原因仍待查；认证文件访问、FTPS 及配置存储后的 Docker 尚未验收，WP-10 继续开放。源码 `d64d056` 已推送 PR #18；当前 head 的 6 项 CI 全绿。完整记录与范围见[刷写证据](xiaomi-umi/evidence/fnos-uefi-iso-boot-20261209/README.md)。
+WP-09/WP-10 的 2026-12-10 进度快照已移入[归档记录](archive/research/2026-12-10-wp09-wp10-progress.md)；当前状态以[能力表](xiaomi-umi/capabilities.md)为准，工作包完成条件见上表。
 
 ## WP-08 迁移边界
 
