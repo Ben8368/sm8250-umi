@@ -41,7 +41,7 @@
 上电 → BootROM / XBL → 小米 ABL（需已解锁 BootLoader）
   │
   └──→ boot 分区（Android Boot v2 封装）→ U-Boot ARM64 EFI 固件
-          ├──→ 独立 RAM Recovery：只读校验官方 ISO，部署系统归档与 Umi 启动槽
+          ├──→ 独立 RAM Recovery：接收主机已校验 ISO 并组装的 rootfs.img，写入系统分区
           ├──→ userdata Btrfs 启动槽 → 已安装 fnOS（current/previous 清单与试启动）
           └──→ 标准 EFI 入口：USB 介质与 EFI 应用手动发现（物理介质待验）
 ```
