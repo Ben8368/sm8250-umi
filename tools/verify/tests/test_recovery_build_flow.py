@@ -71,6 +71,10 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                 pathlib.Path(sys.argv[1]).write_bytes(elf)
                 PY
             ''')
+            shutil.copyfile(dest / "build-installer.sh", dest / "build-menu.sh")
+            notice = Path("devices/xiaomi/umi/menu/DejaVu-LICENSE.txt")
+            (root / notice).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / notice, root / notice)
             busybox = root / "busybox"
             binary = bytearray(120)
             binary[:6] = b"\x7fELF\x02\x01"
@@ -93,6 +97,10 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             self.assertEqual(manifest["kernel_release"], "7.3.11-csot-recovery")
             self.assertEqual(manifest["busybox_sha256"], sha)
             self.assertIn("installer_sha256", manifest)
+            self.assertEqual(manifest["menu_sha256"], hashlib.sha256(binary).hexdigest())
+            payload = (output / "bundle/recovery.bin").read_bytes()
+            self.assertIn(b"umi-menu\0", payload)
+            self.assertIn(b"DejaVu-LICENSE.txt\0", payload)
             archive = gzip.decompress((output / "initrd.img").read_bytes())
             self.assertIn(b"bin/busybox\0", archive)
             self.assertIn(b"bin/sh\0", archive)

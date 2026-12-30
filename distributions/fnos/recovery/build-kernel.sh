@@ -35,6 +35,7 @@ release=$(< "$kernel/include/config/kernel.release")
 python3 -B "$repo/distributions/fnos/recovery/kernel_slot.py" \
     "$kernel" "$out/initrd.img" "$out/slot" --busybox-sha256 "$busybox_sha"
 bash "$repo/distributions/fnos/recovery/build-installer.sh" "$out/umi-install"
+bash "$repo/distributions/fnos/recovery/build-menu.sh" "$out/umi-menu"
 python3 -B "$repo/distributions/fnos/recovery/build.py" build \
-    "$out/slot" "$out/bundle" --installer "$out/umi-install"
+    "$out/slot" "$out/bundle" --installer "$out/umi-install" --menu "$out/umi-menu"
 printf 'Recovery bundle: %s\n' "$out/bundle"

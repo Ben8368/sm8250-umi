@@ -89,6 +89,14 @@ GOP 到 Linux 帧缓冲及厂商安装器仍待验，详见[固件迁移计划](
 
 ### 触控与手机按键
 
+图形菜单构建（`efi-touch`、`efi-recovery` 和独立 Recovery）在 Linux 主机上使用
+`libcairo2`、`libfreetype6` 和 `fonts-dejavu-core` 2.37-8。共享的[资源生成器](../../../devices/xiaomi/umi/menu/assets.py)
+校验两份字体摘要，预先生成字形和图标。设备上无需字体库，分发镜像时保留随附的字体许可。
+
+`efi-recovery` 默认选中 `Boot fnOS`，五秒内无操作则启动。按键或触屏会取消自动启动。
+`Umi Recovery` 进入[独立恢复环境](../../../docs/architecture/umi-recovery.md)。
+`Standard EFI Boot` 提供下面三个入口和返回主菜单的 `Back`。
+
 `efi-touch` 面向 CSOT 小米 10，启动即显示菜单。可单指点按，也可用音量加减移动、电源键确认。
 `Boot USB EFI` 从已经插好的 USB-C OTG 安装介质启动首个可用的 EFI 项。
 `Boot internal EFI` 扫描内部 UFS 的标准 EFI 路径。`U-Boot console` 退出至硬件串口，运行 `umi_menu` 可返回。

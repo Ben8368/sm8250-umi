@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 board=$repo/devices/xiaomi/umi
 abl=$board/boot/abl
+ui=$board/menu
 source "$abl/baseline/donor.sh"
 lock=$here/source-lock.json
 field() {
@@ -58,13 +59,17 @@ cp "$here"/umi.{config,env} board/qualcomm/
 if [[ $profile == efi-* ]]; then
     cp "$here/efi-lab.config" board/qualcomm/
     efi_configs=(efi-lab.config)
+    if [[ $profile == efi-touch || $profile == efi-recovery ]]; then
+        patch -p1 --fuzz=0 < "$here/efi-touch.patch"
+        cp "$here"/umi-{touch,menu}.{c,h} "$ui"/umi-ui.{c,h} cmd/
+        python3 "$ui/assets.py" > cmd/umi-assets.h
+        cp "$ui/DejaVu-LICENSE.txt" "$out/"
+        printf '\nobj-y += umi-touch.o umi-menu.o umi-ui.o\n' >> cmd/Makefile
+    fi
     if [[ $profile == efi-media || $profile == efi-touch ]]; then
         cp "$here/efi-media.config" board/qualcomm/
         efi_configs+=(efi-media.config)
         if [[ $profile == efi-touch ]]; then
-            patch -p1 --fuzz=0 < "$here/efi-touch.patch"
-            cp "$here"/umi-touch.{c,h} "$here/umi-menu.c" cmd/
-            printf '\nobj-y += umi-touch.o umi-menu.o\n' >> cmd/Makefile
             cp "$here/efi-touch.config" board/qualcomm/
             efi_configs+=(efi-touch.config)
             sed -E '/^(bootcmd|serial_gadget|stdin|stdout|stderr)=/d' "$here/umi.env" > board/qualcomm/umi.env
@@ -77,9 +82,7 @@ if [[ $profile == efi-* ]]; then
         sed -n '/^umi_scan=/p' "$here/efi-slots.env" >> board/qualcomm/umi.env
     elif [[ $profile == efi-slots || $profile == efi-trial || $profile == efi-recovery ]]; then
         if [[ $profile == efi-recovery ]]; then
-            patch -p1 --fuzz=0 < "$here/efi-touch.patch"
-            cp "$here"/umi-touch.{c,h} "$here/umi-menu.c" cmd/
-            printf '\nobj-y += umi-touch.o umi-menu.o\nCFLAGS_umi-menu.o += -DUMI_RECOVERY_MENU\n' >> cmd/Makefile
+            printf '\nCFLAGS_umi-menu.o += -DUMI_RECOVERY_MENU\n' >> cmd/Makefile
             cp "$here"/efi-{media,touch}.config board/qualcomm/
             efi_configs+=(efi-media.config efi-touch.config)
         fi
@@ -259,5 +262,8 @@ if [[ $profile == efi-recovery* ]]; then
 fi
 if [[ $profile == efi-persistent ]]; then
     sha256sum "$slot_env" src/board/qualcomm/umi.env >> SHA256SUMS
+fi
+if [[ $profile == efi-touch || $profile == efi-recovery ]]; then
+    sha256sum "$ui"/{assets.py,umi-ui.c,umi-ui.h} DejaVu-LICENSE.txt src/cmd/umi-assets.h >> SHA256SUMS
 fi
 sha256sum -c SHA256SUMS

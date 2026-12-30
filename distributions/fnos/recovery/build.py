@@ -72,12 +72,16 @@ def minimal_initrd(busybox, sha256):
     return gzip.compress(archive, mtime=0)
 
 
-def recovery_initrd(base, installer=None):
+def recovery_initrd(base, installer=None, menu=None):
     if not base.startswith((b"\x28\xb5\x2f\xfd", b"\x1f\x8b", b"070701")):
         raise ValueError("Expected zstd, gzip or newc base initramfs")
     overlay = entry("init", 1, 0o100755, (HERE / "init").read_bytes())
     if installer is not None:
         overlay += entry("umi-install", 2, 0o100755, installer)
+    if menu is not None:
+        notice = (HERE.parents[2] / "devices/xiaomi/umi/menu/DejaVu-LICENSE.txt").read_bytes()
+        overlay += entry("umi-menu", 3, 0o100755, menu)
+        overlay += entry("DejaVu-LICENSE.txt", 4, 0o100644, notice)
     overlay += entry("TRAILER!!!", 0, 0, b"")
     return base + b"\0" * (-len(base) % 4) + overlay
 
@@ -122,11 +126,12 @@ def pack(files):
     return bytes(bundle), records
 
 
-def build(slot, output, installer_path=None):
+def build(slot, output, installer_path=None, menu_path=None):
     files = checked_slot(slot)
     slot_manifest = json.loads((slot / "boot.json").read_text(encoding="utf-8"))
     installer = installer_elf(installer_path) if installer_path is not None else None
-    files["initramfs"] = recovery_initrd(files["initramfs"], installer)
+    menu = static_arm64(menu_path, "Recovery menu") if menu_path is not None else None
+    files["initramfs"] = recovery_initrd(files["initramfs"], installer, menu)
     bundle, records = pack(files)
     output.mkdir()
     (output / "recovery.bin").write_bytes(bundle)
@@ -143,6 +148,8 @@ def build(slot, output, installer_path=None):
                                      ("linux_commit", "config_sha256", "staged_source_sha256")}
     if installer is not None:
         manifest["installer_sha256"] = digest(installer)
+    if menu is not None:
+        manifest["menu_sha256"] = digest(menu)
     (output / "recovery.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -177,6 +184,7 @@ def main():
     create.add_argument("slot", type=Path, help="verified Umi EFI slot directory")
     create.add_argument("output", type=Path, help="new bundle directory")
     create.add_argument("--installer", type=Path, help="static ARM64 executable from build-installer.sh")
+    create.add_argument("--menu", type=Path, help="static ARM64 executable from build-menu.sh")
     inspect = sub.add_parser("header")
     inspect.add_argument("directory", type=Path, help="bundle directory")
     ramdisk = sub.add_parser("initramfs")
@@ -186,7 +194,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "build":
-            print(json.dumps(build(args.slot, args.output, args.installer), indent=2))
+            print(json.dumps(build(args.slot, args.output, args.installer, args.menu), indent=2))
         elif args.command == "header":
             print(header(args.directory), end="")
         else:

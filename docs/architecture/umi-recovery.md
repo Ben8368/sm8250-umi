@@ -98,7 +98,14 @@ bash boot/loaders/u-boot/build.sh UBOOT_TAR BOOT_DONOR DTBO NEW_OUTPUT efi-recov
 ```
 
 单独为已有槽启用安装器时，先运行 `bash distributions/fnos/recovery/build-installer.sh NEW_INSTALLER`，
-再在 bundle 构建命令追加 `--installer NEW_INSTALLER`。自动内核构建入口默认包含安装器。
+再在 bundle 构建命令追加 `--installer NEW_INSTALLER`。需要图形菜单时，运行
+`bash distributions/fnos/recovery/build-menu.sh NEW_MENU` 并追加 `--menu NEW_MENU`。
+自动内核构建入口默认包含安装器和图形菜单。主机依赖见[图形菜单构建](../../boot/loaders/u-boot/README.md#触控与手机按键)。
+
+本地菜单与 U-Boot 共用横屏布局。用音量键选择或翻页，用电源键查看清单、存储拓扑或返回。
+本地重启需再按一次电源键确认，USB 安装会话期间禁用图形菜单重启。
+图形菜单需要可用的 1080×2340 32 位帧缓冲、VT 和 evdev 按键，否则回退到文字控制台。
+安装仍由 USB ACM 选项 `3` 启动。
 
 `efi-recovery` 菜单提供 fnOS、Recovery 和标准 EFI 入口。未操作时尝试启动 fnOS。Recovery 命令只读取唯一匹配的分区，核对编入固件的三个载荷摘要后交给 EFI Stub。诊断 init 提供本地控制台及 USB ACM，选项 `1` 返回带内核版本和结束标记的块设备清单，选项 `2` 重启。实际验收状态见[能力表](../xiaomi-umi/capabilities.md)。
 
@@ -127,7 +134,7 @@ bash boot/loaders/u-boot/build.sh UBOOT_TAR BOOT_DONOR DTBO NEW_FIRMWARE_DIR efi
 
 `MAIN_BOOT_IMG` 使用项目锁定的基线 donor，提供内核配置及 ABL 参考树。BusyBox 可从
 受信软件源的 ARM64 静态包提取，记录包的版本、摘要和可执行文件摘要。所需 applet
-为 cat、ln、mkdir、mount、readlink、reboot、sh、sleep、uname。使用 Linux 原生文件系统、
+为 cat、ln、mkdir、mount、readlink、reboot、rmdir、sh、sleep、uname。使用 Linux 原生文件系统、
 现有 Umi 内核构建依赖、交叉编译器和 unpack_bootimg。
 可用 `UMI_LINUX_SOURCE=stable-mirror` 选择项目支持的 Stable 镜像。
 离线重放可提供 `UMI_LINUX_PIN` 和对应的 `KERNEL_BUNDLE`。输出记录实际 Linux
