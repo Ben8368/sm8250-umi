@@ -35,22 +35,24 @@
 
 `./tools/build/image.sh` 校验锁定的 ARM64 UEFI ISO `trimfs.tgz` 用户态并组装原生镜像；默认 CSOT 90 Hz。RootFS 使用 Btrfs 顶层 ID 5。此布局不表示任意 OTA 组合均已受支持。
 
+当前固件开发主线是 ABL 之后的 U-Boot ARM64 EFI 路径；ABL 直接加载 Linux（Android Boot v2）是冻结的过渡与复现路径。细节见[启动架构](../architecture/boot-architecture.md)、[Umi U-Boot 启动设计](../architecture/umi-uboot-boot.md)与[Umi Recovery 安装设计](../architecture/umi-recovery.md)。
+
 ```
 上电 → BootROM / XBL → 小米 ABL（需已解锁 BootLoader）
   │
-  ├──→ boot 分区   （Android boot header v2）
-  │       ├─ Linux 6.18.y 内核（含 qcom,kona 适配补丁）
-  │       ├─ umi DTB（带 __symbols__ 与 /abl_ovf 锚点树，仅 CSOT 原生面板）
-  │       └─ initramfs（挂载根分区 + 手机启用层注入：模块 / 固件 / 高通服务）
-  │
-  ├──→ dtbo 分区   （原生完整包用随包已校验 DTBO；stock-DTBO 调试档保留原厂）
-  │
-  └──→ UFS userdata 分区（原生 fnOS：Btrfs）→ WebUI 5666
+  └──→ boot 分区（Android Boot v2 封装）→ U-Boot ARM64 EFI 固件
+          ├──→ 独立 RAM Recovery：只读校验官方 ISO，部署系统归档与 Umi 启动槽
+          ├──→ userdata Btrfs 启动槽 → 已安装 fnOS（current/previous 清单与试启动）
+          └──→ 标准 EFI 入口：USB 介质与 EFI 应用手动发现（物理介质待验）
 ```
+
+ABL 过渡路径仍为 `boot` 分区中的 Linux 6.18.y 内核、带 `__symbols__` 与 `/abl_ovf` 锚点的 umi DTB 和 initramfs；`dtbo` 分区在原生完整包中使用随包已校验 DTBO，stock-DTBO 调试档保留原厂。
 
 ---
 
 ## 一、三个必须知道的“引导硬约束”
+
+以下约束主要适用于 ABL 过渡路径与全量镜像的 DTB/DTBO 预检；U-Boot 路径仍执行构建侧预检，命令见[构建指南](build.md)。
 
 1. **DTB 必须带 `__symbols__` 与 `/abl_ovf` 锚点树**
    小米 ABL 会把原厂 `dtbo` 中的 overlay 叠加到 base DTB 上，依赖符号表定位。基础 DTB 内包含 **152 个 `/abl_ovf` 占位锚点**（按原厂 dtbo fixups 列表生成）。缺失会导致 **设备秒进 fastboot**，无法进入内核。当前构建链通过 `verify-dtb.py` / `check-installed-dtbo.py` 校验。

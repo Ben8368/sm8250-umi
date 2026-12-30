@@ -64,11 +64,13 @@
 | 2026-12-23 | [UEFI RAM1 从 FAT 启动](../xiaomi-umi/evidence/uefi-linux-ram1-20261223/README.md) | Umi 包离线预检和 QEMU virt 到探针 PID 1 |
 | 2026-12-23 | [UEFI v4 动态申请审计](../xiaomi-umi/evidence/uefi-fastrpc-v4-20261223/README.md) | CSOT 退出前 fastrpc 候选窗口与固定区间，未在手机执行 Linux EFI 交接 |
 | 2026-12-22 | [UEFI v3 保留区审计](../xiaomi-umi/evidence/uefi-reservations-v3-20261222/README.md) | 两轮 USB 回放，固定元组错误从 4 降到 0，Linux EFI 交接未测 |
+| 2026-12-22 | [本地构建计时](research/2026-12-22-build-timings.md) | 热缓存组装与内核构建的时点计时，仅代表记录时条件 |
 | 2026-12-20 | [Linux 7.3.10 fnOS 硬件扩展精简](../xiaomi-umi/evidence/kernel-7.3-fnos-simplified-20261220/README.md) | 可选扩展省略与主机增量验证 |
 | 2026-12-20 | [Linux 7.3.10 fnOS 补丁栈拆分与精简评估](../xiaomi-umi/evidence/kernel-7.3-fnos-series-20261220/README.md) | 拆分等价性、主机增量编译及 NAS 模块包验证、隔离精简候选对象编译 |
 | 2026-12-19 | [Linux 7.3.10 原生 fnOS 兼容栈迁移](../xiaomi-umi/evidence/kernel-7.3-fnos-20261219/README.md) | TRIM、Btrfs、MD 私有兼容栈重基与主机验证 |
 | 2026-12-19 | [Linux Stable 7.3.y 迁移主机记录](../xiaomi-umi/evidence/kernel-7.3-20261219/README.md) | 7.3.9 lab 开发构建与 TRIM 适配审计 |
 | 2026-12-11 | [fnOS ISO 来源与 WebDAV 证据勘误](reviews/2026-12-11-fnos-iso-webdav-corrections.md) | ISO 来源锁职责与默认 donor 边界、WebUI 开启后状态的限定 L3 结果 |
+| 2026-12-10 | [WP-09/WP-10 进度快照](research/2026-12-10-wp09-wp10-progress.md) | 2026-12-10 时点刷写与服务验收进度，现行状态见能力表 |
 | 2026-12-09 | [fnOS ARM UEFI ISO 用户态素材盘点](research/2026-12-09-fnos-uefi-iso-userland.md) | 已锁定安装 ISO 中 `trimfs.tgz` 的只读用户态与敏感状态清点 |
 | 2026-12-07 | [文档治理审计](reviews/2026-12-07-docs-governance-audit.md) | 全仓文档与代码、CI、托管状态的一致性 |
 | 2026-12-07 | [小米 10 基线能力矩阵](research/2026-12-07-umi-baseline-capability-matrix.md) | 治理前设备 README 的能力表原文，含外部 Debian 基线 |

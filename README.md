@@ -15,7 +15,7 @@ The [firmware roadmap](docs/implementation-plan.md#固件迁移) includes bootin
 | Power | Basic charging and fixed USB PD | Charge limit, wired PPS | Wireless charging | Suspend/deep standby |
 | NAS services | Samba daemon | WebDAV/FTPS | Docker | — |
 
-¹ A fresh fnOS 1.2.1011/c1193 install updated through WebUI to 1.2.1202/c1275 and confirmed its new slot on the first automatic reboot. Automatic cutover with a mounted data volume remains pending.
+¹ A fresh fnOS 1.2.1011/c1193 install updated through WebUI to 1.2.1202/c1275 and confirmed its new slot on the first automatic reboot. With a non-empty ZFS volume only temporarily mounted by a provisional service, the first-round update also confirmed c1275; automatic cutover on a natively registered volume remains pending.
 
 [Evidence and test boundaries](docs/xiaomi-umi/capabilities.md) · [Project context](docs/CONTEXT.md)
 

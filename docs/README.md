@@ -22,3 +22,5 @@
 | Agent 规则 | [AGENTS](../AGENTS.md)、[AI_RULES](AI_RULES.md) |
 
 其他：[存储布局](xiaomi-umi/umi-storage-layout.md) · [Rootfs overlay](rootfs-overlays.md) · [TrimaFS 虚拟机](umi-trimafs-vm.md) · [证据记录模板](templates/evidence-record.md)
+
+`docs/` 根目录的 `device-acceptance.md`、`flash-acceptance.md`、`known-issues.md`、`umi-storage-layout.md` 是已迁移文档的重定向存根，仅保留以免外部链接失效，现行内容以 `xiaomi-umi/` 下同名文件为准。
