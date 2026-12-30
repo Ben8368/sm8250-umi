@@ -200,6 +200,17 @@ static int command(char *line, size_t capacity)
 	return -1;
 }
 
+static void report_layout(const char *protocol, const struct layout *layout)
+{
+	char uuid[37];
+
+	format_uuid(layout->partuuid, uuid);
+	printf("%s %s %" PRIu64 " ", protocol, uuid, layout->bytes);
+	for (size_t i = 0; i < DIGEST_SIZE; i++)
+		printf("%02x", layout->digest[i]);
+	putchar('\n');
+}
+
 static int session(void)
 {
 	char sys[PATH_MAX], uuid[37], request[160], id[37], hex[65], extra;
@@ -224,16 +235,25 @@ static int session(void)
 		puts("ERROR expected the 256 GB Umi internal UFS LUN 0");
 		return -1;
 	}
-	if (inspect_gpt(disk, &layout) || (system = partition(sys, &layout, O_RDONLY)) < 0) {
+	if (inspect_gpt(disk, &layout)) {
+		if (!inspect_first_install_gpt(disk, &layout) &&
+		    (system = partition(sys, &layout, O_RDONLY)) >= 0) {
+			close(system);
+			report_layout("UMI_FIRST_INSTALL/1", &layout);
+			result = 0;
+			goto close_disk;
+		}
+		puts("ERROR invalid or unsupported GPT and userdata geometry");
+		goto close_disk;
+	}
+	system = partition(sys, &layout, O_RDONLY);
+	if (system < 0) {
 		puts("ERROR invalid or unsupported GPT and userdata geometry");
 		goto close_disk;
 	}
 	close(system);
 	format_uuid(layout.partuuid, uuid);
-	printf("UMI_INSTALL/1 %s %" PRIu64 " ", uuid, layout.bytes);
-	for (size_t i = 0; i < DIGEST_SIZE; i++)
-		printf("%02x", layout.digest[i]);
-	putchar('\n');
+	report_layout("UMI_INSTALL/1", &layout);
 	if (command(request, sizeof(request)))
 		goto close_disk;
 	if (!strcmp(request, "QUIT")) {

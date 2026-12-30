@@ -34,6 +34,7 @@ class InstallTests(unittest.TestCase):
         fixture.write_text(r'''
 #include "install.h"
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -82,6 +83,10 @@ int main(int argc, char **argv)
     target = open(argv[2], O_RDWR | O_DIRECT);
     if (disk < 0 || target < 0)
         return 2;
+    if (!inspect_first_install_gpt(disk, &layout)) {
+        printf("FIRST %" PRIu64 "\n", layout.bytes);
+        return 5;
+    }
     if (inspect_gpt(disk, &layout))
         return 3;
     return receive_image(0, disk, target, &layout, IMAGE_MIN, digest) ? 4 : 0;
@@ -118,12 +123,16 @@ int main(int argc, char **argv)
         with self.image.open("rb") as stream:
             self.digest = hashlib.file_digest(stream, "sha256").hexdigest()
 
-    def make_disk(self):
+    def make_disk(self, first_install=False):
         end = DISK_SECTORS - 1
         entries = bytearray(128 * 128)
-        for number, name, start, size in (
-                (1, "vendor", 6, 99), (34, "userdata", START, SYSTEM_SECTORS),
-                (35, "primary", START + SYSTEM_SECTORS, 100)):
+        partitions = [(1, "vendor", 6, 99)]
+        if first_install:
+            partitions.append((34, "userdata", START, end - 4 - START))
+        else:
+            partitions.extend(((34, "userdata", START, SYSTEM_SECTORS),
+                               (35, "primary", START + SYSTEM_SECTORS, 100)))
+        for number, name, start, size in partitions:
             pos = (number - 1) * 128
             entries[pos:pos + 16] = TYPE
             entries[pos + 16:pos + 32] = UUID(int=number).bytes_le
@@ -144,8 +153,9 @@ int main(int argc, char **argv)
             for offset, data in metadata.items():
                 stream.seek(offset)
                 stream.write(data)
-            stream.seek((START + SYSTEM_SECTORS) * SECTOR)
-            stream.write(b"data volume")
+            if not first_install:
+                stream.seek((START + SYSTEM_SECTORS) * SECTOR)
+                stream.write(b"data volume")
         return metadata
 
     @staticmethod
@@ -276,4 +286,11 @@ int main(int argc, char **argv)
             stream.seek((DISK_SECTORS - 1) * SECTOR)
             stream.write(b"BAD")
         self.assertEqual(self.run_install("valid").returncode, 3)
+        self.check_superblocks(self.supers)
+
+    def test_stock_userdata_can_be_inspected_but_never_installed(self):
+        self.make_disk(first_install=True)
+        result = self.run_install("valid")
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertTrue(result.stdout.startswith(b"FIRST "), result.stdout)
         self.check_superblocks(self.supers)

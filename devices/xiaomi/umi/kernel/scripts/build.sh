@@ -41,19 +41,24 @@ case $modem_profile in
     *) echo 'CSOT_MODEM must be 0 or 1' >&2; exit 2 ;;
 esac
 source "$kernel/profiles/csot/display-revisions.sh"
-case ${CSOT_GENERIC:-0}:$CSOT_LAB in
-    0:0)
+case ${CSOT_GENERIC:-0}:$CSOT_LAB:${CSOT_RECOVERY:-0} in
+    0:0:0)
         [[ -f $fnos_kernel/apply-compat.sh && -f $fnos_kernel/release-nas.config && -n $fnos_kernel ]] || {
             echo 'Native CSOT builds require the selected fnOS kernel inputs.' >&2; exit 2;
         }
         [[ $rx_profile == off ]] || { echo 'Wireless RX profiles require CSOT_LAB=1' >&2; exit 2; }
         out=kernel-out; localversion=-csot-sm8250 ;;
-    1:0)
+    1:0:0)
         [[ -z $fnos_kernel && $rx_profile == off ]] || {
             echo 'Generic CSOT builds take neither fnOS inputs nor wireless RX experiments.' >&2; exit 2;
         }
         out=generic-out; localversion=-csot-generic ;;
-    0:1)
+    0:0:1)
+        [[ -z $fnos_kernel && $rx_profile:$touch_profile:$audio_profile:$modem_profile == off:off:0:0 ]] || {
+            echo 'Recovery requires the standalone CSOT profile.' >&2; exit 2;
+        }
+        out=recovery-out; localversion=-csot-recovery ;;
+    0:1:0)
         [[ -z $fnos_kernel ]] || { echo 'CSOT lab builds do not take fnOS kernel inputs.' >&2; exit 2; }
         out=csot-out; localversion=-csot-lab
         case $rx_profile in
@@ -61,7 +66,7 @@ case ${CSOT_GENERIC:-0}:$CSOT_LAB in
             observe|link|epp|buck) fragments_rx="$kernel/drivers/power/wireless/wireless-rx-$rx_profile.config" ;;
             *) echo 'CSOT_RX_PROFILE must be off, observe, link, epp or buck' >&2; exit 2 ;;
         esac ;;
-    *) echo 'Select at most one of CSOT_GENERIC=1 and CSOT_LAB=1.' >&2; exit 2 ;;
+    *) echo 'Select at most one of CSOT_GENERIC=1, CSOT_LAB=1 and CSOT_RECOVERY=1.' >&2; exit 2 ;;
 esac
 read -r linux_version linux_rev < kernel-source.tsv
 test "$(git -C linux rev-parse HEAD)" = "$linux_rev"
@@ -69,14 +74,19 @@ command -v cc >/dev/null || { echo 'Host C compiler required for the panel harne
 mkdir "$out" source-inputs
 # Stage all Umi adaptations from the one pinned source tree.
 cp -a "$display_source/kernel" "$display_source/tools" "$display_source/tests" source-inputs/
-fragments=("$out/native-display.config" "$kernel/drivers/storage/btrfs-built-in.config" "$kernel/drivers/wifi/pci-wlan-power.config" source-inputs/kernel/display/umi-native-dsi.config)
+fragments=("$out/native-display.config" "$kernel/drivers/storage/btrfs-built-in.config" source-inputs/kernel/display/umi-native-dsi.config)
 fragments+=("$kernel/drivers/power/wired/10-pd.config" "$kernel/drivers/power/wired/30-watchdog.config")
+if [[ $out != recovery-out ]]; then
+    fragments+=("$kernel/drivers/wifi/pci-wlan-power.config")
+fi
 video_driver=VIDEO_QCOM_VENUS
-if [[ $linux_version == 7.3.* ]]; then
+if [[ $linux_version == 7.3.* && $out != recovery-out ]]; then
     fragments+=("$kernel/profiles/csot/video-iris-7.3.config")
     video_driver=VIDEO_QCOM_IRIS
 fi
-if [[ $out == csot-out ]]; then
+if [[ $out == recovery-out ]]; then
+    fragments+=("$kernel/profiles/csot/recovery.config")
+elif [[ $out == csot-out ]]; then
     fragments+=("$kernel/drivers/power/wired/20-pps.config" "$kernel/drivers/nfc/40-nfc.config")
     if [[ $rx_profile != off ]]; then fragments+=("$fragments_rx"); fi
 else
@@ -124,7 +134,14 @@ git -C linux diff --no-ext-diff --no-renames --name-only --diff-filter=D HEAD \
         printf '%s  %s\n' "${digest%% *}" "$name"
     done
 } > "$out/kernel-inputs.sha256"
-linux/scripts/kconfig/merge_config.sh -m -O "$out" main-boot/kernel.config "${fragments[@]}"
+base_config=main-boot/kernel.config
+if [[ $out == recovery-out ]]; then
+    # Kconfig can promote donor tristates from m to y when modules are off.
+    # Keep them off unless the Recovery fragments or a dependency enable them.
+    sed -E 's/^(CONFIG_[A-Za-z0-9_]+)=m$/# \1 is not set/' "$base_config" > "$out/recovery-base.config"
+    base_config=$out/recovery-base.config
+fi
+linux/scripts/kconfig/merge_config.sh -m -O "$out" "$base_config" "${fragments[@]}"
 make -C linux O="$work/$out" olddefconfig
 for frag in "${fragments[@]}"; do
     while IFS= read -r line; do
@@ -134,7 +151,11 @@ for frag in "${fragments[@]}"; do
                 # generic tracer already provides the same event-tracing UAPI.
                 grep -Fxq CONFIG_EVENT_TRACING=y "$out/.config" || exit 1 ;;
             CONFIG_*=*) grep -Fxq "$line" "$out/.config" || { echo "Missing $line" >&2; exit 1; } ;;
-            '# CONFIG_'*' is not set') sym=${line#\# }; sym=${sym%% *}; ! grep -q "^${sym}=" "$out/.config" || exit 1 ;;
+            '# CONFIG_'*' is not set')
+                sym=${line#\# }; sym=${sym%% *}
+                if grep -q "^${sym}=" "$out/.config"; then
+                    echo "Unexpected enabled $sym" >&2; exit 1
+                fi ;;
         esac
     done < "$frag"
 done
@@ -171,7 +192,9 @@ python3 "$kernel/../boot/abl/tools/abl-display.py" "$dtb" "$out/boot-csot.dtb" "
 if [[ $CSOT_LAB == 0 ]]; then
     python3 -B "$board_memory/memory_map.py" "$out/boot-csot.dtb"
 fi
-make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" Image modules
+targets=(Image)
+if [[ $out != recovery-out ]]; then targets+=(modules); fi
+make -C linux O="$work/$out" LOCALVERSION="$localversion" -j"${JOBS:-$(nproc)}" "${targets[@]}"
 test "$(< "$out/include/config/kernel.release")" = "${linux_version}${localversion}"
 if find "$out" -type f -name 'btrfs.ko*' -print -quit | grep -q .; then
     echo 'Btrfs was built as a module; expected built-in CONFIG_BTRFS_FS=y' >&2

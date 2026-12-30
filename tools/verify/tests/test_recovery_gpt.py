@@ -9,7 +9,7 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "distributions/fnos/recovery"))
 from gpt_inspect import HEADER, inspect
-from recovery_layout import SECTOR_BYTES, SYSTEM_BYTES, SYSTEM_START
+from recovery_layout import REFERENCE_UFS_BYTES, SECTOR_BYTES, SYSTEM_BYTES, SYSTEM_START
 
 SECTOR = SECTOR_BYTES
 TYPE = UUID("00000000-0000-0000-0000-000000000001").bytes_le
@@ -26,13 +26,18 @@ def header(current, alternate, last, table_lba, entries):
 
 class SparseDisk(io.RawIOBase):
     """Represent a large disk without allocating the system partition."""
-    def __init__(self):
-        self.end = SYSTEM_START + SYSTEM_BYTES // SECTOR + 200
+    def __init__(self, first_install=False):
+        self.end = (REFERENCE_UFS_BYTES // SECTOR - 1 if first_install
+                    else SYSTEM_START + SYSTEM_BYTES // SECTOR + 200)
         self.pos = 0
         entries = bytearray(128 * 128)
-        parts = [("vendor", 6, 99), ("userdata", SYSTEM_START, SYSTEM_BYTES // SECTOR),
-                 ("primary", SYSTEM_START + SYSTEM_BYTES // SECTOR, 100)]
-        for index, (name, start, length) in enumerate(parts):
+        parts = [(0, "vendor", 6, 99)]
+        if first_install:
+            parts.append((33, "userdata", SYSTEM_START, self.end - 4 - SYSTEM_START))
+        else:
+            parts.extend(((1, "userdata", SYSTEM_START, SYSTEM_BYTES // SECTOR),
+                          (2, "primary", SYSTEM_START + SYSTEM_BYTES // SECTOR, 100)))
+        for index, name, start, length in parts:
             offset = index * 128
             entries[offset:offset + 16] = TYPE
             entries[offset + 16:offset + 32] = UUID(int=index + 1).bytes_le
@@ -71,6 +76,22 @@ class GptInspectionTests(unittest.TestCase):
         self.assertEqual(result["layout"]["system"]["node"], "/dev/sda2")
         self.assertEqual(result["layout"]["system"]["bytes"], SYSTEM_BYTES)
         self.assertEqual(result["layout"]["protected_partitions"], 2)
+
+    def test_first_install_is_read_only_and_uses_only_stock_tail(self):
+        disk = SparseDisk(first_install=True)
+        before = {key: bytes(data) for key, data in disk.data.items()}
+        result = inspect(disk, disk.length, device="/dev/sda", first_install=True)["layout"]
+        self.assertEqual(result["mode"], "first-install-plan-only")
+        self.assertEqual(result["system"]["node"], "/dev/sda34")
+        self.assertTrue(result["android_userdata_replaced"])
+        self.assertEqual(result["unallocated_tail"]["bytes"] + SYSTEM_BYTES,
+                         result["system"]["old_sectors"] * SECTOR)
+        self.assertEqual(disk.data, before)
+        with self.assertRaisesRegex(ValueError, "initialize layout separately"):
+            inspect(disk, disk.length)
+        prepared = SparseDisk()
+        with self.assertRaisesRegex(ValueError, "stock 256 GB"):
+            inspect(prepared, prepared.length, first_install=True)
 
     def test_reject_corrupt_copies(self):
         for location, offset in ((0, 510), (SECTOR, 16), (2 * SECTOR, 40),

@@ -16,7 +16,7 @@ from recovery_layout import SECTOR_BYTES, SYSTEM_BYTES
 
 CHUNK = 1 << 20
 SUPERBLOCKS = (64 << 10, 64 << 20)
-OFFER = re.compile(rb"UMI_INSTALL/1 ([a-f0-9-]{36}) ([0-9]+) ([a-f0-9]{64})")
+OFFER = re.compile(rb"(UMI_INSTALL/1|UMI_FIRST_INSTALL/1) ([a-f0-9-]{36}) ([0-9]+) ([a-f0-9]{64})")
 
 
 def wait_line(port, predicate, timeout=60):
@@ -42,8 +42,8 @@ def offer(port):
     wait_line(port, lambda line: line == b"Select:")
     port.write(b"3\n")
     line = wait_line(port, lambda item: OFFER.fullmatch(item) is not None)
-    uuid, size, gpt = OFFER.fullmatch(line).groups()
-    return uuid.decode("ascii"), int(size), gpt.decode("ascii")
+    protocol, uuid, size, gpt = OFFER.fullmatch(line).groups()
+    return uuid.decode("ascii"), int(size), gpt.decode("ascii"), protocol == b"UMI_FIRST_INSTALL/1"
 
 
 def check_port(device, ports):
@@ -110,16 +110,23 @@ def main():
         check_port(args.port, comports())
         if not args.media:
             with serial.Serial(args.port, baudrate=115200, timeout=1, write_timeout=30) as port:
-                target, capacity, gpt = offer(port)
-                port.write(b"QUIT\n")
+                target, capacity, gpt, first_install = offer(port)
+                if not first_install:
+                    port.write(b"QUIT\n")
                 print(f"userdata PARTUUID={target} bytes={capacity} GPT_SHA256={gpt}")
+                if first_install:
+                    print(f"Layout initialization required. System: {SYSTEM_BYTES} bytes. "
+                          f"Unallocated tail after split: {capacity - SYSTEM_BYTES} bytes. "
+                          "Installation will replace Android userdata.")
             return
         manifest = json.loads((args.media / "install.json").read_text(encoding="utf-8"))
         with (args.media / "rootfs.img").open("rb") as stream:
             size, digest = inspect_image(stream, manifest)
             print(f"Verified {size} bytes sha256={digest}", flush=True)
             with serial.Serial(args.port, baudrate=115200, timeout=1, write_timeout=30) as port:
-                target, capacity, gpt = offer(port)
+                target, capacity, gpt, first_install = offer(port)
+                if first_install:
+                    raise ValueError("Stock userdata requires separate first-install layout initialization")
                 if target != args.partuuid or size > capacity:
                     port.write(b"QUIT\n")
                     raise ValueError(f"Unexpected target userdata PARTUUID={target} bytes={capacity}")

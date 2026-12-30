@@ -5,6 +5,7 @@ from uuid import UUID
 SECTOR_BYTES = 4096
 SYSTEM_START = 2883584
 SYSTEM_BYTES = 64 * 1024 ** 3
+REFERENCE_UFS_BYTES = 62_201_856 * SECTOR_BYTES
 
 
 def integer(value, label):
@@ -22,7 +23,7 @@ def identifier(value, label):
     return result
 
 
-def plan_layout(document):
+def validated_userdata(document):
     """Check logical sfdisk JSON only. This cannot authorize physical writes."""
     table = document["partitiontable"]
     if (table["label"] != "gpt" or table["unit"] != "sectors"
@@ -61,7 +62,11 @@ def plan_layout(document):
         previous_end = stop
     if len(targets) != 1:
         raise ValueError("Expected exactly one userdata partition")
-    target = targets[0]
+    return parts, targets[0], end
+
+
+def plan_layout(document):
+    parts, target, _ = validated_userdata(document)
     if target["start"] != SYSTEM_START or target["size"] * SECTOR_BYTES != SYSTEM_BYTES:
         raise ValueError("Unsupported userdata geometry; initialize layout separately")
     return {
@@ -72,4 +77,27 @@ def plan_layout(document):
                    "bytes": SYSTEM_BYTES},
         "protected_partitions": len(parts) - 1,
         "requires_device_validation": True,
+    }
+
+
+def plan_first_install(document, disk_bytes, device):
+    """Describe a destructive Android userdata split without changing the GPT."""
+    parts, target, end = validated_userdata(document)
+    system_sectors = SYSTEM_BYTES // SECTOR_BYTES
+    start, size = target["start"], target["size"]
+    system_end = start + system_sectors
+    suffix = "p" if device[-1:].isdigit() else ""
+    if (disk_bytes != REFERENCE_UFS_BYTES or target["node"] != f"{device}{suffix}34"
+            or start != SYSTEM_START or start + size != end or system_end >= end):
+        raise ValueError("Expected the stock 256 GB layout with userdata #34 spanning the disk tail")
+    return {
+        "mode": "first-install-plan-only",
+        "sector_bytes": SECTOR_BYTES,
+        "android_userdata_replaced": True,
+        "protected_partitions": len(parts) - 1,
+        "system": {"name": "userdata", "node": target["node"], "partuuid": target["uuid"],
+                   "start_lba": start, "old_sectors": size, "sectors": system_sectors,
+                   "bytes": SYSTEM_BYTES},
+        "unallocated_tail": {"start_lba": system_end, "sectors": end - system_end,
+                             "bytes": (end - system_end) * SECTOR_BYTES},
     }

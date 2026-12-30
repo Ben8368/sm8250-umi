@@ -22,6 +22,10 @@
 分区表 CRC 和参考布局。Linux 块设备的容量与扇区大小从内核读取。该工具输出
 布局计划。设备端安装器独立从实际块设备校验分区表和独占访问。
 
+全新设备可运行 `python3 -B distributions/fnos/recovery/gpt_inspect.py WHOLE_DISK --first-install`。
+它检查主备 GPT，在参考 256 GB 布局上预览将末尾的 Android `userdata` 缩为 64 GiB，并报告
+释放给独立数据卷的空间。实际初始化将替换 Android 用户数据，分区写入与掉电恢复需要单独验收。
+
 ## 安装介质与写入
 
 在 Linux 原生文件系统上的私有目录，以 root 组装介质。按[官方内核构建](../xiaomi-umi/build.md#c1193)
@@ -30,6 +34,9 @@
 ```bash
 python3 -B distributions/fnos/recovery/build-install-media.py \
   OFFICIAL_ISO C1193_OUTPUT TRIAL_BUNDLE FIRMWARE_TAR FIRMWARE_SHA256 NEW_MEDIA
+# 或在同一次运行中从 ISO 提取并构建板级适配及启动槽工具
+python3 -B distributions/fnos/recovery/build-install-media.py \
+  OFFICIAL_ISO BSP_LINUX REFERENCE_SLOT FIRMWARE_TAR FIRMWARE_SHA256 NEW_MEDIA --build-bsp
 ```
 
 输出 `rootfs.img` 和 `install.json`。组装复用原生镜像的所有权、ACL、扩展属性和
@@ -37,6 +44,7 @@ Btrfs 布局，以及官方内核、板级模块和稳定启动槽的发布流�
 重装会替换系统根和其账号、应用配置。需保留时先备份或导出；独立数据分区保留原样。
 
 使用含安装器的 Recovery，连接 USB ACM。先读取目标，再用返回的 PARTUUID 指定写入。
+若识别到原厂整段 `userdata`，探测会报告计划中的系统与尾部容量，安装入口拒绝写入。
 
 ```bash
 python3 -B distributions/fnos/recovery/send-install.py --port ACM_PORT
@@ -106,19 +114,21 @@ fastboot boot SERIAL_FIRMWARE/umi-serial.img
 
 ## 自动构建 7.3.y
 
-Recovery 复用项目已有的 Umi CSOT Linux 7.3.y 适配。构建入口默认查询最新正式
-Stable 标签，按原有内核补丁与配置构建同一版本的 Image、模块和 DTB，再生成匹配
-的 initramfs。打包拒绝非 7.3.y CSOT Image。网络、编译或补丁检查失败时停止。
-固件必须使用新生成的 bundle 重新编译，旧固件内的摘要不会自动改变。
+Recovery 默认查询最新正式 Linux Stable 7.3.y 标签，按独立配置生成 `-csot-recovery`
+的 Image 与 Umi DTB。UFS、Btrfs、USB ACM、基本充电与屏幕控制台使用内建驱动。
+系统从包含静态 ARM64 BusyBox、Recovery init 及安装器的 initramfs 启动。
+Wi-Fi、蓝牙、音视频、容器和 NAS 兼容栈均关闭。CSOT 屏幕仍使用 MSM DRM，
+设备树禁用 Adreno 渲染节点。构建失败时停止，每次更新 Recovery 载荷都需配套重建 U-Boot。
 
 ```bash
-bash distributions/fnos/recovery/build-kernel.sh MAIN_BOOT_IMG FIRMWARE_ROOT NEW_OUTPUT_DIR
+bash distributions/fnos/recovery/build-kernel.sh MAIN_BOOT_IMG ARM64_BUSYBOX BUSYBOX_SHA256 NEW_OUTPUT_DIR
 bash boot/loaders/u-boot/build.sh UBOOT_TAR BOOT_DONOR DTBO NEW_FIRMWARE_DIR efi-recovery NEW_OUTPUT_DIR/bundle
 ```
 
-`MAIN_BOOT_IMG` 使用项目锁定的基线 donor，`FIRMWARE_ROOT` 提供已核对来源的
-`usr/lib/firmware/qcom/sm8250/a650_zap.mbn`。使用 Linux 原生文件系统，安装现有
-Umi 内核构建依赖、交叉编译器、`unpack_bootimg`、`depmod` 和 initramfs 构建工具。
+`MAIN_BOOT_IMG` 使用项目锁定的基线 donor，提供内核配置及 ABL 参考树。BusyBox 可从
+受信软件源的 ARM64 静态包提取，记录包的版本、摘要和可执行文件摘要。所需 applet
+为 cat、ln、mkdir、mount、readlink、reboot、sh、sleep、uname。使用 Linux 原生文件系统、
+现有 Umi 内核构建依赖、交叉编译器和 unpack_bootimg。
 可用 `UMI_LINUX_SOURCE=stable-mirror` 选择项目支持的 Stable 镜像。
 离线重放可提供 `UMI_LINUX_PIN` 和对应的 `KERNEL_BUNDLE`。输出记录实际 Linux
-提交、有效配置、暂存源码清单和各载荷摘要。
+提交、有效配置、暂存源码清单、BusyBox 和各载荷摘要。

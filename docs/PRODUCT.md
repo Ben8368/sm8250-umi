@@ -10,8 +10,10 @@ CSOT 面板设备通过独立 Recovery 从 fnOS 官方 ARM64 ISO 安装到内置
 
 Recovery 消费 ISO 中的系统归档并部署必要的 Umi 启动适配。常规重装复用已存在的系统分区，保留 GPT 和其他 LUN。首次布局初始化及数据迁移单独验收。迁移期间保留冻结构建与过渡路径的复现入口，见[实施计划](implementation-plan.md#固件迁移)。
 
+Recovery 使用[单独构建的精简 Linux 7.3.y](architecture/umi-recovery.md#自动构建-73y)，可在未安装 fnOS 时运行。
+
 ## 非目标
 
-- 新增自建 Linux 内核系列、EDK2 固件或独立 Debian/Ubuntu 定制发行版。Recovery 复用已有 Umi Linux 7.3.y 适配，自动选取该系列最新正式版本。
+- 为 fnOS 系统维护自建 Linux 内核系列，以及新增 EDK2 固件或独立 Debian/Ubuntu 定制发行版。
 - 构建、替换 ROM、XBL 或 ABL，或分发 fnOS 专有用户态、厂商固件和 donor 镜像。
 - 新增其他 SoC、机型、SMS 面板支持或 Windows/ACPI 平台兼容性。

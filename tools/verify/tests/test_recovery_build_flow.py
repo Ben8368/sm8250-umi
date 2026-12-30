@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import os
+import gzip
+import hashlib
+import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,12 +25,8 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             dest.mkdir(parents=True)
             for name in ("build-kernel.sh", "kernel_slot.py", "build.py", "init"):
                 shutil.copyfile(ROOT / RECOVERY / name, dest / name)
-            scripts = root / "distributions/fnos/scripts"
-            scripts.mkdir()
             tools = root / "tools/build"
             tools.mkdir(parents=True)
-            binaries = root / "bin"
-            binaries.mkdir()
 
             def script(path, body):
                 path.write_text(textwrap.dedent(body).lstrip(), encoding="utf-8")
@@ -35,14 +35,16 @@ class RecoveryBuildFlowTests(unittest.TestCase):
             script(tools / "kernel.sh", r'''
                 #!/usr/bin/env bash
                 set -eu
+                test "$CSOT_RECOVERY" = 1
+                test "$UMI_KERNEL_VERSION" = auto
                 python3 - "$2" <<'PY'
                 import os, pathlib, struct, sys
                 root = pathlib.Path(sys.argv[1])
-                k = root / "kernel-out"
+                k = root / "recovery-out"
                 version = os.environ.get("MOCK_VERSION", "7.3.11")
                 files = {
-                    "include/config/kernel.release": (version + "-csot-sm8250\n").encode(),
-                    "arch/arm64/boot/Image": b"MZ" + bytes(54) + b"ARMd" + b"Linux version " + (version + "-csot-sm8250 ").encode(),
+                    "include/config/kernel.release": (version + "-csot-recovery\n").encode(),
+                    "arch/arm64/boot/Image": b"MZ" + bytes(54) + b"ARMd" + b"Linux version " + (version + "-csot-recovery ").encode(),
                     "boot-csot.dtb": bytes.fromhex("d00dfeed") + struct.pack(">I", 40) + bytes(32),
                     ".config": (b"CONFIG_CRYPTO_USER_API_HASH=y\nCONFIG_CRYPTO_SHA256=y\n"
                                 b"CONFIG_BTRFS_FS=y\n"),
@@ -56,24 +58,6 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                 (root / "kernel-source.tsv").write_bytes(files["kernel-source.tsv"])
                 PY
             ''')
-            script(scripts / "build-initramfs.sh", r'''
-                #!/usr/bin/env bash
-                set -eu
-                grep -qx CONFIG_CRYPTO_USER_API_HASH=y "$2/.config"
-                test "$(cat "$2/System.map")" = symbols
-                python3 - "$6" <<'PY'
-                import gzip, pathlib, sys
-                pathlib.Path(sys.argv[1]).write_bytes(gzip.compress(b"070701test"))
-                PY
-            ''')
-            script(binaries / "make", r'''
-                #!/usr/bin/env bash
-                set -eu
-                for arg in "$@"; do
-                    case "$arg" in INSTALL_MOD_PATH=*) mkdir -p -- "${arg#*=}" ;; esac
-                done
-            ''')
-            script(binaries / "depmod", "#!/usr/bin/env bash\nexit 0\n")
             script(dest / "build-installer.sh", r'''
                 #!/usr/bin/env bash
                 python3 - "$1" <<'PY'
@@ -87,22 +71,37 @@ class RecoveryBuildFlowTests(unittest.TestCase):
                 pathlib.Path(sys.argv[1]).write_bytes(elf)
                 PY
             ''')
-            script(binaries / "unpack_bootimg", '#!/usr/bin/env bash\nmkdir -p "$4"\n')
-            firmware = root / "firmware"
-            zap = firmware / "usr/lib/firmware/qcom/sm8250/a650_zap.mbn"
-            zap.parent.mkdir(parents=True)
-            zap.write_bytes(b"firmware")
+            busybox = root / "busybox"
+            binary = bytearray(120)
+            binary[:6] = b"\x7fELF\x02\x01"
+            struct.pack_into("<H", binary, 18, 183)
+            struct.pack_into("<Q", binary, 32, 64)
+            struct.pack_into("<HH", binary, 54, 56, 1)
+            struct.pack_into("<I", binary, 64, 1)
+            busybox.write_bytes(binary)
+            sha = hashlib.sha256(binary).hexdigest()
             boot = root / "boot.img"
             boot.touch()
-            env = {**os.environ, "PATH": str(binaries) + os.pathsep + os.environ["PATH"],
-                   "JOBS": "1"}
+            env = {**os.environ, "JOBS": "1"}
             env.pop("UMI_LINUX_PIN", None)
-            command = ["bash", str(dest / "build-kernel.sh"), str(boot), str(firmware)]
-            result = subprocess.run([*command, str(root / "output")], env=env, capture_output=True)
+            command = ["bash", str(dest / "build-kernel.sh"), str(boot), str(busybox)]
+            output = root / "output"
+            result = subprocess.run([*command, sha, str(output)], env=env, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
-            self.assertTrue((root / "output/bundle/recovery.bin").is_file())
-            self.assertIn("installer_sha256", (root / "output/bundle/recovery.json").read_text())
+            self.assertTrue((output / "bundle/recovery.bin").is_file())
+            manifest = json.loads((output / "bundle/recovery.json").read_text())
+            self.assertEqual(manifest["kernel_release"], "7.3.11-csot-recovery")
+            self.assertEqual(manifest["busybox_sha256"], sha)
+            self.assertIn("installer_sha256", manifest)
+            archive = gzip.decompress((output / "initrd.img").read_bytes())
+            self.assertIn(b"bin/busybox\0", archive)
+            self.assertIn(b"bin/sh\0", archive)
+            self.assertNotIn(b"lib/modules", archive)
+            result = subprocess.run([*command, "0" * 64, str(root / "bad-busybox")],
+                                    env=env, capture_output=True)
+            self.assertIn(b"BusyBox digest mismatch", result.stderr)
+            self.assertFalse((root / "bad-busybox/linux").exists())
             env["MOCK_VERSION"] = "6.18.68"
-            result = subprocess.run([*command, str(root / "wrong")], env=env, capture_output=True)
+            result = subprocess.run([*command, sha, str(root / "wrong")], env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((root / "wrong/bundle").exists())
